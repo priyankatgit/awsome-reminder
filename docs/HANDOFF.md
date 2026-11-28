@@ -62,8 +62,6 @@ These are also saved as memory files:
 - **Line endings:** working copies are CRLF (`core.autocrlf=true`), so `gofmt -l` flags files. Check the committed content instead (`git show :file | gofmt -l`).
 - **Leftover worktrees:** about 11 under `.claude/worktrees/` are from finished work (all merged), and can be removed with `git worktree remove` once you've confirmed they have no uncommitted changes.
 
-- **GPU speech engine:** the laptop has an NVIDIA T600; a CUDA build of whisper.cpp would make Large v3 Turbo usable (it takes about 20 s per phrase on the CPU). See ruling 12 of the voice accuracy spec.
-
 ## Next ideas (not planned)
 
 Adding tasks from the phone, calendar integration, meeting notes. Brainstorm the next one with the user first.

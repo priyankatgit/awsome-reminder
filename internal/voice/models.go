@@ -79,7 +79,7 @@ var Models = []ModelSpec{
 	{
 		ID:    ModelTurbo,
 		Label: "Large v3 Turbo",
-		Hint:  "The most accurate, but slow without a graphics card: often 15 seconds or more per phrase.",
+		Hint:  "The most accurate, but slow on a laptop: often 15 seconds or more per phrase.",
 		File:  "ggml-large-v3-turbo-q5_0.bin",
 		Asset: Asset{
 			Name:   "speech model (Large v3 Turbo)",

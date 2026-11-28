@@ -13,7 +13,7 @@ Spec: `docs/superpowers/specs/2026-11-28-voice-accuracy-design.md`.
 
 ## Measurements
 
-These were taken on the user's laptop: an i7-11850H (8 cores, 16 threads, AVX-512) with an NVIDIA T600 that is not used, running whisper-server b5454 with `-t 8`. The machine was busy with its normal load (Teams, browsers, other builds), so treat the times as rough.
+These were taken on the user's laptop: an i7-11850H (8 cores, 16 threads, AVX-512) running whisper-server b5454 with `-t 8`. The machine was busy with its normal load (Teams, browsers, other builds), so treat the times as rough.
 
 Encoder only (`whisper-bench`, 30 s window):
 

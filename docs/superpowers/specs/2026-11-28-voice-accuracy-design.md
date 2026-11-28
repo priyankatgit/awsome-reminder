@@ -10,7 +10,7 @@ The user's words: "Voice to text quality is really poor, some word is not able t
    |---|---|---|---|
    | `base` | `ggml-base.en.bin` | 147,964,211 | Base: fastest, often misses words with accents |
    | `small` | `ggml-small.en-q8_0.bin` | 264,477,561 | Small: much more accurate with Indian and other accents (**recommended**) |
-   | `turbo` | `ggml-large-v3-turbo-q5_0.bin` | 574,041,195 | Large v3 Turbo: most accurate, but slow without a GPU |
+   | `turbo` | `ggml-large-v3-turbo-q5_0.bin` | 574,041,195 | Large v3 Turbo: most accurate, but slow on a laptop |
 
    **Small is the recommended model, not Large v3 Turbo.** The measurements in the plan were taken on the user's own laptop (i7-11850H, under its normal load). With the CPU engine, Turbo's encoder needs 16 to 22 s per 30 s window, so a dictated phrase takes 20 s or more. Small takes about 5 s, and Base about 2.5 s. Small is the largest model that still works for dictation on a CPU. Turbo stays on offer for someone who accepts the wait, and its hint says so.
 
@@ -66,7 +66,7 @@ The user's words: "Voice to text quality is really poor, some word is not able t
 
 11. **Rejected: a clip-sized `audio_ctx`.** Shrinking the encoder window to the clip makes it 2 to 4 times faster. But Turbo then returns nonsense ("and then, it's the"), and Base starts missing words ("Venkates", "oddheart"). It is not used.
 
-12. **Follow-up, not built here: a GPU engine.** The laptop has an NVIDIA T600 (4 GB). whisper.cpp b5454 ships Windows CUDA builds (285 MB for CUDA 11.8, 685 MB for CUDA 12.4) and no Vulkan build. A CUDA engine would make Turbo fast. It needs its own engine choice, a driver check and a CPU fallback.
+12. **No GPU engine.** whisper.cpp b5454 ships GPU builds only for CUDA (NVIDIA), and the user has no GPU to use. Speed comes from the model choice instead: Small is the largest model that is quick enough on the CPU.
 
 ## API
 
