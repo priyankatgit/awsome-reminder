@@ -93,6 +93,32 @@ func (m *Manager) SetModel(id string) error {
 	return nil
 }
 
+// AutoUpgrade moves a device that never chose a model and is still on Base
+// to the recommended model: the same background switch as SetModel, so
+// dictation keeps working on Base until the new model is in place, and the
+// choice is then saved (an explicit choice of Base later sticks). It does
+// nothing otherwise, or when voice is not ready. A failed or interrupted
+// download is tried again at the next start. It reports whether it began.
+func (m *Manager) AutoUpgrade() bool {
+	m.mu.Lock()
+	want := m.autoUpgrade && m.cfg.Model == ModelBase && m.swTarget == "" && !m.installing &&
+		m.statusLocked().State == "ready"
+	m.autoUpgrade = false
+	m.mu.Unlock()
+	if !want {
+		return false
+	}
+	if _, ok := LookupModel(m.c.Models, RecommendedModel); !ok {
+		return false
+	}
+	if err := m.SetModel(RecommendedModel); err != nil {
+		log.Printf("voice: upgrade from Base: %v", err)
+		return false
+	}
+	log.Printf("voice: upgrading the speech model from Base to %s in the background", RecommendedModel)
+	return true
+}
+
 // switchTo downloads spec's file next to the active model.
 func (m *Manager) switchTo(ctx context.Context, spec ModelSpec) error {
 	if err := os.MkdirAll(m.modelsDir(), 0o755); err != nil {

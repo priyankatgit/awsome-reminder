@@ -96,5 +96,6 @@ func registerVoice(app *application.App, win *wailsWindows, dir string) *VoiceSe
 	vs.w = newWake(app, win, dir, vs.wakeSubs.emit)
 	app.RegisterService(application.NewService(vs))
 	vs.w.Start()
+	m.AutoUpgrade() // an old Base install moves to the recommended model
 	return vs
 }

@@ -372,3 +372,40 @@ func longWords() string {
 	}
 	return b.String()
 }
+
+func TestAutoUpgradeFromBase(t *testing.T) {
+	f := newFixture(t, "windows", modelBody, nil)
+	installBase(t, f) // an install from before the model choice: no voice.json
+	f.addSmall("")
+	m := NewManager(f.cfg)
+	if st := m.Status(); st.Model != ModelBase || st.State != "ready" {
+		t.Fatalf("before = %+v", st)
+	}
+	if !m.AutoUpgrade() {
+		t.Fatal("AutoUpgrade did not start")
+	}
+	if !waitFor(t, 5*time.Second, func() bool { st := m.Status(); return st.Target == "" && st.Model == ModelSmall }) {
+		t.Fatalf("after = %+v", m.Status())
+	}
+	if c, _ := loadVoiceConfig(f.cfg.Dir); c.Model != ModelSmall {
+		t.Errorf("voice.json model = %q", c.Model)
+	}
+	if m.AutoUpgrade() {
+		t.Error("AutoUpgrade runs once")
+	}
+}
+
+func TestAutoUpgradeRespectsAChoice(t *testing.T) {
+	f := newFixture(t, "windows", modelBody, nil)
+	installBase(t, f)
+	f.addSmall("")
+	_ = saveVoiceConfig(f.cfg.Dir, voiceConfig{Model: ModelBase})
+	if m := NewManager(f.cfg); m.AutoUpgrade() || m.Status().Model != ModelBase {
+		t.Error("an explicit Base choice must stay")
+	}
+	g := newFixture(t, "windows", modelBody, nil) // nothing installed yet
+	g.addSmall("")
+	if m := NewManager(g.cfg); m.AutoUpgrade() {
+		t.Error("nothing to upgrade before the first install")
+	}
+}

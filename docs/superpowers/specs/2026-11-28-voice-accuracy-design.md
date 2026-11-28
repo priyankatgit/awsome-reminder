@@ -18,7 +18,9 @@ The user's words: "Voice to text quality is really poor, some word is not able t
 
    Turbo is multilingual, so **English is always forced**: `-l en` at launch and `language=en` on every request. That keeps it from drifting into Hindi or translating.
 
-2. **The default.** A device with no valid `voice.json` keeps Base if `ggml-base.en.bin` is installed, so existing users don't face a surprise download. Otherwise it uses another installed catalogue model (the most accurate first), or else `small`. New installs therefore download the recommended model through the usual consent flow (engine plus model, about 273 MB). Settings tells Base users plainly that Small is much more accurate for accented speech.
+2. **The default, and the upgrade of old installs.** A device with no valid `voice.json` uses the installed catalogue model (Base first, then the most accurate), or else `small`. New installs therefore download the recommended model through the usual consent flow (engine plus model, about 273 MB).
+
+   **Revised after the user's first try:** "still voice to text is really poor", and they had never opened the model setting. A device that is on Base without a `voice.json` (installed before the model choice existed) now starts the background switch to Small at launch (`Manager.AutoUpgrade`). Dictation keeps working on Base until Small is in place, and the choice is then saved. Someone who picks Base afterwards keeps it, because `voice.json` now exists. A failed or interrupted download is tried again at the next start.
 
 3. **Switching models.**
    - **Nothing installed yet** (`absent`): choosing a model only records it. The capture box's consent then offers that model's size.

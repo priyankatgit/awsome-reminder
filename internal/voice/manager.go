@@ -76,11 +76,12 @@ type Manager struct {
 	eng        Engine
 	engFor     string // bin and model the engine was made for
 
-	cfg      voiceConfig // voice.json
-	swTarget string      // model a background switch downloads
-	swCancel context.CancelFunc
-	swDone   int64
-	swErr    string
+	cfg         voiceConfig // voice.json
+	autoUpgrade bool        // no voice.json and on Base: AutoUpgrade switches
+	swTarget    string      // model a background switch downloads
+	swCancel    context.CancelFunc
+	swDone      int64
+	swErr       string
 }
 
 // NewManager fills in defaults.
@@ -128,6 +129,10 @@ func NewManager(c Config) *Manager {
 		cfg.Words = ""
 	}
 	m.cfg = cfg
+	// A device that never chose a model and is still on Base (installed
+	// before the model choice existed) moves to the recommended one; see
+	// AutoUpgrade.
+	m.autoUpgrade = !ok && cfg.Model == ModelBase && RecommendedModel != ModelBase
 	if m.modelInstalled() {
 		m.removeOtherModels()
 	}

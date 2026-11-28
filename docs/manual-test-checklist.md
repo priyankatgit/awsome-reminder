@@ -229,7 +229,7 @@ These need the user's own voice and microphone. The design is in [voice-accuracy
 
 | # | Check | How | Windows 11 |
 |---|---|---|---|
-| VA1 | An existing Base install keeps working | Start the new build with the old voice folder. Settings › Voice › Speech model shows "Base (148 MB)" and the "much more accurate" tip; dictation works without a new download. | |
+| VA1 | An existing Base install upgrades itself | Start the new build with the old voice folder (no `voice.json`). Dictation works at once on Base. Settings › Voice shows Small downloading in the background; afterwards Small is active, and `ggml-base.en.bin` is gone. Choosing Base again stays Base after a restart. | |
 | VA2 | Switch to Small in the background | Choose "Small (264 MB) · Recommended". Progress and Cancel show; dictating during the download still works (on Base). Afterwards the select shows Small, `models/` holds only `ggml-small.en-q8_0.bin`, and `voice.json` says `"small"`. | |
 | VA3 | Cancel a switch | Start a switch, click Cancel: the select returns to the old model, no `.part` file is left, dictation still works. | |
 | VA4 | Accent accuracy | Dictate 10 everyday reminders with Indian names and terms on Base, then on Small. Count the misheard words in each. Note the time each phrase takes. | |
