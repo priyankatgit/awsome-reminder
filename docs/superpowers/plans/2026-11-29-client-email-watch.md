@@ -231,3 +231,10 @@ Section copy is the spec's, verbatim: title "Client emails I haven't answered", 
 - [ ] Run the dry run if Outlook (classic) is running: `AR_OUTLOOK_DRYRUN=1 go test ./internal/mailwatch/outlook -run TestDryRun -v`; record counts/timings (no PII) in the plan's Results.
 - [ ] Whole-branch review; fix findings.
 - [ ] Merge `origin/master`, full suite (`go build ./... && go vet ./... && go test ./...`, `npx tsc --noEmit -p .`, `npx vitest run`, `wails3 build`), merge into master, push, full suite again.
+
+## Results (29 Nov 2026)
+
+- **Dry run on the user's Outlook** (read-only, counts and timings only): 1 account address; 170 Inbox rows in about 530 ms through the Table (all with Message-ID, ConversationID and SMTP sender); opening an email 25 to 90 ms; state check about 11 ms; no security prompt. With Outlook closed it reports "not running" and does not start Outlook.
+- **Changes the dry run forced:** `Namespace.CurrentUser` and `GetExchangeUser` stalled Outlook for over 20 s, so addresses come from local MAPI properties only (`PR_SMTP_ADDRESS`, `PR_SENDER_SMTP_ADDRESS`). The default store's Sent Items was empty, so "replied" also comes from `PR_LAST_VERB_EXECUTED` (102 Reply, 103 Reply All), read from the Inbox table and in `State`.
+- **Review fixes:** `MailFoundBy` (only the finding computer asks Outlook where an email went; only not-found HRESULTs mean deleted); last verb in `State`; flag-complete emails never owed; leftovers over the cap stay quiet; COM VARIANTs from `Columns.Add` and similar calls cleared; the stale-draft exemption is limited to the email section's own stamp chain; the email section reloads before each save and queues saves.
+- **Seams for My day:** `outlook.Reader` with `Do(ctx, fn(*Session))` on the one STA thread, `Session.Folder(id)` (`FolderInbox`, `FolderSentMail`, `FolderCalendar`), `Session.Body(entryID, limit)` and `PlainBody` (quoted thread stripped).
