@@ -91,7 +91,7 @@ func TestEmptyQuotes(t *testing.T) {
 
 func TestTokenizeQuoted(t *testing.T) {
 	got := tokenize(`a "b c" d`)
-	want := []token{{"a", false}, {"b c", true}, {"d", false}}
+	want := []token{{Text: "a"}, {Text: "b c", Quoted: true}, {Text: "d"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("tokenize = %#v, want %#v", got, want)
 	}
