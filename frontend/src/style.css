@@ -114,14 +114,16 @@ html[data-backdrop="solid"] .capture {
 .cap-field {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start; /* a wrapped input grows down; icon and mic stay on its first line */
   gap: var(--space-3);
-  height: var(--capture-input-row);
-  padding: 0 var(--space-2) 0 var(--space-4);
+  min-height: var(--capture-input-row);
+  padding: calc((var(--capture-input-row) - var(--hit-area)) / 2) var(--space-2) calc((var(--capture-input-row) - var(--hit-area)) / 2) var(--space-4);
 }
 
 .cap-lead {
   display: inline-flex;
+  align-items: center;
+  height: var(--hit-area);
   color: var(--fg-muted);
 }
 
@@ -136,8 +138,19 @@ html[data-backdrop="solid"] .capture {
 .cap-input {
   flex: 1;
   min-width: 0;
-  height: var(--hit-area);
-  padding: 0 var(--space-2);
+  /* A textarea that wraps and grows with its text (field-sizing), from one
+     line up to --input-max-lines, then scrolls inside. Engines without
+     field-sizing keep one line and scroll. */
+  field-sizing: content;
+  min-height: var(--hit-area);
+  max-height: calc(var(--input-max-lines) * var(--input-line) + 2 * var(--input-pad-y));
+  padding: var(--input-pad-y) var(--space-2);
+  line-height: var(--input-line);
+  resize: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
   border: 0;
   border-radius: var(--radius-chip);
   background: transparent;
@@ -1728,6 +1741,8 @@ legend.field-label {
 /* While segments are transcribed: a shimmer at the end of the input. */
 .cap-busy {
   flex: none;
+  align-items: center;
+  height: var(--hit-area); /* level with the input's first line */
   color: var(--fg-muted);
 }
 

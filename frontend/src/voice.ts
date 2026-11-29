@@ -399,7 +399,7 @@ export type VoiceState = "idle" | "consent" | "installing" | "ready-note" | "lis
 /** What the voice controller needs from the capture box. */
 export interface VoiceHost {
   box: HTMLElement;
-  input: HTMLInputElement;
+  input: HTMLTextAreaElement;
   /** Puts dictated text into the input and refreshes the preview. */
   insert(text: string): void;
   showError(msg: string): void;

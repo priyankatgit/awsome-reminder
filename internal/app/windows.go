@@ -18,7 +18,7 @@ const (
 	captureMargin     = 24  // kept free on each side when the work area is narrow
 	captureHeight     = 138 // input row + one preview line + hint row (style.css)
 	captureMinHeight  = 96
-	captureMaxHeight  = 480
+	captureMaxHeight  = 620 // a 5-line task + 6 review rows + picker and hints
 	captureWindowName = "capture"
 )
 
@@ -312,19 +312,50 @@ func (f *focusSlot) Take() string {
 type heightKeeper struct {
 	mu     sync.Mutex
 	height int
+	limit  int // the tallest allowed on the current screen; 0 = captureMaxHeight
 	set    func(height int)
 }
 
 // Resize clamps height and applies it unless it is already the current one.
 func (k *heightKeeper) Resize(height int) {
-	height = min(max(height, captureMinHeight), captureMaxHeight)
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	height = min(max(height, captureMinHeight), k.max())
 	if height == k.height {
 		return
 	}
 	k.set(height)
 	k.height = height
+}
+
+func (k *heightKeeper) max() int {
+	if k.limit > 0 {
+		return min(k.limit, captureMaxHeight)
+	}
+	return captureMaxHeight
+}
+
+// SetLimit sets the tallest height for the screen the box opens on; a box
+// already taller shrinks to it.
+func (k *heightKeeper) SetLimit(limit int) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.limit = limit
+	if h := max(min(k.height, k.max()), captureMinHeight); h != k.height {
+		k.set(h)
+		k.height = h
+	}
+}
+
+// captureLimitFor is the tallest the box may grow on a screen whose work
+// area is workArea DIPs high. The box opens centred at its default height
+// and grows down from its top edge, so it gets the lower half plus half the
+// default height, less captureMargin.
+func captureLimitFor(workArea int) int {
+	if workArea <= 0 {
+		return 0
+	}
+	return max((workArea+captureHeight)/2-captureMargin, captureMinHeight)
 }
 
 // Reapply sets the current height again (after the width changed).
@@ -575,6 +606,7 @@ func (w *wailsWindows) placeCapture() {
 		if nw := int32(captureWidthFor(s.WorkArea.Width)); w.capWidth.Swap(nw) != nw {
 			w.size.Reapply()
 		}
+		w.size.SetLimit(captureLimitFor(s.WorkArea.Height))
 		w.capture.SetScreen(s)
 	} else {
 		w.capture.Center()

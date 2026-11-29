@@ -746,7 +746,7 @@ describe("mountVoice wiring", () => {
   function mount() {
     document.body.innerHTML = `
       <main id="capture">
-        <input id="cap-input" />
+        <textarea id="cap-input"></textarea>
         <span id="cap-busy" hidden></span>
         <button id="cap-mic"><span id="cap-mic-icon"></span></button>
         <span id="cap-listen" hidden><span id="cap-listen-label"></span><canvas id="cap-wave"></canvas><span id="cap-timer"></span></span>
@@ -756,7 +756,7 @@ describe("mountVoice wiring", () => {
       </main>`;
     root = document.body;
     const box = root.querySelector<HTMLElement>("#capture")!;
-    const input = root.querySelector<HTMLInputElement>("#cap-input")!;
+    const input = root.querySelector<HTMLTextAreaElement>("#cap-input")!;
     host = {
       box,
       input,

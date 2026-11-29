@@ -115,7 +115,7 @@ export interface ReplyHost {
   /** #capture: carries data-mode="reply" while active. */
   box: HTMLElement;
   /** The line input. */
-  input: HTMLInputElement;
+  input: HTMLTextAreaElement;
   /** The preview row's first line: the reply parts go first in it. */
   line: HTMLElement;
   /** The input row: the Accessibility note follows it. */
