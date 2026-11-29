@@ -10,6 +10,7 @@ import { mountDataFolderSection } from "./data-folder-settings";
 import { mountSyncSection } from "./sync-settings";
 import { mountVoiceSection } from "./voice-settings";
 import { mountAppearanceSection } from "./appearance-settings";
+import { SETTINGS_TABS, mountTabs } from "./settings-tabs";
 
 const SEC = 1;
 const MIN = 60 * SEC;
@@ -292,24 +293,109 @@ function examplePath(windows: boolean): string {
 }
 
 const TEMPLATE = `
-<div class="settings-app">
+<div class="settings-app settings-tabs">
+  <nav class="settings-rail" id="settings-rail"></nav>
   <main class="settings-scroll" id="settings-scroll">
-    <form class="settings-form" id="settings-form" novalidate>
+    <div class="settings-form" id="settings-form">
       <h1 class="sr-only">Settings</h1>
-
-      <div class="field">
-        <span class="field-label" id="hotkey-label">Capture hotkey</span>
-        <div class="field-row">
-          <button class="hotkey-pill" id="hotkey-btn" type="button"
-                  aria-labelledby="hotkey-label hotkey-btn" aria-describedby="hotkey-help hotkey-error"></button>
+      <section class="settings-panel" data-tab="general">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
+        <div class="field">
+          <span class="field-label" id="hotkey-label">Capture hotkey</span>
+          <div class="field-row">
+            <button class="hotkey-pill" id="hotkey-btn" type="button"
+                    aria-labelledby="hotkey-label hotkey-btn" aria-describedby="hotkey-help hotkey-error"></button>
+          </div>
+          <p class="field-help" id="hotkey-help" aria-live="polite"></p>
+          <p class="field-error" id="hotkey-error" role="alert" hidden></p>
         </div>
-        <p class="field-help" id="hotkey-help" aria-live="polite"></p>
-        <p class="field-error" id="hotkey-error" role="alert" hidden></p>
-      </div>
-
-      <fieldset class="field-group" aria-labelledby="replies-title">
-        <legend class="group-title" id="replies-title">Replies</legend>
-
+        <div class="field">
+          <div class="field-row field-switch">
+            <label class="field-label" for="autostart" id="autostart-label">Start at login</label>
+            <input class="switch" id="autostart" type="checkbox" role="switch" aria-describedby="autostart-help autostart-error" />
+          </div>
+          <p class="field-help" id="autostart-help">Opens Awesome Reminder in the tray when you sign in.</p>
+          <p class="field-error" id="autostart-error" role="alert" hidden></p>
+        </div>
+        <div class="field">
+          <div class="field-row field-switch">
+            <label class="field-label" for="pending-count">Show pending count</label>
+            <input class="switch" id="pending-count" type="checkbox" role="switch" aria-describedby="pending-count-help" />
+          </div>
+          <p class="field-help" id="pending-count-help">Shows how many items are open on the tray icon and the taskbar.</p>
+        </div>
+        <section class="settings-sync settings-appearance" id="appearance-section"></section>
+        <div class="field">
+          <label class="field-label" for="export-path">Markdown export</label>
+          <div class="field-row">
+            <input class="input input-path" id="export-path" type="text" spellcheck="false" autocomplete="off"
+                   placeholder="Off" aria-describedby="export-help export-error" />
+            <button class="btn btn-ghost" id="export-choose" type="button">Choose…</button>
+          </div>
+          <p class="field-help" id="export-help">Keeps a Markdown copy of your list up to date. Leave empty to turn it off.</p>
+          <p class="field-error" id="export-error" role="alert" hidden></p>
+        </div>
+      </section>
+      <section class="settings-panel" data-tab="reminders">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
+        <div class="field">
+          <span class="field-label" id="leads-label">Alerts before the due time</span>
+          <div class="lead-box" id="lead-box">
+            <ul class="lead-chips" id="lead-chips" aria-labelledby="leads-label"></ul>
+            <input class="lead-add" id="lead-add" type="text" autocomplete="off" spellcheck="false"
+                   placeholder="+ add" aria-label="Add an alert time, for example 30m, 2h or 1d"
+                   aria-describedby="leads-help leads-error" />
+          </div>
+          <p class="field-help" id="leads-help">Every reminder also alerts at its due time. Up to 5, for example 30m, 2h, 1d or 1h30m.</p>
+          <p class="field-error" id="leads-error" role="alert" hidden></p>
+        </div>
+        <div class="field">
+          <label class="field-label" for="default-time">Default time</label>
+          <div class="field-row">
+            <input class="input input-time" id="default-time" type="time" step="60" required
+                   aria-describedby="default-time-help default-time-error" />
+          </div>
+          <p class="field-help" id="default-time-help">Used when you name a day without a time, such as "tomorrow".</p>
+          <p class="field-error" id="default-time-error" role="alert" hidden></p>
+        </div>
+        <fieldset class="field">
+          <legend class="field-label">"Next week" means</legend>
+          <div class="field-row">
+            <select class="input input-select" id="nw-day" aria-label="Day" aria-describedby="nw-help nw-error"></select>
+            <span class="field-joiner" aria-hidden="true">at</span>
+            <input class="input input-time" id="nw-time" type="time" step="60" required aria-label="Time"
+                   aria-describedby="nw-help nw-error" />
+          </div>
+          <p class="field-help" id="nw-help">The day and time "next week" stands for.</p>
+          <p class="field-error" id="nw-error" role="alert" hidden></p>
+        </fieldset>
+        <fieldset class="field">
+          <legend class="field-label">Working days</legend>
+          <div class="day-chips" id="day-chips"></div>
+          <p class="field-help" id="workdays-help">Replies you snooze to tomorrow, and the email grace period, use these days.</p>
+          <p class="field-error" id="workdays-error" role="alert" hidden></p>
+        </fieldset>
+        <div class="field">
+          <label class="field-label" for="end-of-day">End of day</label>
+          <div class="field-row">
+            <input class="input input-time" id="end-of-day" type="time" step="60" required
+                   aria-describedby="end-of-day-help end-of-day-error" />
+          </div>
+          <p class="field-help" id="end-of-day-help">Where your working day ends: the end-of-day sweep runs then, and working hours stop counting.</p>
+          <p class="field-error" id="end-of-day-error" role="alert" hidden></p>
+        </div>
+      </section>
+      <section class="settings-panel" data-tab="replies">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
         <div class="field">
           <span class="field-label" id="reply-hotkey-label">Reply hotkey</span>
           <div class="field-row">
@@ -319,24 +405,6 @@ const TEMPLATE = `
           <p class="field-help" id="reply-hotkey-help" aria-live="polite"></p>
           <p class="field-error" id="reply-hotkey-error" role="alert" hidden></p>
         </div>
-
-        <fieldset class="field">
-          <legend class="field-label">Working days</legend>
-          <div class="day-chips" id="day-chips"></div>
-          <p class="field-help" id="workdays-help">Replies you snooze to tomorrow land on the next of these days.</p>
-          <p class="field-error" id="workdays-error" role="alert" hidden></p>
-        </fieldset>
-
-        <div class="field">
-          <label class="field-label" for="end-of-day">End of day</label>
-          <div class="field-row">
-            <input class="input input-time" id="end-of-day" type="time" step="60" required
-                   aria-describedby="end-of-day-help end-of-day-error" />
-          </div>
-          <p class="field-help" id="end-of-day-help">When the day's open replies are swept, on a working day.</p>
-          <p class="field-error" id="end-of-day-error" role="alert" hidden></p>
-        </div>
-
         <div class="field">
           <div class="field-row field-switch">
             <label class="field-label" for="eod-sweep">End-of-day sweep</label>
@@ -344,88 +412,58 @@ const TEMPLATE = `
           </div>
           <p class="field-help" id="eod-sweep-help">At the end of day, asks what to do with the replies still open.</p>
         </div>
-      </fieldset>
-
-      <div class="field">
-        <span class="field-label" id="leads-label">Alerts before the due time</span>
-        <div class="lead-box" id="lead-box">
-          <ul class="lead-chips" id="lead-chips" aria-labelledby="leads-label"></ul>
-          <input class="lead-add" id="lead-add" type="text" autocomplete="off" spellcheck="false"
-                 placeholder="+ add" aria-label="Add an alert time, for example 30m, 2h or 1d"
-                 aria-describedby="leads-help leads-error" />
-        </div>
-        <p class="field-help" id="leads-help">Every reminder also alerts at its due time. Up to 5, for example 30m, 2h, 1d or 1h30m.</p>
-        <p class="field-error" id="leads-error" role="alert" hidden></p>
-      </div>
-
-      <div class="field">
-        <label class="field-label" for="default-time">Default time</label>
-        <div class="field-row">
-          <input class="input input-time" id="default-time" type="time" step="60" required
-                 aria-describedby="default-time-help default-time-error" />
-        </div>
-        <p class="field-help" id="default-time-help">Used when you name a day without a time, such as "tomorrow".</p>
-        <p class="field-error" id="default-time-error" role="alert" hidden></p>
-      </div>
-
-      <fieldset class="field">
-        <legend class="field-label">"Next week" means</legend>
-        <div class="field-row">
-          <select class="input input-select" id="nw-day" aria-label="Day" aria-describedby="nw-help nw-error"></select>
-          <span class="field-joiner" aria-hidden="true">at</span>
-          <input class="input input-time" id="nw-time" type="time" step="60" required aria-label="Time"
-                 aria-describedby="nw-help nw-error" />
-        </div>
-        <p class="field-help" id="nw-help">The day and time "next week" stands for.</p>
-        <p class="field-error" id="nw-error" role="alert" hidden></p>
-      </fieldset>
-
-      <div class="field">
-        <label class="field-label" for="export-path">Markdown export</label>
-        <div class="field-row">
-          <input class="input input-path" id="export-path" type="text" spellcheck="false" autocomplete="off"
-                 placeholder="Off" aria-describedby="export-help export-error" />
-          <button class="btn btn-ghost" id="export-choose" type="button">Choose…</button>
-        </div>
-        <p class="field-help" id="export-help">Keeps a Markdown copy of your list up to date. Leave empty to turn it off.</p>
-        <p class="field-error" id="export-error" role="alert" hidden></p>
-      </div>
-
-      <div class="field">
-        <div class="field-row field-switch">
-          <label class="field-label" for="autostart" id="autostart-label">Start at login</label>
-          <input class="switch" id="autostart" type="checkbox" role="switch" aria-describedby="autostart-help autostart-error" />
-        </div>
-        <p class="field-help" id="autostart-help">Opens Awesome Reminder in the tray when you sign in.</p>
-        <p class="field-error" id="autostart-error" role="alert" hidden></p>
-      </div>
-
-      <div class="field">
-        <div class="field-row field-switch">
-          <label class="field-label" for="pending-count">Show pending count</label>
-          <input class="switch" id="pending-count" type="checkbox" role="switch" aria-describedby="pending-count-help" />
-        </div>
-        <p class="field-help" id="pending-count-help">Shows how many items are open on the tray icon and the taskbar.</p>
-      </div>
-    </form>
-    <section class="settings-sync settings-appearance" id="appearance-section"></section>
-    <section class="settings-sync" id="sync-section"></section>
-    <section class="settings-sync settings-push" id="push-section"></section>
-    <section class="settings-sync settings-voice" id="voice-section"></section>
-    <section class="settings-sync settings-data-folder" id="data-folder-section"></section>
+        <section class="settings-sync settings-email" id="email-section" hidden></section>
+      </section>
+      <section class="settings-panel" data-tab="voice">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
+        <section class="settings-sync settings-voice" id="voice-section"></section>
+      </section>
+      <section class="settings-panel" data-tab="push">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
+        <section class="settings-sync settings-push" id="push-section"></section>
+      </section>
+      <section class="settings-panel" data-tab="sync">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
+        <section class="settings-sync" id="sync-section"></section>
+      </section>
+      <section class="settings-panel" data-tab="data">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
+        <section class="settings-sync settings-data-folder" id="data-folder-section"></section>
+      </section>
+    </div>
   </main>
   <footer class="settings-foot">
     <p class="field-error settings-form-error" id="form-error" role="alert" hidden></p>
     <span class="settings-status" id="settings-status" role="status" aria-live="polite"></span>
-    <button class="btn btn-primary" id="settings-save" type="submit" form="settings-form" disabled>Save</button>
   </footer>
 </div>`;
 
-export function mountSettings(root: HTMLElement): void {
+/** saveDelay: ms a settled change waits before it is saved (tests pass 0). */
+export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = {}): void {
+  const saveDelay = opts.saveDelay ?? 400;
   document.documentElement.dataset.view = "settings";
   root.innerHTML = TEMPLATE;
   const $ = <T extends HTMLElement>(id: string) => root.querySelector<T>(`#${id}`)!;
-  const form = $<HTMLFormElement>("settings-form");
+  const panels: Record<string, HTMLElement> = {};
+  for (const t of SETTINGS_TABS) {
+    const panel = root.querySelector<HTMLElement>(`.settings-panel[data-tab="${t.id}"]`)!;
+    panel.querySelector(".settings-panel-title")!.textContent = t.label;
+    panel.querySelector(".settings-panel-blurb")!.textContent = t.blurb;
+    panels[t.id] = panel;
+  }
+  mountTabs($("settings-rail"), panels);
   const hotkeyBtn = $<HTMLButtonElement>("hotkey-btn");
   const hotkeyHelp = $("hotkey-help");
   const replyBtn = $<HTMLButtonElement>("reply-hotkey-btn");
@@ -442,7 +480,6 @@ export function mountSettings(root: HTMLElement): void {
   const exportChoose = $<HTMLButtonElement>("export-choose");
   const autostart = $<HTMLInputElement>("autostart");
   const pendingCount = $<HTMLInputElement>("pending-count");
-  const save = $<HTMLButtonElement>("settings-save");
   const status = $("settings-status");
   const errors: Record<FieldKey, HTMLElement | null> = {
     hotkey: $("hotkey-error"),
@@ -584,7 +621,7 @@ export function mountSettings(root: HTMLElement): void {
       if (p.hideText !== undefined) draft.pushHideText = p.hideText;
       if (p.graceSec !== undefined) draft.pushGrace = p.graceSec;
       setError("form", "");
-      changed();
+      changed(p.server === undefined && p.topic === undefined);
     },
     // Go saved a new topic (and re-stamped the shared settings): both copies take it.
     adoptSaved: (s) => {
@@ -620,9 +657,25 @@ export function mountSettings(root: HTMLElement): void {
     return !!draft && !!saved && !same(draft, saved);
   }
 
-  function changed(): void {
-    save.disabled = saving || !dirty() || (!!draft && draft.workDays.length === 0);
-    if (dirty()) status.textContent = "";
+  /**
+   * The draft changed. A settled change (a switch, a picked time, a chip, a
+   * recorded hotkey) is saved after saveDelay; typing (settle = false) waits
+   * for the field's change event (blur or Enter).
+   */
+  function changed(settle = true): void {
+    if (dirty() && !saving) status.textContent = "";
+    if (settle) scheduleSave();
+  }
+
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let again = false; // a change arrived while saving: save once more after
+  function scheduleSave(delay = saveDelay): void {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = undefined;
+      if (saving) again = true;
+      else void saveNow();
+    }, delay);
   }
 
   /** Adds the lead time typed in the "+ add" box; returns false on an error. */
@@ -792,7 +845,7 @@ export function mountSettings(root: HTMLElement): void {
       if (!draft) return;
       apply(draft);
       setError(field, "");
-      changed();
+      changed(input instanceof HTMLSelectElement || input.type === "checkbox");
     });
     input.addEventListener("change", () => {
       if (!draft) return;
@@ -839,19 +892,20 @@ export function mountSettings(root: HTMLElement): void {
     }
   }
 
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!draft || !dirty() || saving) return;
+  /** Saves the draft now; true when nothing is left unsaved. */
+  async function saveNow(): Promise<boolean> {
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+    if (!draft || saving) return !dirty();
+    if (!dirty()) return true;
     clearErrors();
     const bad = validate();
     if (bad) {
-      inputs[bad]?.focus();
-      changed();
-      return;
+      status.textContent = "Not saved: fix the field marked in red";
+      return false;
     }
-    if (!dirty()) return;
+    if (!dirty()) return true;
     saving = true;
-    save.disabled = true;
     status.textContent = "Saving…";
     let failed: { field: FieldKey; text: string }[] = [];
     let applied = true;
@@ -884,27 +938,41 @@ export function mountSettings(root: HTMLElement): void {
     renderHotkey();
     for (const f of failed) if ((f.field !== "hotkey" && f.field !== "replyHotkey") || !applied) setError(f.field, f.text);
     if (failed.length) {
-      status.textContent = applied ? "Saved, with a problem" : "";
-      const first = failed[0].field;
-      (inputs[first] ?? save).focus();
+      status.textContent = applied ? "Saved, with a problem" : "Not saved: fix the field marked in red";
     } else {
       status.textContent = note || "Saved";
     }
-    changed();
+    if (again) {
+      again = false;
+      if (dirty()) return saveNow();
+    }
+    return failed.length === 0 || applied ? !dirty() : false;
+  }
+
+  // A typed field (export path, push server or topic) saves when it settles.
+  root.addEventListener("change", (e) => {
+    const t = e.target as HTMLElement;
+    if (t instanceof HTMLInputElement && (t.type === "text" || t.type === "url") && t.id !== "lead-add") scheduleSave();
+  });
+  root.addEventListener("keydown", (e) => {
+    const t = e.target as HTMLElement;
+    if (e.key === "Enter" && t instanceof HTMLInputElement && (t.type === "text" || t.type === "url") && t.id !== "lead-add") {
+      if (t.closest("#voice-section, #sync-section, #data-folder-section, #appearance-section, #email-section")) return;
+      scheduleSave(0);
+    }
   });
 
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
-      form.requestSubmit();
+      void saveNow();
       return;
     }
     if (e.key === "Escape" && !hotkeys.some((r) => r.isRecording()) && !e.defaultPrevented) {
-      if (dirty()) {
-        status.textContent = "Unsaved changes: Save, or close the window to discard them";
-        return;
-      }
-      void api.closeWindow();
+      // A change still waiting to be saved goes first; a bad one keeps the window open.
+      void (async () => {
+        if (await saveNow()) void api.closeWindow();
+      })();
     }
   });
 

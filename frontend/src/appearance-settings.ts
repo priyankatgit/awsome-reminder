@@ -10,7 +10,7 @@ const TEMPLATE = `
     <label class="field-label" for="theme-system">Match Windows light mode</label>
     <input class="switch" id="theme-system" type="checkbox" role="switch" aria-describedby="theme-help" />
   </div>
-  <p class="field-help" id="theme-help">Black is the default. Turn this on to go light while Windows is light. Applies right away.</p>
+  <p class="field-help" id="theme-help">Black is the default. Turn this on to go light while Windows is light.</p>
 </div>`;
 
 /** Mounts the section into host (an empty element after the settings form). */

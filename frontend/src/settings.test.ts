@@ -11,6 +11,7 @@ const h = vi.hoisted(() => {
     loads: 0,
     recording: [] as boolean[],
     status: { hotkeyErr: "", replyHotkeyErr: "" },
+    persist: false,
     pushForm: undefined as unknown as { get(): unknown; patch(p: Record<string, unknown>): void },
   };
 });
@@ -36,6 +37,7 @@ vi.mock("./api", () => ({
     saveSettings: async (s: unknown) => {
       if (h.saveErr) throw new Error(h.saveErr);
       h.saved.push(s);
+      if (h.persist) h.stored = s as Record<string, unknown>;
       return h.saveNote;
     },
     setHotkeyRecording: async (on: boolean) => void h.recording.push(on),
@@ -61,7 +63,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 async function mount(): Promise<HTMLElement> {
   document.body.innerHTML = "<div id='root'></div>";
   const root = document.getElementById("root")!;
-  mountSettings(root);
+  mountSettings(root, { saveDelay: 0 });
   await tick();
   await tick();
   return root;
@@ -87,8 +89,11 @@ describe("Replies settings", () => {
     expect(days(r).map((b) => b.textContent)).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
     expect(q<HTMLInputElement>(r, "#end-of-day").value).toBe("17:30");
     expect(q<HTMLInputElement>(r, "#eod-sweep").checked).toBe(true);
-    const order = [...r.querySelectorAll("#hotkey-btn, #reply-hotkey-btn, #leads-label")];
-    expect(order.map((n) => n.id)).toEqual(["hotkey-btn", "reply-hotkey-btn", "leads-label"]);
+    // Tabs: the capture hotkey is in General, lead times in Reminders, the reply hotkey in Replies & email.
+    const panelOf = (sel: string) => q(r, sel).closest<HTMLElement>(".settings-panel")!.dataset.tab;
+    expect([panelOf("#hotkey-btn"), panelOf("#leads-label"), panelOf("#reply-hotkey-btn")]).toEqual(["general", "reminders", "replies"]);
+    expect(panelOf("#day-chips")).toBe("reminders");
+    expect(panelOf("#email-section")).toBe("replies");
   });
 
   it("round-trips edits to the four fields on save", async () => {
@@ -105,7 +110,6 @@ describe("Replies settings", () => {
     btn.click();
     btn.dispatchEvent(new KeyboardEvent("keydown", { key: "j", code: "KeyJ", ctrlKey: true, altKey: true, bubbles: true }));
     expect(h.recording).toEqual([true, false]);
-    q<HTMLFormElement>(r, "#settings-form").requestSubmit();
     await tick();
     await tick();
     expect(h.saved[0]).toMatchObject({
@@ -120,10 +124,8 @@ describe("Replies settings", () => {
     // Missing push fields take the Go defaults (replies off).
     const r = await mount();
     expect(h.pushForm.get()).toMatchObject({ enabled: false, server: "https://ntfy.sh", replies: false, graceSec: 120 });
-    expect(q<HTMLButtonElement>(r, "#settings-save").disabled).toBe(true);
+    expect(r.querySelector("#settings-save")).toBeNull();
     h.pushForm.patch({ enabled: true, graceSec: 300, hideText: true });
-    expect(q<HTMLButtonElement>(r, "#settings-save").disabled).toBe(false);
-    q<HTMLFormElement>(r, "#settings-form").requestSubmit();
     await tick();
     await tick();
     expect(h.saved[0]).toMatchObject({ pushEnabled: true, pushGrace: "5m0s", pushHideText: true, pushServer: "https://ntfy.sh", pushTopic: "" });
@@ -133,22 +135,27 @@ describe("Replies settings", () => {
     const r = await mount();
     days(r)[6].click();
     days(r)[5].click();
-    q<HTMLFormElement>(r, "#settings-form").requestSubmit();
     await tick();
     await tick();
     expect((h.saved[0] as { workDays: string[] }).workDays.slice(-2)).toEqual(["saturday", "sunday"]);
   });
 
-  it("clearing every work day shows the error and disables Save", async () => {
+  it("clearing every work day shows the error and saves nothing until a day is back", async () => {
     const r = await mount();
     for (const b of days(r)) if (b.getAttribute("aria-pressed") === "true") b.click();
+    await tick();
+    await tick();
     const err = q(r, "#workdays-error");
     expect(err.hidden).toBe(false);
     expect(err.textContent).toBe("Pick at least one working day");
-    expect(q<HTMLButtonElement>(r, "#settings-save").disabled).toBe(true);
+    expect(h.saved).toEqual([]);
+    expect(q(r, "#settings-status").textContent).toBe("Not saved: fix the field marked in red");
     days(r)[2].click();
     expect(err.hidden).toBe(true);
-    expect(q<HTMLButtonElement>(r, "#settings-save").disabled).toBe(false);
+    await tick();
+    await tick();
+    expect(h.saved).toHaveLength(1);
+    expect((h.saved[0] as { workDays: string[] }).workDays).toEqual(["wednesday"]);
   });
 
   it("an empty end-of-day time shows an inline error and does not save", async () => {
@@ -156,7 +163,8 @@ describe("Replies settings", () => {
     const eod = q<HTMLInputElement>(r, "#end-of-day");
     eod.value = "";
     eod.dispatchEvent(new Event("input", { bubbles: true }));
-    q<HTMLFormElement>(r, "#settings-form").requestSubmit();
+    eod.dispatchEvent(new Event("change", { bubbles: true }));
+    await tick();
     await tick();
     expect(q(r, "#end-of-day-error").textContent).toBe("Enter a time, for example 17:30");
     expect(h.saved).toEqual([]);
@@ -166,7 +174,6 @@ describe("Replies settings", () => {
     h.saveErr = "Pick a different key from the capture hotkey";
     const r = await mount();
     days(r)[6].click();
-    q<HTMLFormElement>(r, "#settings-form").requestSubmit();
     await tick();
     await tick();
     expect(q(r, "#reply-hotkey-error").textContent).toBe("Pick a different key from the capture hotkey");
@@ -177,7 +184,6 @@ describe("Replies settings", () => {
     h.saveErr = "endOfDay: invalid time \"x\", want HH:MM\nworkDays: pick at least one working day";
     const r = await mount();
     days(r)[6].click();
-    q<HTMLFormElement>(r, "#settings-form").requestSubmit();
     await tick();
     await tick();
     expect(q(r, "#end-of-day-error").hidden).toBe(false);
@@ -194,12 +200,10 @@ describe("Replies settings", () => {
     h.saveErr = 'replyHotkey: invalid combo "Ctrl+"';
     const r = await mount();
     days(r)[6].click();
-    q<HTMLFormElement>(r, "#settings-form").requestSubmit();
     await tick();
     await tick();
     expect(q(r, "#reply-hotkey-error").textContent).toBe('Invalid combo "Ctrl+"');
-    expect(q(r, "#settings-status").textContent).toBe("");
-    expect(q<HTMLButtonElement>(r, "#settings-save").disabled).toBe(false);
+    expect(q(r, "#settings-status").textContent).toBe("Not saved: fix the field marked in red");
   });
 
   it("a reply hotkey registration failure after a save is 'Saved, with a problem'", async () => {
@@ -207,12 +211,10 @@ describe("Replies settings", () => {
     h.status = { hotkeyErr: "", replyHotkeyErr: "Already used" }; // Go reports it in Status too
     const r = await mount();
     days(r)[6].click();
-    q<HTMLFormElement>(r, "#settings-form").requestSubmit();
     await tick();
     await tick();
     expect(q(r, "#reply-hotkey-error").textContent).toBe("Already used");
     expect(q(r, "#settings-status").textContent).toBe("Saved, with a problem");
-    expect(q<HTMLButtonElement>(r, "#settings-save").disabled).toBe(true);
   });
 });
 
@@ -248,13 +250,11 @@ describe("Saving over another computer's change", () => {
     const auto = q<HTMLInputElement>(r, "#autostart");
     auto.checked = true;
     auto.dispatchEvent(new Event("change", { bubbles: true }));
-    q<HTMLFormElement>(r, "#settings-form").requestSubmit();
     await tick();
     await tick();
     expect(h.saved[0]).toMatchObject({ autostart: true, defaultTime: "09:00", sharedUpdatedAt: 1000 });
     expect(q(r, "#settings-status").textContent).toBe(h.saveNote);
     expect(q<HTMLInputElement>(r, "#default-time").value).toBe("07:00");
-    expect(q<HTMLButtonElement>(r, "#settings-save").disabled).toBe(true);
   });
 
   it("takes the stored stamp after a save, so the next save is not stale", async () => {
@@ -263,15 +263,96 @@ describe("Saving over another computer's change", () => {
     const eod = q<HTMLInputElement>(r, "#end-of-day");
     eod.value = "18:00";
     eod.dispatchEvent(new Event("input", { bubbles: true }));
-    q<HTMLFormElement>(r, "#settings-form").requestSubmit();
+    eod.dispatchEvent(new Event("change", { bubbles: true }));
     await tick();
     await tick();
     expect(q(r, "#settings-status").textContent).toBe("Saved");
     eod.value = "18:30";
     eod.dispatchEvent(new Event("input", { bubbles: true }));
-    q<HTMLFormElement>(r, "#settings-form").requestSubmit();
+    eod.dispatchEvent(new Event("change", { bubbles: true }));
     await tick();
     await tick();
     expect(h.saved[1]).toMatchObject({ endOfDay: "18:30", sharedUpdatedAt: 2000 });
+  });
+});
+
+describe("Save as you go", () => {
+  beforeEach(() => {
+    h.persist = false;
+    h.saved = [];
+    h.saveErr = "";
+    h.saveNote = "";
+    h.stored = undefined;
+    h.loads = 0;
+    h.status = { hotkeyErr: "", replyHotkeyErr: "" };
+  });
+
+  it("a switch change saves once; two quick changes save once", async () => {
+    const r = await mount();
+    const auto = q<HTMLInputElement>(r, "#autostart");
+    auto.checked = true;
+    auto.dispatchEvent(new Event("change", { bubbles: true }));
+    const pc = q<HTMLInputElement>(r, "#pending-count");
+    pc.checked = false;
+    pc.dispatchEvent(new Event("change", { bubbles: true }));
+    await tick();
+    await tick();
+    expect(h.saved).toHaveLength(1);
+    expect(h.saved[0]).toMatchObject({ autostart: true, showPendingCount: false });
+    expect(q(r, "#settings-status").textContent).toBe("Saved");
+  });
+
+  it("typing in the export path does not save until it settles", async () => {
+    const r = await mount();
+    const path = q<HTMLInputElement>(r, "#export-path");
+    path.value = "C:\\notes\\todo.md";
+    path.dispatchEvent(new Event("input", { bubbles: true }));
+    await tick();
+    await tick();
+    expect(h.saved).toEqual([]);
+    path.dispatchEvent(new Event("change", { bubbles: true }));
+    await tick();
+    await tick();
+    expect(h.saved[0]).toMatchObject({ exportPath: "C:\\notes\\todo.md" });
+  });
+
+  it("a change made while a save is in flight is saved after it", async () => {
+    const r = await mount();
+    h.persist = true; // getSettings returns what was saved, as Go does
+    days(r)[5].click(); // Sat on: first save starts on the next tick
+    await tick();
+    days(r)[6].click(); // Sun on, while saving
+    for (let i = 0; i < 6; i++) await tick();
+    expect(h.saved.length).toBeGreaterThanOrEqual(2);
+    expect((h.saved.at(-1) as { workDays: string[] }).workDays.slice(-2)).toEqual(["saturday", "sunday"]);
+  });
+
+  it("Escape saves a pending valid change, then closes", async () => {
+    const r = await mount();
+    const pc = q<HTMLInputElement>(r, "#pending-count");
+    pc.checked = false;
+    pc.dispatchEvent(new Event("input", { bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await tick();
+    await tick();
+    // Earlier tests' windows also hear the key; this one's save is among them.
+    expect(h.saved).toContainEqual(expect.objectContaining({ showPendingCount: false }));
+  });
+
+  it("Ctrl+S saves at once", async () => {
+    const r = await mount();
+    const eod = q<HTMLInputElement>(r, "#end-of-day");
+    eod.value = "16:00";
+    eod.dispatchEvent(new Event("input", { bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true }));
+    await tick();
+    expect(h.saved[0]).toMatchObject({ endOfDay: "16:00" });
+  });
+
+  it("shows seven tabs, each panel titled", async () => {
+    const r = await mount();
+    const tabs = [...r.querySelectorAll("[role=tab]")].map((t) => t.textContent);
+    expect(tabs).toEqual(["General", "Reminders", "Replies & email", "Voice", "Phone push", "Sync", "Data folder"]);
+    expect([...r.querySelectorAll(".settings-panel-title")].map((t) => t.textContent)).toEqual(tabs);
   });
 });

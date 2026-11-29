@@ -187,7 +187,7 @@ describe("Voice section", () => {
     const host = document.getElementById("s")!;
     mountVoiceSection(host);
     await tick();
-    expect(host.textContent).toContain("Voice settings apply right away.");
+    expect(host.textContent).not.toContain("apply right away"); // every setting does now (tabs)
     expect(host.querySelector<HTMLInputElement>("#wake-chime")!.disabled).toBe(true);
     const sw = host.querySelector<HTMLInputElement>("#wake-on")!;
     sw.checked = true;
