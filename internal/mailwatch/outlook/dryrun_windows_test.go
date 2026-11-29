@@ -4,6 +4,7 @@ package outlook
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"testing"
@@ -140,6 +141,9 @@ func TestDryRun(t *testing.T) {
 		return nil
 	})
 	t.Logf("total: %dms", ms(total))
+	if errors.Is(err, mailwatch.ErrNotRunning) {
+		t.Skip("Outlook (classic) is not running (and was not started)")
+	}
 	if err != nil {
 		t.Fatalf("dry run: %v", err)
 	}
