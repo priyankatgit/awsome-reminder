@@ -412,3 +412,29 @@ func TestHeightKeeperReapplySetsCurrentHeight(t *testing.T) {
 		t.Fatalf("set calls %v, want [%d]", got, captureHeight)
 	}
 }
+
+func TestCaptureLimitForKeepsTheBoxOnScreen(t *testing.T) {
+	if got := captureLimitFor(1400); got < captureMaxHeight {
+		t.Errorf("a tall screen limits the box below captureMaxHeight: %d", got)
+	}
+	if got, want := captureLimitFor(800), (800+captureHeight)/2-captureMargin; got != want {
+		t.Errorf("captureLimitFor(800) = %d, want %d", got, want)
+	}
+	if got := captureLimitFor(0); got != 0 {
+		t.Errorf("unknown work area: %d, want 0", got)
+	}
+}
+
+func TestHeightKeeperLimitClampsAndShrinks(t *testing.T) {
+	var got []int
+	k := &heightKeeper{height: captureHeight, set: func(h int) { got = append(got, h) }}
+	k.Resize(600)
+	k.SetLimit(400) // a smaller screen: the open box shrinks
+	k.Resize(10_000)
+	k.SetLimit(0) // back to the default cap
+	k.Resize(10_000)
+	want := []int{600, 400, captureMaxHeight}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Fatalf("set calls %v, want %v", got, want)
+	}
+}

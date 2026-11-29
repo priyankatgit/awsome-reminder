@@ -423,13 +423,19 @@ export function mountCapture(root: HTMLElement): void {
     ghost.setAttribute("aria-hidden", "true");
     // A wrapped task flies as the block of lines the input showed.
     const wrapped = input.scrollHeight > input.clientHeight + 1 || r.height > tokenNumber("--hit-area") + 1;
+    // Wrapped: the same text box as the input (its client width leaves out
+    // the scrollbar) and the same top and bottom padding, so the lines wrap
+    // and scroll exactly as shown.
+    const textWidth = `${Math.max(input.clientWidth - padL - padR, 0)}px`;
     Object.assign(ghost.style, {
       left: `${r.left + padL}px`,
       top: `${r.top}px`,
       maxWidth: `${Math.max(r.width - padL - padR, 0)}px`,
       height: `${r.height}px`,
       lineHeight: wrapped ? cs.lineHeight : `${r.height}px`,
-      ...(wrapped ? { width: `${Math.max(r.width - padL - padR, 0)}px`, whiteSpace: "pre-wrap", overflowWrap: "anywhere", paddingTop: cs.paddingTop } : {}),
+      ...(wrapped
+        ? { width: textWidth, maxWidth: textWidth, whiteSpace: "pre-wrap", overflowWrap: "anywhere", paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, boxSizing: "border-box" }
+        : {}),
     });
     box.append(ghost);
     ghost.scrollTop = input.scrollTop; // a long task shows the same part the input did
@@ -892,7 +898,9 @@ export function mountCapture(root: HTMLElement): void {
     } else if (e.key === "Tab" && !e.shiftKey) {
       e.preventDefault();
       void openPicker();
-    } else if (e.key === "ArrowUp" && !reply.active && list.items().length > 0) {
+    } else if (e.key === "ArrowUp" && !reply.active && list.items().length > 0 && onFirstLine()) {
+      // Up from the first line goes to the staged rows; inside a wrapped
+      // task it moves the caret up a line as usual.
       e.preventDefault();
       list.focusLast();
     }
@@ -1066,7 +1074,6 @@ export function mountCapture(root: HTMLElement): void {
     voice.startSession(keyGuard.armed() ? "wake" : "focused");
   }
 
-  /** The caret at the end of the input. */
   /**
    * Dictation grows the task at its end: once the input has reached its
    * height and scrolls, keep the newest words in view (again after layout,
@@ -1079,6 +1086,13 @@ export function mountCapture(root: HTMLElement): void {
     });
   }
 
+  /** Whether ArrowUp would leave the input: one line, or the caret at its very start. */
+  function onFirstLine(): boolean {
+    const oneLine = input.scrollHeight <= tokenNumber("--hit-area") + 1;
+    return oneLine || (input.selectionStart === 0 && input.selectionEnd === 0);
+  }
+
+  /** The caret at the end of the input. */
   function caretToEnd(): void {
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);

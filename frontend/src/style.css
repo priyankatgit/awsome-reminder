@@ -1741,6 +1741,8 @@ legend.field-label {
 /* While segments are transcribed: a shimmer at the end of the input. */
 .cap-busy {
   flex: none;
+  align-items: center;
+  height: var(--hit-area); /* level with the input's first line */
   color: var(--fg-muted);
 }
 
