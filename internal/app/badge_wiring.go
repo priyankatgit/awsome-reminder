@@ -51,7 +51,7 @@ type badgeDeps struct {
 	// Meeting is the meeting notes line ("● Transcribing meeting"), shown
 	// ahead of the sync text; nil or "" = none.
 	Meeting func() string
-	Now            func() time.Time        // nil = time.Now
+	Now     func() time.Time // nil = time.Now
 	// NewTicker starts the syncing-animation ticker (nil = time.NewTicker).
 	// The returned func releases it.
 	NewTicker func(d time.Duration) (<-chan time.Time, func())

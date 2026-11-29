@@ -35,9 +35,9 @@ type Job struct {
 	ItemID  string    `json:"itemId"` // the meeting task, once filed
 	// TranscriptID is the attached transcript.md, once attached (so a retry
 	// never attaches it twice).
-	TranscriptID string `json:"transcriptId"`
-	Me      []string  `json:"me"`     // segment files, in order
-	Others  []string  `json:"others"`
+	TranscriptID string   `json:"transcriptId"`
+	Me           []string `json:"me"` // segment files, in order
+	Others       []string `json:"others"`
 	// Done holds the pieces of each transcribed segment (by file name),
 	// timed from the segment's start.
 	Done map[string][]voice.Piece `json:"done"`

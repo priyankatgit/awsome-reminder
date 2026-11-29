@@ -305,11 +305,13 @@ func (c *Core) AttachmentForSync(id string) (model.Attachment, []byte, error) {
 	if err != nil {
 		return model.Attachment{}, nil, err
 	}
-	if c.isLocalOnly(a.Mime) {
-		return a, nil, ErrAttachmentLocalOnly
-	}
+	// A tombstone always goes out: a transcript uploaded while syncing was
+	// allowed must not outlive its deletion on Atlas. It carries no content.
 	if a.Deleted {
 		return a, nil, nil
+	}
+	if c.isLocalOnly(a.Mime) {
+		return a, nil, ErrAttachmentLocalOnly
 	}
 	data, err := os.ReadFile(filepath.Join(c.attachmentDir(), attFile(id, a.Mime)))
 	if errors.Is(err, os.ErrNotExist) {
