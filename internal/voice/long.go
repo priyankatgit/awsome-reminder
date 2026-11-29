@@ -253,6 +253,13 @@ func (m *Manager) waitDictationQuiet(ctx context.Context) error {
 	}
 }
 
+// ErrBadWAV wraps a TranscribeLong failure to read its file (missing,
+// not a WAV, wrong format): retrying will not help.
+var ErrBadWAV = errors.New("voice: cannot read the recording")
+
+// ErrNotReady is returned while voice is not installed (see Status).
+var ErrNotReady = errors.New("voice: not ready")
+
 // lowPriority is an engine whose process can run below normal priority.
 type lowPriority interface{ SetLowPriority(low bool) }
 
@@ -264,7 +271,7 @@ type lowPriority interface{ SetLowPriority(low bool) }
 func (m *Manager) TranscribeLong(ctx context.Context, wavPath string, onProgress func(done, total time.Duration)) ([]Piece, error) {
 	pcm, err := ReadWAV(wavPath)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrBadWAV, err)
 	}
 	total := samplesDur(len(pcm))
 	report := func(d time.Duration) {

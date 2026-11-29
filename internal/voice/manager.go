@@ -436,7 +436,7 @@ func (m *Manager) engine() (Engine, error) {
 	m.mu.Lock()
 	if st := m.statusLocked(); st.State != "ready" {
 		m.mu.Unlock()
-		return nil, fmt.Errorf("voice: not ready (%s)", st.State)
+		return nil, fmt.Errorf("%w (%s)", ErrNotReady, st.State)
 	}
 	s := m.resolve()
 	key := s.bin + "|" + m.modelPath()

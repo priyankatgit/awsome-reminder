@@ -1,0 +1,141 @@
+package meeting
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+)
+
+type fakeProbe struct {
+	mu sync.Mutex
+	s  Signals
+}
+
+func (p *fakeProbe) set(s Signals) { p.mu.Lock(); p.s = s; p.mu.Unlock() }
+func (p *fakeProbe) Sample() (Signals, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.s, nil
+}
+
+type fakeCapture struct {
+	dir     string
+	stopped bool
+}
+
+func (c *fakeCapture) Stop() ([]string, []string, error) {
+	c.stopped = true
+	os.WriteFile(filepath.Join(c.dir, "me-000.wav"), wavHeaderBytes(0), 0o644)
+	os.WriteFile(filepath.Join(c.dir, "others-000.wav"), wavHeaderBytes(0), 0o644)
+	return []string{"me-000.wav"}, []string{"others-000.wav"}, nil
+}
+
+type fakeCapturer struct {
+	last   *fakeCapture
+	device string
+	fail   error
+}
+
+func (f *fakeCapturer) Start(dir, device string, _ time.Time) (Capture, error) {
+	if f.fail != nil {
+		return nil, f.fail
+	}
+	f.device = device
+	f.last = &fakeCapture{dir: dir}
+	return f.last, nil
+}
+
+type fakeUI struct {
+	mu     sync.Mutex
+	events []string
+	last   Status
+}
+
+func (u *fakeUI) add(e string) { u.mu.Lock(); u.events = append(u.events, e); u.mu.Unlock() }
+func (u *fakeUI) Ask(s Session)     { u.add("ask:" + s.Subject) }
+func (u *fakeUI) Unask(string)      { u.add("unask") }
+func (u *fakeUI) Live(s Session)    { u.add("live:" + s.Subject) }
+func (u *fakeUI) Unlive(string)     { u.add("unlive") }
+func (u *fakeUI) Changed(st Status) { u.mu.Lock(); u.last = st; u.mu.Unlock() }
+
+func TestRecorderStartStopQueuesJob(t *testing.T) {
+	now := t0
+	cfg := Config{Enabled: true, Mode: ModeAsk}
+	probe, capt, ui := &fakeProbe{}, &fakeCapturer{}, &fakeUI{}
+	q := NewQueue(QueueConfig{Dir: t.TempDir()})
+	r := NewRecorder(RecorderConfig{
+		Probe: probe, Capturer: capt, UI: ui, Queue: q,
+		Config:  func() Config { return cfg },
+		SetMode: func(m string) error { cfg.Mode = m; return nil },
+		Now:     func() time.Time { return now },
+		Calendar: func(time.Time) (string, time.Time, bool) {
+			return "Sprint review", t0.Add(time.Hour), true
+		},
+	})
+	probe.set(Signals{Render: true, Mic: true, Device: "{dev}"})
+	r.tick()
+	st := r.Status()
+	if st.State != StateAsking || st.Session.Subject != "Sprint review" {
+		t.Fatalf("status %+v", st)
+	}
+	if err := r.Answer(st.Session.ID, "bogus"); err == nil {
+		t.Fatal("bad answer accepted")
+	}
+	now = now.Add(10 * time.Second)
+	if err := r.Answer(st.Session.ID, AnswerAlways); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Mode != ModeAlways || capt.device != "{dev}" || r.Recording() != st.Session.ID {
+		t.Fatalf("mode %q device %q recording %q", cfg.Mode, capt.device, r.Recording())
+	}
+	if j := q.pending(""); len(j) != 1 || j[0].State != JobRecording {
+		t.Fatalf("job.json while recording: %+v", j)
+	}
+	// Teams' audio stops; 60 s later the recording is queued.
+	probe.set(Signals{Mic: true})
+	now = now.Add(30 * time.Second)
+	r.tick()
+	now = now.Add(61 * time.Second)
+	r.tick()
+	if !capt.last.stopped || r.Recording() != "" {
+		t.Fatal("not stopped")
+	}
+	jobs := q.pending("")
+	if len(jobs) != 1 || jobs[0].State != JobQueued || jobs[0].Subject != "Sprint review" || len(jobs[0].Me) != 1 ||
+		!jobs[0].Start.Equal(t0.Add(10*time.Second)) || !jobs[0].End.Equal(now) {
+		t.Fatalf("queued %+v", jobs)
+	}
+	want := []string{"ask:Sprint review", "unask", "live:Sprint review", "unlive"}
+	if len(ui.events) != len(want) {
+		t.Fatalf("ui %v", ui.events)
+	}
+	for i := range want {
+		if ui.events[i] != want[i] {
+			t.Fatalf("ui %v", ui.events)
+		}
+	}
+}
+
+func TestRecorderCaptureFailureHolds(t *testing.T) {
+	cfg := Config{Enabled: true, Mode: ModeAlways}
+	probe, ui := &fakeProbe{}, &fakeUI{}
+	q := NewQueue(QueueConfig{Dir: t.TempDir()})
+	r := NewRecorder(RecorderConfig{Probe: probe, Capturer: &fakeCapturer{fail: errors.New("no device")}, UI: ui, Queue: q,
+		Config: func() Config { return cfg }, Now: func() time.Time { return t0 }})
+	probe.set(Signals{Render: true, Mic: true})
+	r.tick()
+	st := r.Status()
+	if st.State != StateHolding || st.Error == "" || r.Recording() != "" {
+		t.Fatalf("status %+v", st)
+	}
+	if len(q.pending("")) != 0 {
+		t.Fatal("a failed start left a job")
+	}
+	r.tick() // the same meeting is not retried every poll
+	if len(ui.events) != 0 {
+		t.Fatalf("ui %v", ui.events)
+	}
+}
