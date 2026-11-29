@@ -36,7 +36,12 @@
 10. **A Stop by the user, or Not this one, holds for that meeting.** No new card appears until Teams' render session has been gone for 60 s.
 11. **Due:** today's end of day (Settings › Reminders) when that is still ahead, else the same time tomorrow.
 12. **A crash mid-recording:** at startup, a session folder whose `job.json` says `recording` is queued as it is. The WAV reader trusts the file length over a header that was never finalised.
-13. **The Meetings tab** goes after Voice, with the Lucide `video` icon, unless origin/master has a Calendar tab by merge time.
+13. **The Meetings tab** goes after Voice, with the Lucide `video` icon, unless origin/master has a Calendar tab by merge time. (At merge time it had none.)
+14. **Moving the data folder** carries `meeting/meeting.json` (the settings). A recording still waiting to be transcribed stays behind in the old folder.
+15. **Calendar:** the recorder asks My day's calendar source (`Deps.Meetings`) for the meeting around now: not all-day, started by now (or within 10 min), not over; a Teams link wins. Until a reader is set up the subject is "Teams call" and only the 60 s and 3 h rules stop a recording.
+16. **Shutdown:** `MeetingService.ServiceShutdown` stops the recorder (queuing a recording in flight) and the queue before the voice engine shuts down, so a quit is never counted as a failed transcription attempt.
+17. **Failures:** "voice not ready" pauses a job until Voice is set up (the task says why). Any other engine failure is retried every 2 min; after 3 failures that segment is left empty and the rest is filed. An unreadable WAV is skipped at once.
+18. **A description the user edited** while it transcribes is kept: progress updates only replace a description that is still just the status line, and the final text goes above what the user wrote.
 
 ## Review Focus
 
