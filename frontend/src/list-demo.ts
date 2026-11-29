@@ -11,11 +11,13 @@
 // ones. Item 2's description has a checklist, links and a demo image; item 4
 // carries hostile Markdown, to check that the preview stays inert. Replies
 // owed (r1-r5) fill "Waiting on you": Priya twice (one over 24 h), Sam with a
-// due time today, one owed to nobody; r6 sits in Done as "no reply needed". There is no
+// due time today, one owed to nobody; r6 sits in Done as "no reply needed". My day
+// (Ctrl+D) has made-up meetings around now; ?demo=nocal shows it with the
+// calendar not connected. There is no
 // Go /att/ route here, so attachments live in memory as data:/blob: URLs.
 // Loaded only when import.meta.env.DEV and ?demo are both set, so production
 // bundles never include it.
-import { api, emitLocal, events, type AlertCard, type Item, type Preview, type ReplyMeta, type ReplyPrefill, type Settings, type View } from "./api";
+import { api, emitLocal, events, type AlertCard, type Item, type Meeting, type MyDay, type Preview, type ReplyMeta, type ReplyPrefill, type Settings, type View } from "./api";
 import { effectiveDue } from "./item-row";
 
 /** A demo attachment (ULID-shaped id) and the in-memory images by id. */
@@ -144,6 +146,66 @@ export function installDemo(): void {
     const tags = names.map((tag) => ({ tag, items: [...groups.get(tag)!].sort(byPriority) }));
     return { upcoming, tags, done: items.filter((i) => i.status === "done"), waiting: waiting(all), pending: [...pendingIds] };
   };
+  // My day: meetings placed around now, a free gap, Go's due/waiting split.
+  const myDay = (): MyDay => {
+    const now = new Date();
+    const hour = (h: number, m = 0) => new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m);
+    const rel = (min: number) => {
+      const d = new Date(now.getTime() + min * 60_000);
+      d.setMinutes(Math.round(d.getMinutes() / 15) * 15, 0, 0);
+      return d;
+    };
+    const meet = (key: string, subject: string, start: Date, mins: number, join = true): Meeting => ({
+      key,
+      subject,
+      start: start.toISOString(),
+      end: new Date(start.getTime() + mins * 60_000).toISOString(),
+      location: join ? "Teams" : "Room 4",
+      joinUrl: join ? `https://meet.example.com/${key}` : "",
+      allDay: false,
+    });
+    const noCal = new URLSearchParams(location.search).get("demo") === "nocal";
+    const meetings = noCal
+      ? []
+      : [
+          meet("m1", "Standup", rel(-120), 15),
+          meet("m2", "Sprint scrum", rel(45), 30),
+          meet("m3", "Client review", rel(60), 60),
+          meet("m4", "1:1 with Jordan", rel(240), 30, false),
+        ];
+    const end = hour(24).getTime();
+    const open = items.filter((i) => i.status === "open");
+    const dueNow = open.filter((i) => i.dueAt && eff(i) < end && !(i.reply && i.replyOutcome)).sort((a, b) => eff(a) - eff(b));
+    const dueIds = new Set(dueNow.map((i) => i.id));
+    const owed = waiting(open.filter((i) => i.reply && !dueIds.has(i.id)));
+    const starts = meetings.map((m) => new Date(m.start).getTime());
+    const ends = meetings.map((m) => new Date(m.end).getTime());
+    const first = Math.min(hour(9).getTime(), ...starts.map((t) => t - 3_600_000));
+    const last = Math.max(hour(18).getTime(), ...ends.map((t) => t + 3_600_000));
+    const floorH = (t: number) => Math.max(hour(0).getTime(), new Date(t).setMinutes(0, 0, 0));
+    const ceilH = (t: number) => {
+      const f = new Date(t).setMinutes(0, 0, 0);
+      return Math.min(end, f === t ? t : f + 3_600_000);
+    };
+    const gaps = meetings.length ? [{ start: meetings[2].end, end: meetings[3].start }] : [];
+    return {
+      date: hour(0).toISOString().slice(0, 10),
+      workDay: true,
+      due: dueNow,
+      waiting: owed,
+      meetings,
+      calendar: noCal ? "notConnected" : "ok",
+      gaps,
+      counts: {
+        meetings: meetings.length,
+        due: dueNow.filter((i) => !i.reply).length,
+        waiting: owed.reduce((n, g) => n + (g.items?.length ?? 0), 0),
+        promises: dueNow.filter((i) => i.reply).length,
+      },
+      dayStart: new Date(meetings.length ? floorH(first) : hour(9).getTime()).toISOString(),
+      dayEnd: new Date(meetings.length ? ceilH(last) : hour(18).getTime()).toISOString(),
+    };
+  };
   const patch = (id: string, p: Partial<Item>) => {
     items = items.map((i) => (i.id === id ? { ...i, ...p, updatedAt: new Date().toISOString() } : i));
     window.setTimeout(() => emitLocal(events.itemsChanged), 0);
@@ -152,6 +214,8 @@ export function installDemo(): void {
 
   Object.assign(api, {
     view: async () => view(),
+    myDay: async () => myDay(),
+    openMyDay: async () => console.info("demo: open My day"),
     done: async (id: string) => {
       const reply = items.find((i) => i.id === id)?.reply;
       patch(id, { status: "done" as Item["status"], doneAt: new Date().toISOString(), replyOutcome: reply ? "replied" : "" });

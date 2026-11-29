@@ -60,6 +60,14 @@ type Item struct {
 	OwedTo       string `json:"owedTo"`       // who the reply is owed to
 	Source       string `json:"source"`       // where the message came from
 	ReplyOutcome string `json:"replyOutcome"` // "" while open, else ReplyReplied/ReplyDropped
+
+	// Client email watch (Outlook). MailKey is "" for every other item.
+	MailKey          string `json:"mailKey"`          // lowercase Internet Message-ID, else the Outlook EntryID
+	MailEntryID      string `json:"mailEntryId"`      // Outlook EntryID on the computer that found it
+	MailConversation string `json:"mailConversation"` // Outlook ConversationID
+	MailFrom         string `json:"mailFrom"`         // sender address, lowercase
+	MailByCategory   bool   `json:"mailByCategory"`   // only the Outlook category made it a client email
+	MailFoundBy      string `json:"mailFoundBy"`      // device ID of the computer whose Outlook found it
 }
 
 // Reply outcomes. The empty string means the reply is still owed.

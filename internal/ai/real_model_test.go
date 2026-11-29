@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"awesome-reminder/internal/promise"
 	"awesome-reminder/internal/voice"
 )
 
@@ -110,12 +111,18 @@ func TestRealModels(t *testing.T) {
 		var wrong []string
 		for _, c := range cases {
 			s := time.Now()
-			v, err := m.Confirm(ctx, c.Subject, c.Sentences)
+			vs, err := m.Confirm(ctx, c.Subject, c.Sentences)
 			d := time.Since(s)
 			total += d
 			worst = max(worst, d)
 			if err != nil {
 				t.Fatalf("%s %q: %v", name, c.Subject, err)
+			}
+			var v promise.Verdict
+			for _, x := range vs {
+				if x.IsPromise {
+					v = x
+				}
 			}
 			if v.IsPromise == c.Promise {
 				right++

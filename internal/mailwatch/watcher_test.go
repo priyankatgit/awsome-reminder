@@ -1,0 +1,513 @@
+package mailwatch_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"log"
+	"strings"
+	"testing"
+	"time"
+
+	"awesome-reminder/internal/core"
+	"awesome-reminder/internal/mailwatch"
+	"awesome-reminder/internal/model"
+	"awesome-reminder/internal/settings"
+	"awesome-reminder/internal/store"
+)
+
+// Made-up fixtures only: client-a.com, shopname.com, mycompany.test.
+const me = "me@mycompany.test"
+
+// fakeOutlook is an in-memory Outlook.
+type fakeOutlook struct {
+	running bool
+	blocked bool
+	inbox   []mailwatch.Header
+	details map[string]mailwatch.Details // by EntryID
+	sent    map[string]time.Time
+	states  map[string]mailwatch.State // by EntryID; missing = in the Inbox
+	polls    int
+	opened   int
+	stateErr error
+}
+
+func newOutlook() *fakeOutlook {
+	return &fakeOutlook{running: true, details: map[string]mailwatch.Details{}, sent: map[string]time.Time{}, states: map[string]mailwatch.State{}}
+}
+
+func (f *fakeOutlook) Poll(ctx context.Context, fn func(mailwatch.Conn) error) error {
+	f.polls++
+	if !f.running {
+		return mailwatch.ErrNotRunning
+	}
+	return fn(f)
+}
+func (f *fakeOutlook) Display(context.Context, string) error { return nil }
+func (f *fakeOutlook) Me() ([]string, error)                 { return []string{me}, nil }
+func (f *fakeOutlook) Inbox(since time.Time) ([]mailwatch.Header, error) {
+	var out []mailwatch.Header
+	for _, h := range f.inbox {
+		if s, ok := f.states[h.EntryID]; ok && (!s.Found || s.Folder != mailwatch.FolderInbox) {
+			continue
+		}
+		out = append(out, h)
+	}
+	return out, nil
+}
+func (f *fakeOutlook) Details(id string) (mailwatch.Details, error) {
+	if f.blocked {
+		return mailwatch.Details{}, mailwatch.ErrBlocked
+	}
+	f.opened++
+	return f.details[id], nil
+}
+func (f *fakeOutlook) Sent(time.Time) (map[string]time.Time, error) { return f.sent, nil }
+func (f *fakeOutlook) State(id string) (mailwatch.State, error) {
+	if f.stateErr != nil {
+		return mailwatch.State{}, f.stateErr
+	}
+	if s, ok := f.states[id]; ok {
+		return s, nil
+	}
+	for _, h := range f.inbox {
+		if h.EntryID == id {
+			return mailwatch.State{Found: true, Folder: mailwatch.FolderInbox, FlagComplete: h.FlagComplete, Categories: h.Categories}, nil
+		}
+	}
+	return mailwatch.State{}, nil
+}
+
+// add puts a client email from sender into the Inbox, addressed to me.
+func (f *fakeOutlook) add(n int, sender, subject string, recv time.Time, cats ...string) mailwatch.Header {
+	h := mailwatch.Header{EntryID: fmt.Sprintf("EID%d", n), MessageID: fmt.Sprintf("<m%d@client-a.com>", n),
+		ConversationID: fmt.Sprintf("C%d", n), Received: recv, Subject: subject, SenderName: "Ana Diaz", SenderAddr: sender, Categories: cats}
+	f.inbox = append(f.inbox, h)
+	f.details[h.EntryID] = mailwatch.Details{To: []string{me}, Preview: "Hello there"}
+	return h
+}
+
+type env struct {
+	t        *testing.T
+	now      time.Time
+	st       *store.Store
+	c        *core.Core
+	o        *fakeOutlook
+	w        *mailwatch.Watcher
+	summary  [][2]int
+	closedID []string
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	e := &env{t: t, now: time.Date(2026, 11, 25, 15, 0, 0, 0, time.UTC), st: st, o: newOutlook()} // Wednesday
+	e.c = core.New(st, func() time.Time { return e.now }, time.UTC)
+	e.setMail(func(m *settings.Mail) { m.CategoryOn, m.OutsideOn = true, true })
+	e.w = mailwatch.New(mailwatch.Deps{
+		Reader: e.o, Items: e.c, Settings: e.c.Settings, GetMeta: e.c.SyncMeta, SetMeta: e.c.SetSyncMeta,
+		Now: func() time.Time { return e.now }, Loc: time.UTC, DeviceID: st.DeviceID(),
+		OnSummary: func(n, over int) { e.summary = append(e.summary, [2]int{n, over}) },
+		OnClosed:  func(id string) { e.closedID = append(e.closedID, id) },
+	})
+	return e
+}
+
+func (e *env) setMail(fn func(*settings.Mail)) {
+	e.t.Helper()
+	if _, err := e.c.SaveMailSettings(fn); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) poll() {
+	e.t.Helper()
+	if err := e.w.PollOnce(context.Background()); err != nil {
+		e.t.Fatalf("poll: %v", err)
+	}
+}
+
+func (e *env) open() []model.Item {
+	e.t.Helper()
+	items, err := e.c.OpenMail()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return items
+}
+
+func (e *env) item(h mailwatch.Header) model.Item {
+	e.t.Helper()
+	it, err := e.c.Item(core.MailItemID(h.Key()))
+	if err != nil {
+		e.t.Fatalf("item for %s: %v", h.EntryID, err)
+	}
+	return it
+}
+
+// warm runs a first (backlog) poll with an empty Inbox, so later polls are
+// regular ones.
+func (e *env) warm() {
+	e.t.Helper()
+	e.poll()
+	e.summary = nil
+}
+
+func TestBacklogOneCard(t *testing.T) {
+	e := newEnv(t)
+	for i := range 5 {
+		e.o.add(i, "ana@client-a.com", "Question", e.now.Add(-time.Duration(i+26)*time.Hour))
+	}
+	e.poll()
+	if n := len(e.open()); n != 5 {
+		t.Fatalf("open = %d", n)
+	}
+	if len(e.summary) != 1 || e.summary[0] != [2]int{5, 0} {
+		t.Fatalf("summary = %v", e.summary)
+	}
+	for _, it := range e.open() {
+		if it.SnoozeUntil != nil {
+			t.Fatal("backlog items are quiet")
+		}
+	}
+	e.poll()
+	if len(e.summary) != 1 {
+		t.Fatal("the next poll adds nothing and shows no card")
+	}
+}
+
+func TestCap50(t *testing.T) {
+	e := newEnv(t)
+	for i := range 60 {
+		e.o.add(i, "ana@client-a.com", "Question", e.now.Add(-time.Duration(26*60+i)*time.Minute))
+	}
+	e.poll()
+	if n := len(e.open()); n != 50 {
+		t.Fatalf("open = %d", n)
+	}
+	if len(e.summary) != 1 || e.summary[0] != [2]int{50, 10} || e.w.Status().Over != 10 {
+		t.Fatalf("summary = %v status %+v", e.summary, e.w.Status())
+	}
+	// The newest 50 were taken.
+	if _, err := e.c.Item(core.MailItemID("<m59@client-a.com>")); err == nil {
+		t.Fatal("the oldest should have been left out")
+	}
+}
+
+func TestRegularPollCards(t *testing.T) {
+	e := newEnv(t)
+	e.warm()
+	h := e.o.add(1, "ana@client-a.com", "Question", e.now.Add(-26*time.Hour))
+	e.poll()
+	it := e.item(h)
+	if it.SnoozeUntil == nil || len(e.summary) != 0 {
+		t.Fatalf("a regular find nudges at once: %+v summary %v", it, e.summary)
+	}
+}
+
+func TestBurstIsBacklog(t *testing.T) {
+	e := newEnv(t)
+	e.warm()
+	for i := range 4 {
+		e.o.add(i, "ana@client-a.com", "Question", e.now.Add(-26*time.Hour))
+	}
+	e.poll()
+	if len(e.summary) != 1 || e.summary[0][0] != 4 {
+		t.Fatalf("summary = %v", e.summary)
+	}
+}
+
+func TestGraceNotYet(t *testing.T) {
+	e := newEnv(t)
+	e.warm()
+	h := e.o.add(1, "ana@client-a.com", "Question", e.now.Add(-time.Hour)) // 14:00, owed at 09:00+... tomorrow
+	e.poll()
+	if len(e.open()) != 0 || e.o.opened != 0 {
+		t.Fatal("within grace: nothing added, nothing opened")
+	}
+	e.now = e.now.Add(24 * time.Hour)
+	e.poll()
+	if e.item(h).Status != model.StatusOpen {
+		t.Fatal("after grace it is added")
+	}
+}
+
+func TestClosingRules(t *testing.T) {
+	type tc struct {
+		name    string
+		cats    []string
+		act     func(e *env, h mailwatch.Header)
+		outcome string // "" stays open
+	}
+	cases := []tc{
+		{"reply sent", nil, func(e *env, h mailwatch.Header) { e.o.sent[h.ConversationID] = e.now }, model.ReplyReplied},
+		{"replied (last verb)", nil, func(e *env, h mailwatch.Header) { e.o.inbox[0].Replied = true }, model.ReplyReplied},
+		{"deleted", nil, func(e *env, h mailwatch.Header) {
+			e.o.states[h.EntryID] = mailwatch.State{Found: true, Folder: mailwatch.FolderDeleted}
+		}, model.ReplyDropped},
+		{"gone for good", nil, func(e *env, h mailwatch.Header) { e.o.states[h.EntryID] = mailwatch.State{Found: false} }, model.ReplyDropped},
+		{"archived", nil, func(e *env, h mailwatch.Header) {
+			e.o.states[h.EntryID] = mailwatch.State{Found: true, Folder: mailwatch.FolderArchive}
+		}, model.ReplyDropped},
+		{"flag complete", nil, func(e *env, h mailwatch.Header) { e.o.inbox[0].FlagComplete = true }, model.ReplyDropped},
+		{"moved to another folder", nil, func(e *env, h mailwatch.Header) {
+			e.o.states[h.EntryID] = mailwatch.State{Found: true, Folder: mailwatch.FolderOther}
+		}, ""},
+		{"category removed, by category", []string{"aws-reminder"}, func(e *env, h mailwatch.Header) { e.o.inbox[0].Categories = nil }, model.ReplyDropped},
+		{"category removed, outside too", []string{"aws-reminder"}, func(e *env, h mailwatch.Header) { e.o.inbox[0].Categories = nil }, ""},
+		{"nothing happened", nil, func(*env, mailwatch.Header) {}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			sender := "ana@client-a.com"
+			if c.name == "category removed, by category" {
+				sender = "noreply@client-a.com" // excluded from the outside source: only the category counts
+			}
+			h := e.o.add(1, sender, "Question", e.now.Add(-26*time.Hour), c.cats...)
+			e.poll()
+			if it := e.item(h); it.Status != model.StatusOpen {
+				t.Fatalf("not created: %+v", it)
+			}
+			c.act(e, h)
+			e.now = e.now.Add(5 * time.Minute)
+			e.poll()
+			it := e.item(h)
+			if c.outcome == "" {
+				if it.Status != model.StatusOpen {
+					t.Fatalf("closed: %+v", it)
+				}
+				return
+			}
+			if it.Status != model.StatusDone || it.ReplyOutcome != c.outcome || len(e.closedID) != 1 {
+				t.Fatalf("got %s/%s closed %v", it.Status, it.ReplyOutcome, e.closedID)
+			}
+			// Never recreated while the email stays in the Inbox.
+			e.poll()
+			if e.item(h).Status != model.StatusDone {
+				t.Fatal("reopened")
+			}
+		})
+	}
+}
+
+func TestNotRunning(t *testing.T) {
+	e := newEnv(t)
+	e.o.running = false
+	e.o.add(1, "ana@client-a.com", "Question", e.now.Add(-26*time.Hour))
+	if err := e.w.PollOnce(context.Background()); err != mailwatch.ErrNotRunning {
+		t.Fatalf("err = %v", err)
+	}
+	if e.w.Status().State != mailwatch.StateWaiting || len(e.open()) != 0 {
+		t.Fatalf("status %+v", e.w.Status())
+	}
+}
+
+func TestBlockedStops(t *testing.T) {
+	e := newEnv(t)
+	e.o.blocked = true
+	e.o.add(1, "ana@client-a.com", "Question", e.now.Add(-26*time.Hour))
+	if err := e.w.PollOnce(context.Background()); err != mailwatch.ErrBlocked {
+		t.Fatalf("err = %v", err)
+	}
+	polls := e.o.polls
+	_ = e.w.PollOnce(context.Background())
+	if e.o.polls != polls || e.w.Status().State != mailwatch.StateBlocked {
+		t.Fatal("a blocked watcher must not touch Outlook again")
+	}
+}
+
+func TestOffNoAttach(t *testing.T) {
+	e := newEnv(t)
+	e.setMail(func(m *settings.Mail) { m.CategoryOn, m.OutsideOn = false, false })
+	e.poll()
+	if e.o.polls != 0 || e.w.Status().State != mailwatch.StateOff {
+		t.Fatal("both off: Outlook is never touched")
+	}
+}
+
+func TestNewSourceIsBacklog(t *testing.T) {
+	e := newEnv(t)
+	e.setMail(func(m *settings.Mail) { m.OutsideOn = false })
+	e.warm()
+	e.o.add(1, "ana@client-a.com", "Question", e.now.Add(-26*time.Hour))
+	e.setMail(func(m *settings.Mail) { m.OutsideOn = true })
+	e.poll()
+	if len(e.summary) != 1 {
+		t.Fatalf("turning a source on is a backlog: %v", e.summary)
+	}
+}
+
+func TestClosedOverWeekendIsNotBacklog(t *testing.T) {
+	e := newEnv(t)
+	e.now = time.Date(2026, 11, 27, 17, 0, 0, 0, time.UTC) // Friday
+	e.warm()
+	e.now = time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC) // Monday: 1 h 30 m of working time later
+	e.o.add(1, "ana@client-a.com", "Question", time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC))
+	e.poll()
+	if len(e.summary) != 0 {
+		t.Fatal("a weekend is not a working day away")
+	}
+	e.now = e.now.Add(3 * 24 * time.Hour) // Thursday, no poll since Monday
+	e.o.add(2, "ana@client-a.com", "Another", time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC))
+	e.poll()
+	if len(e.summary) != 1 {
+		t.Fatal("three working days away is a backlog")
+	}
+}
+
+func TestExcludedList(t *testing.T) {
+	e := newEnv(t)
+	for i := range 25 {
+		e.o.add(i, fmt.Sprintf("noreply%d@client-a.com", i), "Status", e.now.Add(-26*time.Hour))
+	}
+	h := e.o.add(99, "sam@lists.example.org", "Community", e.now.Add(-26*time.Hour))
+	e.o.details[h.EntryID] = mailwatch.Details{To: []string{me}, Headers: "List-Id: <x.example.org>\r\n"}
+	e.poll()
+	s := e.w.Status()
+	if len(s.Excluded) != 20 || s.RuleCounts["name:noreply"] != 25 || s.RuleCounts["headers:"] != 1 {
+		t.Fatalf("excluded %d counts %v", len(s.Excluded), s.RuleCounts)
+	}
+	if len(e.open()) != 0 {
+		t.Fatal("nothing owed")
+	}
+	e.poll()
+	if len(e.w.Status().Excluded) != 20 {
+		t.Fatal("a second poll does not duplicate entries")
+	}
+}
+
+func TestSecondDeviceNoDuplicate(t *testing.T) {
+	e := newEnv(t)
+	h := e.o.add(1, "ana@client-a.com", "Question", e.now.Add(-26*time.Hour))
+	remote := model.Item{ID: core.MailItemID(h.Key()), Kind: model.KindTodo, Text: "Reply to Ana Diaz: Question", Tags: []string{"inbox"},
+		TZ: "UTC", Status: model.StatusDone, CreatedAt: h.Received, UpdatedAt: e.now, UpdatedBy: "other", Reply: true,
+		ReplyOutcome: model.ReplyDropped, MailKey: h.Key()}
+	if _, err := e.c.ApplyRemoteItems([]model.Item{remote}); err != nil {
+		t.Fatal(err)
+	}
+	e.poll()
+	if len(e.open()) != 0 || e.o.opened != 0 {
+		t.Fatal("known on another computer: not created, not even opened")
+	}
+}
+
+func TestProjectsAndUnmapped(t *testing.T) {
+	e := newEnv(t)
+	e.setMail(func(m *settings.Mail) { m.Projects = []settings.MailProject{{Key: "client-a.com", Tag: "alpha"}} })
+	a := e.o.add(1, "ana@client-a.com", "Question", e.now.Add(-26*time.Hour))
+	b := e.o.add(2, "pat@gmail.com", "Hi", e.now.Add(-26*time.Hour))
+	e.poll()
+	if tags := e.item(a).Tags; len(tags) != 1 || tags[0] != "alpha" {
+		t.Fatalf("tags %v", tags)
+	}
+	if e.item(b).Tags[0] != "inbox" {
+		t.Fatal("unmapped goes to inbox")
+	}
+	s := e.w.Status()
+	if len(s.Unmapped) != 1 || s.Unmapped[0] != "pat@gmail.com" || s.AccountDomain != "mycompany.test" || s.Waiting != 2 {
+		t.Fatalf("status %+v", s)
+	}
+}
+
+func TestLogsNoPII(t *testing.T) {
+	var buf bytes.Buffer
+	old := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(old)
+	e := newEnv(t)
+	h := e.o.add(1, "ana@client-a.com", "Secret project Falcon", e.now.Add(-26*time.Hour))
+	e.o.add(2, "noreply@shopname.com", "Your receipt", e.now.Add(-26*time.Hour))
+	e.poll()
+	e.o.sent[h.ConversationID] = e.now
+	e.poll()
+	out := buf.String()
+	if out == "" {
+		t.Fatal("expected a log line with counts")
+	}
+	for _, bad := range []string{"ana", "client-a", "Falcon", "shopname", "receipt", "Ana Diaz", "mycompany"} {
+		if strings.Contains(strings.ToLower(out), strings.ToLower(bad)) {
+			t.Fatalf("log leaks %q: %s", bad, out)
+		}
+	}
+}
+
+// moveOut takes the email out of this poll's Inbox rows (as if older than
+// the 7-day window or moved), so closing must ask Outlook.
+func (e *env) moveOut(h mailwatch.Header, st mailwatch.State) {
+	e.o.states[h.EntryID] = st
+}
+
+func TestOtherDevicesItemNotClosedHere(t *testing.T) {
+	e := newEnv(t)
+	h := e.o.add(1, "ana@client-a.com", "Question", e.now.Add(-26*time.Hour))
+	remote := model.Item{ID: core.MailItemID(h.Key()), Kind: model.KindTodo, Text: "Reply to Ana Diaz: Question", Tags: []string{"inbox"},
+		TZ: "UTC", Status: model.StatusOpen, CreatedAt: h.Received, UpdatedAt: e.now, UpdatedBy: "other", Reply: true,
+		MailKey: h.Key(), MailEntryID: "EID-ON-THE-OTHER-COMPUTER", MailFoundBy: "other-device"}
+	if _, err := e.c.ApplyRemoteItems([]model.Item{remote}); err != nil {
+		t.Fatal(err)
+	}
+	e.o.inbox = nil // this computer's Outlook doesn't have it (another mailbox)
+	e.poll()
+	if it := e.item(h); it.Status != model.StatusOpen {
+		t.Fatalf("another computer's item was closed here: %+v", it)
+	}
+}
+
+func TestStateErrorKeepsOpen(t *testing.T) {
+	e := newEnv(t)
+	h := e.o.add(1, "ana@client-a.com", "Question", e.now.Add(-26*time.Hour))
+	e.poll()
+	e.moveOut(h, mailwatch.State{Found: true, Folder: mailwatch.FolderOther})
+	e.o.stateErr = fmt.Errorf("GetItemFromID failed (0x80040115)")
+	e.poll()
+	if e.item(h).Status != model.StatusOpen {
+		t.Fatal("an Outlook error is not a deletion")
+	}
+}
+
+func TestReplyAfterWindowCloses(t *testing.T) {
+	e := newEnv(t)
+	h := e.o.add(1, "ana@client-a.com", "Question", e.now.Add(-26*time.Hour))
+	e.poll()
+	e.moveOut(h, mailwatch.State{Found: true, Folder: mailwatch.FolderOther, Replied: true})
+	e.poll()
+	if it := e.item(h); it.Status != model.StatusDone || it.ReplyOutcome != model.ReplyReplied {
+		t.Fatalf("got %+v", it)
+	}
+}
+
+func TestFlaggedCompleteNeverCreated(t *testing.T) {
+	e := newEnv(t)
+	h := e.o.add(1, "ana@client-a.com", "Question", e.now.Add(-26*time.Hour))
+	e.o.inbox[0].FlagComplete = true
+	e.poll()
+	if _, err := e.c.Item(core.MailItemID(h.Key())); err == nil {
+		t.Fatal("an email already completed in Outlook is not owed")
+	}
+}
+
+func TestLeftoverOverCapStaysQuiet(t *testing.T) {
+	e := newEnv(t)
+	for i := range 52 {
+		e.o.add(i, "ana@client-a.com", "Question", e.now.Add(-time.Duration(26*60+i)*time.Minute))
+	}
+	e.poll()
+	if len(e.open()) != 50 {
+		t.Fatalf("open = %d", len(e.open()))
+	}
+	e.now = e.now.Add(5 * time.Minute)
+	e.poll()
+	if len(e.open()) != 52 || len(e.summary) != 2 || e.summary[1] != [2]int{2, 0} {
+		t.Fatalf("open %d summary %v", len(e.open()), e.summary)
+	}
+	for _, it := range e.open() {
+		if it.SnoozeUntil != nil {
+			t.Fatal("leftovers are added quietly")
+		}
+	}
+}

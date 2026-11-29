@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"awesome-reminder/internal/promise"
 )
 
 func readyRig(t *testing.T, reply func(ChatRequest) (string, error)) *rig {
@@ -16,23 +18,35 @@ func readyRig(t *testing.T, reply func(ChatRequest) (string, error)) *rig {
 }
 
 func TestConfirm(t *testing.T) {
-	r := readyRig(t, func(ChatRequest) (string, error) {
+	r := readyRig(t, func(req ChatRequest) (string, error) {
+		if strings.Contains(req.User, "Let me know") {
+			return `{"kind":"polite closing","what":"let me know","when_phrase":"x"}`, nil
+		}
 		return `{"kind":"my promise","what":"send the revised quote","when_phrase":"by EOD"}`, nil
 	})
-	cands := []string{"I'll send the revised quote by EOD.", "a", "b", "c", "d", "e", "  "}
-	v, err := r.m.Confirm(context.Background(), "Quote for the pilot", cands)
+	sents := []string{"I'll send the revised quote by EOD.", "  ", "Let me know.", "c", "d", "e", "f"}
+	vs, err := r.m.Confirm(context.Background(), "Quote for the pilot", sents)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !v.IsPromise || v.What != "send the revised quote" || v.WhenPhrase != "by EOD" {
-		t.Fatalf("%+v", v)
+	if len(vs) != len(sents) {
+		t.Fatalf("%d verdicts for %d sentences", len(vs), len(sents))
 	}
-	req := r.eng.requests()[0]
-	if len(req.Schema) == 0 {
-		t.Error("Confirm must use the JSON schema")
+	if v := vs[0]; !v.IsPromise || v.What != "send the revised quote" || v.WhenPhrase != "by EOD" {
+		t.Errorf("first: %+v", v)
 	}
-	if strings.Contains(req.User, "6. e") || !strings.Contains(req.User, "5. d") || !strings.Contains(req.User, "Subject: Quote for the pilot") {
-		t.Errorf("prompt:\n%s", req.User)
+	if vs[1].IsPromise || vs[2] != (promise.Verdict{}) {
+		t.Errorf("blank and polite closing: %+v %+v", vs[1], vs[2])
+	}
+	if !vs[4].IsPromise || vs[5].IsPromise || vs[6].IsPromise {
+		t.Errorf("only the first %d sentences are checked: %+v", promise.MaxConfirm, vs)
+	}
+	reqs := r.eng.requests()
+	if len(reqs) != 4 { // sentences 0, 2, 3, 4
+		t.Fatalf("%d requests, want 4", len(reqs))
+	}
+	if len(reqs[0].Schema) == 0 || reqs[0].User != "Subject: Quote for the pilot\nSentence: I'll send the revised quote by EOD." {
+		t.Errorf("first request: %q", reqs[0].User)
 	}
 }
 
@@ -49,31 +63,25 @@ func TestConfirmTrimsWhat(t *testing.T) {
 	r := readyRig(t, func(ChatRequest) (string, error) {
 		return `{"kind":"my promise","what":"send one two three four five six seven eight nine ten eleven twelve thirteen","when_phrase":"  next   week "}`, nil
 	})
-	v, err := r.m.Confirm(context.Background(), "s", []string{"I'll send it next week."})
+	vs, err := r.m.Confirm(context.Background(), "s", []string{"I'll send it next week."})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := len(strings.Fields(v.What)); n != MaxWhatWords {
-		t.Errorf("what has %d words: %q", n, v.What)
+	if n := len(strings.Fields(vs[0].What)); n != MaxWhatWords {
+		t.Errorf("what has %d words: %q", n, vs[0].What)
 	}
-	if v.WhenPhrase != "next week" {
-		t.Errorf("when %q", v.WhenPhrase)
+	if vs[0].WhenPhrase != "next week" {
+		t.Errorf("when %q", vs[0].WhenPhrase)
 	}
 }
 
-func TestConfirmNotPromiseClears(t *testing.T) {
-	r := readyRig(t, func(ChatRequest) (string, error) {
-		return `{"kind":"polite closing","what":"let me know","when_phrase":"x"}`, nil
-	})
-	v, err := r.m.Confirm(context.Background(), "s", []string{"Let me know."})
-	if err != nil || v != (Verdict{}) {
-		t.Fatalf("%+v %v", v, err)
+func TestConfirmNoSentences(t *testing.T) {
+	r := readyRig(t, nil)
+	if vs, err := r.m.Confirm(context.Background(), "s", nil); err != nil || len(vs) != 0 {
+		t.Fatalf("%+v %v", vs, err)
 	}
-	if v, err := r.m.Confirm(context.Background(), "s", nil); err != nil || v.IsPromise {
-		t.Fatalf("no candidates: %+v %v", v, err)
-	}
-	if n := len(r.eng.requests()); n != 1 {
-		t.Errorf("no candidates must not run the model (%d requests)", n)
+	if n := len(r.eng.requests()); n != 0 {
+		t.Errorf("no sentences must not run the model (%d requests)", n)
 	}
 }
 

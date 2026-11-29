@@ -52,6 +52,9 @@ func itemSet(it model.Item) bson.D {
 		{Key: "updated_by", Value: it.UpdatedBy}, {Key: "priority", Value: it.Priority},
 		{Key: "description", Value: it.Description}, {Key: "reply", Value: it.Reply}, {Key: "owed_to", Value: it.OwedTo},
 		{Key: "source", Value: it.Source}, {Key: "reply_outcome", Value: it.ReplyOutcome},
+		{Key: "mail_key", Value: it.MailKey}, {Key: "mail_entry_id", Value: it.MailEntryID},
+		{Key: "mail_conversation", Value: it.MailConversation}, {Key: "mail_from", Value: it.MailFrom},
+		{Key: "mail_by_category", Value: it.MailByCategory}, {Key: "mail_found_by", Value: it.MailFoundBy},
 	}
 }
 
@@ -80,6 +83,9 @@ func sharedSet(d cloudsync.SharedDoc) bson.D {
 		{Key: "push_enabled", Value: d.Shared.PushEnabled}, {Key: "push_server", Value: d.Shared.PushServer},
 		{Key: "push_topic", Value: d.Shared.PushTopic}, {Key: "push_replies", Value: d.Shared.PushReplies},
 		{Key: "push_hide_text", Value: d.Shared.PushHideText}, {Key: "push_grace_ms", Value: d.Shared.PushGrace.Milliseconds()},
+		{Key: "mail_category", Value: d.Shared.Mail.Category}, {Key: "mail_company_domains", Value: strsOut(d.Shared.Mail.CompanyDomains)},
+		{Key: "mail_grace_ms", Value: d.Shared.Mail.Grace.Milliseconds()}, {Key: "mail_rules", Value: mailRulesOut(d.Shared.Mail.Rules)},
+		{Key: "mail_projects", Value: mailProjectsOut(d.Shared.Mail.Projects)},
 		{Key: "updated_at", Value: dt(d.UpdatedAt)}, {Key: "updated_by", Value: d.UpdatedBy},
 	}
 }
@@ -179,6 +185,8 @@ func decodeItem(r bson.Raw) model.Item {
 		CreatedAt: rTimeZero(r, "created_at"), UpdatedAt: rTimeZero(r, "updated_at"), UpdatedBy: rStr(r, "updated_by"),
 		Priority: rStr(r, "priority"), Description: rStr(r, "description"),
 		Reply: rBool(r, "reply"), OwedTo: rStr(r, "owed_to"), Source: rStr(r, "source"), ReplyOutcome: rStr(r, "reply_outcome"),
+		MailKey: rStr(r, "mail_key"), MailEntryID: rStr(r, "mail_entry_id"), MailConversation: rStr(r, "mail_conversation"),
+		MailFrom: rStr(r, "mail_from"), MailByCategory: rBool(r, "mail_by_category"), MailFoundBy: rStr(r, "mail_found_by"),
 	}
 }
 
@@ -207,6 +215,11 @@ func decodeShared(r bson.Raw) *cloudsync.SharedDoc {
 			PushEnabled: rBool(r, "push_enabled"), PushServer: rStr(r, "push_server"), PushTopic: rStr(r, "push_topic"),
 			PushReplies: rBool(r, "push_replies"), PushHideText: rBool(r, "push_hide_text"),
 			PushGrace: time.Duration(rInt(r, "push_grace_ms")) * time.Millisecond,
+			Mail: settings.MailShared{
+				Category: rStr(r, "mail_category"), CompanyDomains: rStrArr(r, "mail_company_domains"),
+				Grace: time.Duration(rInt(r, "mail_grace_ms")) * time.Millisecond,
+				Rules: rMailRules(r), Projects: rMailProjects(r),
+			},
 		},
 		UpdatedAt: rTimeZero(r, "updated_at"), UpdatedBy: rStr(r, "updated_by"),
 	}

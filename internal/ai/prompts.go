@@ -4,17 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
+
+	"awesome-reminder/internal/promise"
 )
 
 // PromptVersion changes whenever a prompt or schema below changes, so a
 // measurement in the plan can be matched to the prompts it used.
-const PromptVersion = 2
+const PromptVersion = 3
 
 // ErrUnavailable means local AI is not installed, or its switch for this
 // use is off; callers fall back (promise rules) or hide the feature.
@@ -22,7 +23,6 @@ var ErrUnavailable = errors.New("ai: local AI is not available")
 
 // Limits on what goes in and comes out.
 const (
-	MaxCandidates   = 5
 	MaxWhatWords    = 12
 	MaxSummaryWords = 120
 	maxEmailChars   = 6000
@@ -34,14 +34,10 @@ const (
 // EmptyDay is the summary of a day with nothing on it (no model run).
 const EmptyDay = "Nothing on your day yet."
 
-// Verdict is the model's check of a promise candidate.
-type Verdict struct {
-	IsPromise  bool   `json:"is_promise"`
-	What       string `json:"what"`        // imperative, at most 12 words
-	WhenPhrase string `json:"when_phrase"` // verbatim time words, "" if none
-}
+// The promise rules' Confirmer is the local model.
+var _ promise.Confirmer = (*Manager)(nil)
 
-const confirmSystem = `You read sentences from an email that the user wrote and sent, and say what kind of statement they make.
+const confirmSystem = `You read one sentence from an email that the user wrote and sent, and say what kind of statement it makes.
 Kinds:
 - "my promise": the user (I / we) commits to do something for the recipient later: send, share, check, look into, update, confirm, fix, follow up, revert, get back to them. Example: "I'll check with the team and revert by EOD."
 - "question or request": it asks the recipient to do something, or asks permission. Examples: "Could you send the report?", "Will you share it by Friday?", "Shall I send the invite?"
@@ -50,7 +46,6 @@ Kinds:
 - "status or absence": where the user will be, or a schedule. Examples: "I'll be out of office next week.", "I'll be in the call at 3 pm.", "We are closed on Monday."
 - "already done": "I have attached the files.", "We fixed it this morning."
 - "polite closing": "Let me know.", "Happy to help.", "Will do.", "I'll keep you posted."
-Pick the kind of the strongest statement: if any sentence is "my promise", the kind is "my promise".
 Then:
 - what: for "my promise", the promised action as a short command of at most 12 words, such as "send the access details"; otherwise empty;
 - when_phrase: the time words exactly as written, such as "by EOD", "tomorrow", "next week"; empty when there are none or it is not a promise.`
@@ -106,30 +101,36 @@ func (m *Manager) chat(ctx context.Context, what string, allowed func(settingsFi
 func checksPromises(f settingsFile) bool { return f.CheckPromises }
 func summarizes(f settingsFile) bool     { return f.Summaries }
 
-// Confirm asks the model whether the candidate sentences of one sent email
-// (at most MaxCandidates are used) make a promise. It implements the promise
-// rules' Confirmer. ErrUnavailable when AI is not installed or "Use AI to
-// check promises" is off.
-func (m *Manager) Confirm(ctx context.Context, subject string, candidates []string) (Verdict, error) {
-	var b strings.Builder
-	fmt.Fprintf(&b, "Subject: %s\nSentences:\n", oneLine(subject, maxLineChars))
-	n := 0
-	for _, c := range candidates {
-		if c = oneLine(c, 400); c == "" {
-			continue
-		}
-		if n == MaxCandidates {
+// Confirm checks the rule pass's candidate sentences of one sent email: one
+// verdict per sentence, in order (at most promise.MaxConfirm are checked;
+// the rest are not promises). It implements promise.Confirmer. Each sentence
+// is its own request, with the same system prompt, so llama.cpp reuses the
+// prompt cache and every answer is about exactly one sentence.
+// ErrUnavailable when AI is not installed or "Use AI to check promises" is
+// off.
+func (m *Manager) Confirm(ctx context.Context, subject string, sentences []string) ([]promise.Verdict, error) {
+	out := make([]promise.Verdict, len(sentences))
+	head := "Subject: " + oneLine(subject, maxLineChars) + "\nSentence: "
+	for i, sent := range sentences {
+		if i == promise.MaxConfirm {
 			break
 		}
-		n++
-		fmt.Fprintf(&b, "%d. %s\n", n, c)
+		if sent = oneLine(sent, 400); sent == "" {
+			continue
+		}
+		v, err := m.confirmOne(ctx, head+sent)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = v
 	}
-	if n == 0 {
-		return Verdict{}, nil
-	}
-	out, err := m.chat(ctx, "promise check", checksPromises, ChatRequest{System: confirmSystem, User: b.String(), Schema: confirmSchema, MaxTokens: 80})
+	return out, nil
+}
+
+func (m *Manager) confirmOne(ctx context.Context, user string) (promise.Verdict, error) {
+	out, err := m.chat(ctx, "promise check", checksPromises, ChatRequest{System: confirmSystem, User: user, Schema: confirmSchema, MaxTokens: 80})
 	if err != nil {
-		return Verdict{}, err
+		return promise.Verdict{}, err
 	}
 	var raw struct {
 		Kind       string `json:"kind"`
@@ -137,16 +138,17 @@ func (m *Manager) Confirm(ctx context.Context, subject string, candidates []stri
 		WhenPhrase string `json:"when_phrase"`
 	}
 	if err := json.Unmarshal([]byte(out), &raw); err != nil || !slices.Contains(confirmKinds, raw.Kind) {
-		return Verdict{}, errors.New("ai: the model's promise check was not valid JSON")
+		return promise.Verdict{}, errors.New("ai: the model's promise check was not valid JSON")
 	}
 	// Picking a kind is more reliable for a small model than a bare yes/no.
-	v := Verdict{IsPromise: raw.Kind == confirmKinds[0], What: raw.What, WhenPhrase: raw.WhenPhrase}
-	v.What = capWords(oneLine(v.What, 200), MaxWhatWords)
-	v.WhenPhrase = oneLine(v.WhenPhrase, 60)
-	if !v.IsPromise {
-		v.What, v.WhenPhrase = "", ""
+	if raw.Kind != confirmKinds[0] {
+		return promise.Verdict{}, nil
 	}
-	return v, nil
+	return promise.Verdict{
+		IsPromise:  true,
+		What:       capWords(oneLine(raw.What, 200), MaxWhatWords),
+		WhenPhrase: oneLine(raw.WhenPhrase, 60),
+	}, nil
 }
 
 // Delivers asks whether a later email to the same person delivers what was

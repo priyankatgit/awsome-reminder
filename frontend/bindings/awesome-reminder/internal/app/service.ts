@@ -24,6 +24,9 @@ import * as datamove$0 from "../datamove/models.js";
 import * as model$0 from "../model/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as myday$0 from "../myday/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as reply$0 from "../reply/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -148,6 +151,16 @@ export function ItemDetail(id: string): $CancellablePromise<core$0.Detail> {
 }
 
 /**
+ * MyDay returns today's view: due and overdue work, the replies owed,
+ * today's meetings with the free gaps between them, and the header counts.
+ * A calendar that fails to read reports CalendarOutlookClosed with no
+ * meetings; the rest of the day still shows.
+ */
+export function MyDay(): $CancellablePromise<myday$0.Day> {
+    return $Call.ByID(2978891820);
+}
+
+/**
  * OpenDataFolder shows the data folder in the file manager.
  */
 export function OpenDataFolder(): $CancellablePromise<void> {
@@ -159,6 +172,13 @@ export function OpenDataFolder(): $CancellablePromise<void> {
  */
 export function OpenList(focusItemID: string): $CancellablePromise<void> {
     return $Call.ByID(3522530676, focusItemID);
+}
+
+/**
+ * OpenMyDay shows the list window on My day (the morning brief's button).
+ */
+export function OpenMyDay(): $CancellablePromise<void> {
+    return $Call.ByID(23933772);
 }
 
 /**

@@ -5,6 +5,7 @@ import {
   AlarmClock,
   Bell,
   Bold,
+  Calendar,
   CalendarClock,
   Check,
   Cloud,
@@ -16,6 +17,7 @@ import {
   ChevronRight,
   Download,
   Ellipsis,
+  ExternalLink,
   Eye,
   EyeOff,
   FolderOpen,
@@ -27,6 +29,7 @@ import {
   Link,
   List,
   ListTodo,
+  Mail,
   MessageSquareOff,
   Mic,
   Pencil,
@@ -41,10 +44,13 @@ import {
   Sparkles,
   Square,
   SquareCheckBig,
+  Tag,
   Trash2,
   TextQuote,
   TriangleAlert,
   Undo2,
+  UserX,
+  Video,
   X,
 } from "lucide";
 
@@ -76,6 +82,8 @@ export const icons = {
   todo: render(SquareCheckBig as IconNode),
   warning: render(TriangleAlert as IconNode),
   calendar: render(CalendarClock as IconNode),
+  calendarDay: render(Calendar as IconNode),
+  video: render(Video as IconNode),
   settings: render(Settings as IconNode),
   smartphone: render(Smartphone as IconNode),
   sparkles: render(Sparkles as IconNode),
@@ -121,6 +129,11 @@ export const icons = {
   info: render(Info as IconNode),
   // Review list (Phase 3)
   undo: render(Undo2 as IconNode),
+  // Client email watch (Outlook)
+  mail: render(Mail as IconNode),
+  external: render(ExternalLink as IconNode),
+  tag: render(Tag as IconNode),
+  userX: render(UserX as IconNode),
 } as const;
 
 export type IconName = keyof typeof icons;

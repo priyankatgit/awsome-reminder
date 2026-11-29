@@ -236,3 +236,30 @@ These need the user's own voice and microphone. The design is in [voice-accuracy
 | VA5 | Words I use | Add 3 names that Small still gets wrong ("Words I use"); dictate them again; they are spelt as entered. Over 300 characters shows an error and keeps the old list. | |
 | VA6 | Fresh install | With an empty voice folder, the capture box offers about 273 MB (engine plus Small). | |
 | VA7 | Times | Say "remind me at nine thirty am": the line reads "9:30 am" (not "9.30"), and the parser schedules it. | |
+
+## Client emails I haven't answered (Outlook)
+
+These need the user's own classic Outlook and mailbox. The design is in [client-email-watch-design](superpowers/specs/2026-11-29-client-email-watch-design.md). Dry run (read-only, counts and timings only): `$env:AR_OUTLOOK_DRYRUN=1; go test ./internal/mailwatch/outlook -run TestDryRun -v`. On 29 Nov it read 170 Inbox rows in about 530 ms and opened an email in 25 to 90 ms, with no security prompt.
+
+| # | Check | How | Windows 11 |
+|---|---|---|---|
+| CE1 | Outlook closed | Quit Outlook, switch both sources on in Settings › Replies & email. The status reads "Waiting for Outlook (classic) to open"; Outlook does not start, and no window appears. | dry run with Outlook closed: "not running", Outlook not started ✓ |
+| CE2 | Category source | Switch on "Emails with my Outlook category". An unanswered `aws-reminder` email from more than 4 working hours ago appears in "Waiting on you" with the mail icon. One you answered within the grace period never appears. Removing the category in Outlook clears it within 5 minutes (Done shows "No reply needed"). | |
+| CE3 | Outside-company source | Switch on "Anyone outside my company". A real client email appears after the grace period; replying to it in Outlook (or in the new Outlook or on the phone) clears it as Replied within 5 minutes. | |
+| CE4 | Clearing in Outlook | Delete one owed email, archive another, mark a third's flag complete: each item leaves "Waiting on you" within 5 minutes as "No reply needed". Moving one to another folder keeps it. | |
+| CE5 | Noise stays out | Client-system alert emails, Sentry weekly reports and Vercel usage summaries never appear. "What was excluded" lists them with the rule that caught them. | |
+| CE6 | First switch-on | The first poll after switching a source on adds the backlog quietly: one card "N client emails are waiting on you" with Open list, no per-email cards, first nudge the next working morning. | |
+| CE7 | Item actions | In the details panel: Open in Outlook brings that email forward; Set project… tags it (and the domain shows in Projects); Exclude this sender closes it and adds a sender rule. The row menu has Exclude this sender. | |
+| CE8 | No disturbance | During a normal working day with both sources on: no "a program is trying to access" prompt, Outlook never stutters or takes focus. | dry run: no prompt ✓ |
+
+## My day, phase 1 (no calendar yet)
+
+The design is in [my-day-design](superpowers/specs/2026-11-29-my-day-design.md); the plan with its rulings is [my-day-phase1](superpowers/plans/2026-11-29-my-day-phase1.md). Meetings come later with the classic-Outlook reader, so the timeline shows "Calendar is off" for now.
+
+| # | Check | How | Windows 11 |
+|---|---|---|---|
+| MD1 | Switch | Open the list: the header has **List · My day**. Click My day, then Ctrl+D: it toggles. My day shows the date, "2 due · 1 waiting"-style counts, a TODAY column ("Calendar is off · Your Outlook meetings will show here.") and the Due & overdue and Waiting on you rows. | |
+| MD2 | Rows act as in the list | In My day: Space / the check marks done, `s` snoozes, Enter opens the details panel, F2 edits, Delete deletes with Undo. A reply with a due time today shows under Due and counts as a promise. | |
+| MD3 | Layout | At the default 900 px the timeline sits on the left (about 40%); narrower than 900 px everything stacks. | |
+| MD4 | Morning | On a working day before 12:00, open the list from the tray: it opens on My day. After 12:00, or from an alert's **Open**, it opens on the list. | |
+| MD5 | Morning brief | With something due or waiting, at the default time (09:00) on a working day a card "Your day: 3 due, 2 waiting" shows with **Open My day**, which opens the list on My day. Start the app later the same morning: the card comes then (once). Nothing due or waiting: no card. | |

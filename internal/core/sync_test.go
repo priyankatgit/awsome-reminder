@@ -758,3 +758,25 @@ func TestCoreSaveSettingsFillsTopic(t *testing.T) {
 		t.Fatalf("topic %q server %q", got.PushTopic, got.PushServer)
 	}
 }
+
+func TestApplyRemoteSharedOldDocKeepsMail(t *testing.T) {
+	e := newEnv(t)
+	s, _ := e.c.Settings()
+	if _, err := e.c.SaveMailSettings(func(m *settings.Mail) {
+		m.Grace = 2 * time.Hour
+		m.Projects = []settings.MailProject{{Key: "client-a.com", Tag: "alpha"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	remote := s.Shared()
+	remote.Mail = settings.MailShared{} // a device from before the client email watch
+	remote.DefaultTime = "07:15"
+	ok, err := e.c.ApplyRemoteShared(remote, e.now.Add(time.Hour), "dev-old")
+	if err != nil || !ok {
+		t.Fatalf("applied=%v err=%v", ok, err)
+	}
+	got, _ := e.c.Settings()
+	if got.DefaultTime != "07:15" || got.Mail.Grace != 2*time.Hour || len(got.Mail.Projects) != 1 {
+		t.Fatalf("got %+v", got)
+	}
+}

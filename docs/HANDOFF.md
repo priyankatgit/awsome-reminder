@@ -20,6 +20,8 @@ Start here in a new session. Repo: `github.com/priyankatgit/awsome-reminder`. Ma
 | Black glossy theme ("Obsidian"), 880 px capture box, Shift+Enter / multi-line paste multi-task typing | `d6827a3` | `specs/2026-11-28-black-glossy-theme-design.md` (R1–R9) |
 | Capture follow-ups: Ctrl+Enter saves and opens the list, "Saved N · Undo" for typed batches, High dot blinks 9.6 s then glows | `938ddf3`, `a4b0576` | same spec, R10–R12 |
 | Voice accuracy: speech model choice (Base / Small, recommended / Large v3 Turbo), beam search, vocabulary prompt, "Words I use" | see `git log --grep "voice accuracy"` | `specs/2026-11-28-voice-accuracy-design.md`, `plans/2026-11-28-voice-accuracy.md` |
+| My day, phase 1 (no calendar yet): List · My day switch and Ctrl+D, timeline with now-line and free gaps behind `myday.MeetingsSource` (no-op reports "not connected"), due/overdue and waiting rows, morning brief card with counts. The calendar reader, its Calendar tab and the switches for the brief and "Open My day in the morning" come with the Outlook work | see `git log --grep myday --grep brief` | `specs/2026-11-29-my-day-design.md`, `plans/2026-11-29-my-day-phase1.md` (rulings) |
+| Client emails I haven't answered (classic Outlook through COM): category source and outside-company source (off by default), exclude rules with defaults, grace in working hours, closing from Outlook (replied via Sent Items or the last verb, deleted, archived, flag complete, category removed), quiet backlog with one summary card, 50-item cap, Projects, Open in Outlook / Set project… / Exclude this sender. Reader seams for My day: `outlook.Reader.Do`, `Session.Folder`, `Session.Body` / `PlainBody` | see `git log --grep mailwatch --grep outlook` | `specs/2026-11-29-client-email-watch-design.md`, `plans/2026-11-29-client-email-watch.md` (rulings, results) |
 
 The UI rules are in `docs/superpowers/specs/2026-11-27-ui-design-guide.md`; follow them for any UI work.
 
@@ -45,6 +47,8 @@ All of these are listed in `docs/manual-test-checklist.md` with "needs human" or
 - **Clean-up:** two "Atlas sync test" items may still be in the user's Atlas `items` collection.
 
 ## Known minor follow-ups
+
+- **Client email watch:** renaming the Outlook category in Settings closes every category-only item on the next poll (their emails still carry the old name). "Open in Outlook" waits behind a running poll on the single COM thread (up to 10 s). `TestSetModelSwitchesInBackground` (voice) flaked once under a parallel full run; it passes on its own.
 
 `docs/follow-ups/2026-11-28-replies-owed-deferred.md` lists the minor findings that were judged fine to leave. The design docs and plans also record per-phase rulings.
 
