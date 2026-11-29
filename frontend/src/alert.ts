@@ -27,7 +27,7 @@ const SNOOZES: { preset: SnoozePreset; label: string }[] = [
   { preset: "tomorrow", label: "Tomorrow" },
 ];
 
-export type WhenState = "soon" | "now" | "missed" | "snoozed" | "overdue" | "nudge" | "sweep" | "meeting";
+export type WhenState = "soon" | "now" | "missed" | "snoozed" | "overdue" | "nudge" | "sweep" | "brief" | "meeting";
 
 /** "10 min", "1 h 30 min", "2 d": a time span rounded to minutes. */
 export function spanLabel(ms: number): string {
@@ -70,6 +70,7 @@ export function whenLabel(c: AlertCard, now: Date): { text: string; state: WhenS
     return { text: `waiting ${ageLabel(new Date(c.waitingSince), now)} · ${personLabel(c.person)}`, state: "nudge" };
   }
   if (c.kind === "sweep") return { text: "end of day", state: "sweep" };
+  if (c.kind === "brief") return { text: "your day", state: "brief" };
   if (c.kind === "meeting-ask") return { text: `meeting · ${timeLabel(new Date(c.dueAt), now)}`, state: "meeting" };
   if (c.kind === "meeting-live") return { text: `● recording · ${spanLabel(now.getTime() - new Date(c.dueAt).getTime())}`, state: "meeting" };
   const due = new Date(c.dueAt);
@@ -154,7 +155,7 @@ export function mountAlert(root: HTMLElement): void {
     const head = el("div", "alert-head");
     const bell = el("span", "alert-bell");
     const isMeeting = card.kind === "meeting-ask" || card.kind === "meeting-live";
-    bell.innerHTML = isMeeting ? icons.video : card.kind ? icons.reply : icons.bell;
+    bell.innerHTML = isMeeting ? icons.video : card.kind === "brief" ? icons.calendarDay : card.kind ? icons.reply : icons.bell;
     const when = el("span", "alert-when");
     when.id = `${id}-when`;
     const close = el("button", "icon-btn alert-close");
@@ -231,6 +232,19 @@ export function mountAlert(root: HTMLElement): void {
         void act(v, () => api.dismissAlert(card.key), false);
       });
       tomorrow.addEventListener("click", () => void act(v, () => api.snoozeReplies(), false));
+    }
+    if (card.kind === "brief") {
+      // The morning brief: today's counts; Open My day shows the day.
+      const openDay = el("button", "btn btn-primary alert-btn");
+      openDay.type = "button";
+      openDay.innerHTML = icons.calendarDay;
+      openDay.append(el("span", undefined, "Open My day"));
+      actions.replaceChildren(openDay);
+      snoozeRow.remove();
+      openDay.addEventListener("click", () => {
+        void api.openMyDay().catch(() => undefined);
+        void act(v, () => api.dismissAlert(card.key), false);
+      });
     }
     // × and Esc: "Not this one" on the ask card, otherwise just hide it.
     let dismiss = () => api.dismissAlert(card.key);

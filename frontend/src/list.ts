@@ -1,17 +1,20 @@
 // List window (#list): search, "Waiting on you" (replies owed, by person),
 // Today / Upcoming, one section per tag and a collapsed Done section.
-// Follows the "List window" section of the UI guide.
+// Follows the "List window" section of the UI guide. Its second view, My day
+// (the header switch or Ctrl+D), puts today's meetings beside the due and
+// waiting rows; those are the same rows, so every row action works there too.
 //
 // Rendering is a keyed update: section and row elements are kept in maps and
 // reused across refreshes, a row is refilled only when its signature
 // changes, and elements are moved only when out of place. Focus, scroll
 // position and an open inline edit therefore survive an items:changed
 // refresh.
-import { api, errorText, events, on, type Item, type SnoozePreset, type View } from "./api";
+import { api, errorText, events, on, type Item, type Meeting, type MyDay, type SnoozePreset, type View } from "./api";
 import { el, keycaps, motionMs } from "./dom";
 import { icons } from "./icons";
 import { applyMarker, createRow, editRow, effectiveDue, fillRow, isDone, isOpenReply, isReminder, rowSignature, type RowModel } from "./item-row";
 import { closeMenu, isMenuOpen, openMenu, type MenuItem } from "./menu";
+import { MY_DAY_FOCUS, dayLabel, headerLine, joinable, nextMeeting, renderTimeline, shouldOpenMyDay, type ListMode } from "./my-day";
 import { canAnimate, celebrate, easing, enter, ghost, glide, measure, reducedMotion, stopGlide, tokenNumber } from "./motion";
 import { personLabel } from "./reply-mode";
 import { mountSyncPill } from "./sync-pill";
@@ -28,7 +31,7 @@ const DBLCLICK_MS = 250;
 type PanelModule = typeof import("./panel/panel");
 
 interface SectionModel {
-  key: string; // "waiting" | "upcoming" | `tag:${tag}` | "done"
+  key: string; // "waiting" | "upcoming" | `tag:${tag}` | "done"; My day: "myday-due" | "myday-waiting"
   title: string;
   tag?: string;
   rows: RowModel[];
@@ -38,7 +41,7 @@ interface SectionModel {
 
 /** One person's replies inside the Waiting section. */
 interface GroupModel {
-  key: string; // `person:${lowercased name}`; "person:" is nobody
+  key: string; // `person:${lowercased name}` ("myday-person:" in My day); "person:" is nobody
   title: string;
   rows: RowModel[];
 }
@@ -113,18 +116,32 @@ const TEMPLATE = `
                autocomplete="off" spellcheck="false" placeholder="Search" aria-label="Search items" />
         <kbd aria-hidden="true">/</kbd>
       </label>
+      <div class="view-switch" role="group" aria-label="View">
+        <button class="view-switch-btn" id="list-mode-list" type="button" aria-pressed="true">List</button>
+        <button class="view-switch-btn" id="list-mode-myday" type="button" aria-pressed="false" title="My day (Ctrl+D)" aria-keyshortcuts="Control+D">${icons.calendarDay}<span>My day</span></button>
+      </div>
       <div id="list-sync"></div>
       <button class="icon-btn" id="list-settings" type="button" aria-label="Settings">${icons.settings}</button>
     </div>
   </header>
   <main class="list-scroll" id="list-scroll" aria-label="Items">
     <div class="list-content">
-      <div class="list-empty" id="list-empty" hidden>
-        <span class="list-empty-icon" aria-hidden="true">${icons.inbox}</span>
-        <p class="list-empty-text" id="list-empty-text"></p>
+      <div class="myday-head" id="myday-head" hidden>
+        <h1 class="myday-date" id="myday-date"></h1>
+        <p class="myday-counts" id="myday-counts" role="status"></p>
       </div>
-      <p class="list-nomatch" id="list-nomatch" role="status" hidden>No matches</p>
-      <div class="list-sections" id="list-sections"></div>
+      <div class="myday-grid">
+        <section class="myday-timeline" id="myday-timeline" tabindex="0" aria-label="Today's meetings" hidden></section>
+        <div class="myday-main">
+          <div class="list-empty" id="list-empty" hidden>
+            <span class="list-empty-icon" aria-hidden="true">${icons.inbox}</span>
+            <p class="list-empty-text" id="list-empty-text"></p>
+          </div>
+          <p class="list-nomatch" id="list-nomatch" role="status" hidden>No matches</p>
+          <p class="myday-clear" id="myday-clear" hidden>Nothing due today and no one is waiting on you.</p>
+          <div class="list-sections" id="list-sections"></div>
+        </div>
+      </div>
     </div>
   </main>
   <div class="toast" id="list-toast" role="status" aria-live="polite">
@@ -151,10 +168,21 @@ export function mountList(root: HTMLElement): void {
   const toastSep = root.querySelector<HTMLElement>("#list-toast-sep")!;
   const toastBar = root.querySelector<HTMLElement>("#list-toast-timer")!;
   const content = root.querySelector<HTMLElement>(".list-content")!;
+  const modeListBtn = root.querySelector<HTMLButtonElement>("#list-mode-list")!;
+  const modeDayBtn = root.querySelector<HTMLButtonElement>("#list-mode-myday")!;
+  const dayHead = root.querySelector<HTMLElement>("#myday-head")!;
+  const dayDate = root.querySelector<HTMLElement>("#myday-date")!;
+  const dayCounts = root.querySelector<HTMLElement>("#myday-counts")!;
+  const timeline = root.querySelector<HTMLElement>("#myday-timeline")!;
+  const dayClear = root.querySelector<HTMLElement>("#myday-clear")!;
 
   let markersOn = false; // sync is configured: rows show "not synced yet" markers
   let view: View | null = null; // null until the first fetch settles
   let nextView: View | null = null; // fetched while a done animation held rendering
+  let mode: ListMode = "list";
+  let day: MyDay | null = null; // My day's data; fetched while My day shows
+  let nextDay: MyDay | null = null;
+  let timelineSig = "";
   let query = "";
   let doneOpen = loadDoneOpen();
   let hotkey = DEFAULT_HOTKEY;
@@ -180,15 +208,35 @@ export function mountList(root: HTMLElement): void {
 
   // ---------- model ----------
 
-  function buildSections(): SectionModel[] {
-    if (!view) return [];
-    const pendingIds = new Set(view.pending);
+  /** Row models for items under section key, filtered by the search; the row being edited always stays, so a filter can't drop its input. */
+  function rowModelsFor(key: string, items: Item[], tag?: string): RowModel[] {
+    const pendingIds = new Set(view?.pending ?? []);
     const terms = query.toLowerCase().split(/\s+/).filter((t) => t !== "");
-    // The row being edited always stays, so a filter can't drop its input.
-    const rows = (key: string, items: Item[], tag?: string): RowModel[] =>
-      items
-        .map((item) => ({ key: `${key}|${item.id}`, item, sectionTag: tag, markers: markersOn, unsynced: markersOn && pendingIds.has(item.id) }))
-        .filter((r) => r.key === edit?.key || matches(r.item, terms));
+    return items
+      .map((item) => ({ key: `${key}|${item.id}`, item, sectionTag: tag, markers: markersOn, unsynced: markersOn && pendingIds.has(item.id) }))
+      .filter((r) => r.key === edit?.key || matches(r.item, terms));
+  }
+
+  /** My day's sections: Due & overdue, then Waiting on you by person. */
+  function buildDaySections(): SectionModel[] {
+    if (!day) return [];
+    const out: SectionModel[] = [];
+    const due = rowModelsFor("myday-due", day.due);
+    if (due.length) out.push({ key: "myday-due", title: `Due & overdue (${due.length})`, rows: due });
+    const groups: GroupModel[] = [];
+    for (const g of day.waiting) {
+      const r = rowModelsFor("myday-waiting", g.items ?? []);
+      if (r.length) groups.push({ key: `myday-person:${g.person.trim().toLowerCase()}`, title: personLabel(g.person), rows: r });
+    }
+    const waiting = groups.flatMap((g) => g.rows);
+    if (waiting.length) out.push({ key: "myday-waiting", title: `Waiting on you (${waiting.length})`, rows: waiting, groups });
+    return out;
+  }
+
+  function buildSections(): SectionModel[] {
+    if (mode === "myday") return buildDaySections();
+    if (!view) return [];
+    const rows = rowModelsFor;
     const out: SectionModel[] = [];
     // Replies owed are listed once, under Waiting on you, even if a group
     // below also carries them. Taken from the view, not the filtered rows, so
@@ -448,11 +496,85 @@ export function mountList(root: HTMLElement): void {
       if (caret) editInput.setSelectionRange(caret[0], caret[1]);
     }
 
-    const loaded = view !== null;
-    empty.hidden = !loaded || query !== "" || hasOpenItems();
+    const onDay = mode === "myday";
+    const loaded = onDay ? day !== null : view !== null;
+    empty.hidden = onDay || !loaded || query !== "" || hasOpenItems();
     noMatch.hidden = !loaded || query === "" || models.length > 0;
+    dayClear.hidden = !onDay || !loaded || query !== "" || models.length > 0;
+    if (onDay) renderDay(now);
 
     restoreSelection(rowHadFocus);
+  }
+
+  /** My day's header line and timeline; the timeline is redrawn only when what it shows changed. */
+  function renderDay(now: Date): void {
+    dayDate.textContent = dayLabel(now);
+    if (!day) {
+      dayCounts.textContent = "";
+      return;
+    }
+    const counts = headerLine(day.counts);
+    if (dayCounts.textContent !== counts) dayCounts.textContent = counts;
+    const sig = JSON.stringify([day.meetings, day.gaps, day.calendar, day.dayStart, day.dayEnd, Math.floor(now.getTime() / 60_000)]);
+    if (sig === timelineSig) return;
+    timelineSig = sig;
+    // A focused Join button is replaced: give focus to the same meeting's.
+    const focusedKey = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(".myday-meeting")?.dataset.key;
+    renderTimeline(timeline, day, now, {
+      join: (m) => join(m),
+      settings: () => void api.openSettings().catch(() => {}),
+    });
+    if (focusedKey) {
+      const again = Array.from(timeline.querySelectorAll<HTMLElement>(".myday-meeting")).find((li) => li.dataset.key === focusedKey);
+      (again?.querySelector<HTMLElement>(".myday-join") ?? timeline).focus({ preventScroll: true });
+    }
+  }
+
+  function join(m: Meeting): void {
+    api.openURL(m.joinUrl).catch(fail);
+  }
+
+  /** J in the timeline: joins the meeting in progress or next, if it has a link. */
+  function joinNext(): void {
+    const now = new Date();
+    const m = day ? nextMeeting(day.meetings, now) : null;
+    if (m && joinable(m, now)) join(m);
+    else showToast("No meeting to join");
+  }
+
+  /**
+   * Shows the list or My day with the data held; switchMode also fetches
+   * fresh data. keepFocus (a switch while the user works in the window):
+   * focus that was on a row, now gone, goes to the first row, else to the
+   * pressed view button, never to the page.
+   */
+  function setMode(next: ListMode, keepFocus = false): void {
+    if (mode === next) return;
+    const active = document.activeElement;
+    const lost = keepFocus && (!active || active === document.body || sectionsBox.contains(active));
+    mode = next;
+    const onDay = next === "myday";
+    content.classList.toggle("is-myday", onDay);
+    modeListBtn.setAttribute("aria-pressed", String(!onDay));
+    modeDayBtn.setAttribute("aria-pressed", String(onDay));
+    dayHead.hidden = timeline.hidden = !onDay;
+    timelineSig = "";
+    selectedKey = null;
+    selectedIndex = 0;
+    render();
+    scroll.scrollTop = 0;
+    if (lost) {
+      const first = visibleRows()[0];
+      if (first) select(first, false);
+      else (onDay ? modeDayBtn : modeListBtn).focus({ preventScroll: true });
+    }
+  }
+
+  async function switchMode(next: ListMode): Promise<void> {
+    if (!(await settleEdit())) return;
+    if (next === mode) return;
+    setMode(next, true);
+    void refresh();
   }
 
   /** Keeps the selection on the same row, the same item, or the same index. */
@@ -523,6 +645,7 @@ export function mountList(root: HTMLElement): void {
 
   async function refresh(): Promise<void> {
     const my = ++fetchSeq;
+    const dayFetch = mode === "myday" ? fetchDay() : Promise.resolve(null);
     let v: View;
     try {
       v = normalize(await api.view());
@@ -532,9 +655,20 @@ export function mountList(root: HTMLElement): void {
       if (view !== null || my !== fetchSeq) return;
       v = normalize(null);
     }
+    const d = await dayFetch;
     if (my !== fetchSeq) return;
     nextView = v;
+    if (d) nextDay = d;
     applyIfIdle();
+  }
+
+  /** My day's data, or null on an error (what is held stays). */
+  async function fetchDay(): Promise<MyDay | null> {
+    try {
+      return await api.myDay();
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -547,6 +681,10 @@ export function mountList(root: HTMLElement): void {
     if (nextView) {
       view = nextView;
       nextView = null;
+    }
+    if (nextDay) {
+      day = nextDay;
+      nextDay = null;
     }
     render(!first);
     if (first) {
@@ -609,6 +747,24 @@ export function mountList(root: HTMLElement): void {
   }
 
   function focusItem(id: string): void {
+    if (id === MY_DAY_FOCUS) {
+      void switchMode("myday");
+      return;
+    }
+    // Opened for an item (an alert's Open): show it in the list, once an
+    // open edit is settled (its My day row is about to go).
+    if (mode === "myday") {
+      void settleEdit().then((ok) => {
+        if (!ok) return;
+        setMode("list", true);
+        showItem(id);
+      });
+      return;
+    }
+    showItem(id);
+  }
+
+  function showItem(id: string): void {
     let row = findRow(id);
     if (!row && query !== "") {
       search.value = query = "";
@@ -1121,6 +1277,8 @@ export function mountList(root: HTMLElement): void {
   });
 
   settingsBtn.addEventListener("click", () => void api.openSettings().catch(() => {}));
+  modeListBtn.addEventListener("click", () => void switchMode("list"));
+  modeDayBtn.addEventListener("click", () => void switchMode("myday"));
 
   document.addEventListener("keydown", (e) => {
     if (e.isComposing || isMenuOpen()) return;
@@ -1130,6 +1288,11 @@ export function mountList(root: HTMLElement): void {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && toastRun && !isTyping(t)) {
       e.preventDefault();
       toastAction.click();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "d") {
+      e.preventDefault();
+      void switchMode(mode === "myday" ? "list" : "myday");
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1155,6 +1318,11 @@ export function mountList(root: HTMLElement): void {
       return;
     }
 
+    if ((e.key === "j" || e.key === "J") && mode === "myday" && t instanceof Element && timeline.contains(t)) {
+      e.preventDefault();
+      joinNext();
+      return;
+    }
     const onButton = t instanceof HTMLButtonElement && !(t as HTMLElement).closest(".row");
     const row = selectedRow();
     switch (e.key) {
@@ -1198,7 +1366,9 @@ export function mountList(root: HTMLElement): void {
         }
         return;
     }
-    if (onButton || !row) return; // Space/Enter belong to the focused button
+    // Space/Enter belong to the focused button; with focus in the timeline
+    // the row keys would act on a row out of sight.
+    if (onButton || !row || (t instanceof Element && timeline.contains(t))) return;
     switch (e.key) {
       case " ":
         e.preventDefault();
@@ -1260,15 +1430,34 @@ export function mountList(root: HTMLElement): void {
   wakeBlink();
   window.addEventListener("focus", wakeBlink);
 
-  renderEmpty();
-  api
-    .getSettings()
-    .then((s) => {
-      if (s?.hotkey) {
-        hotkey = s.hotkey;
+  /**
+   * Picks the first view before the first render: My day when the window
+   * was opened for it, or on a working-day morning unless it was opened for
+   * an item (ruling 8 of the My day plan); else the list.
+   */
+  async function start(): Promise<void> {
+    let focus = "";
+    try {
+      focus = await api.takePendingFocus();
+    } catch {
+      // no backend
+    }
+    let workDays: string[] = [];
+    try {
+      const st = await api.getSettings();
+      if (st?.hotkey) {
+        hotkey = st.hotkey;
         renderEmpty();
       }
-    })
-    .catch(() => {});
-  void refresh();
+      workDays = st?.workDays ?? [];
+    } catch {
+      // defaults
+    }
+    if (focus === MY_DAY_FOCUS || (focus === "" && shouldOpenMyDay(new Date(), workDays))) setMode("myday");
+    else if (focus) focusAfterLoad = focus;
+    await refresh();
+  }
+
+  renderEmpty();
+  void start();
 }

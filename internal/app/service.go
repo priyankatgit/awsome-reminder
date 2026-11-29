@@ -13,6 +13,7 @@ import (
 	"awesome-reminder/internal/cloudsync"
 	"awesome-reminder/internal/core"
 	"awesome-reminder/internal/model"
+	"awesome-reminder/internal/myday"
 	"awesome-reminder/internal/reply"
 	"awesome-reminder/internal/scheduler"
 	"awesome-reminder/internal/settings"
@@ -73,6 +74,8 @@ type Deps struct {
 	// (DataFolder bindings).
 	DataDir string
 	Restart func()
+	// Meetings is My day's calendar; nil means myday.NoMeetings (no reader).
+	Meetings myday.MeetingsSource
 }
 
 // Status is app health shown in the tray tooltip and the settings window.

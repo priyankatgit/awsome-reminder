@@ -3568,3 +3568,365 @@ html[data-backdrop="solid"] .alert-app {
     transition: none;
   }
 }
+
+/* ---------- My day (list window, Ctrl+D) ----------
+   Two columns from 900 px (the timeline about 40%), stacked below. The due
+   and waiting rows are ordinary list rows. Colours are existing pairs only. */
+
+.view-switch {
+  display: inline-flex;
+  flex: none;
+  gap: var(--hairline);
+  padding: var(--hairline);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-chip);
+  background: var(--surface);
+}
+
+.view-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: calc(var(--control-height) - 4 * var(--hairline));
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: calc(var(--radius-chip) - var(--hairline));
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: background-color var(--dur-hover), color var(--dur-hover);
+}
+
+.view-switch-btn .icon {
+  width: var(--icon-size-inline);
+  height: var(--icon-size-inline);
+}
+
+.view-switch-btn:hover {
+  color: var(--fg);
+}
+
+.view-switch-btn[aria-pressed="true"] {
+  background: var(--muted);
+  background-image: var(--gloss);
+  box-shadow: var(--gloss-edge);
+  color: var(--fg);
+}
+
+.myday-head[hidden],
+.myday-timeline[hidden] {
+  display: none;
+}
+
+.myday-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3) var(--space-2) 0;
+}
+
+.myday-date {
+  margin: 0;
+  color: var(--fg);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  line-height: var(--line-body);
+}
+
+.myday-counts {
+  margin: 0;
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  line-height: var(--line-small);
+}
+
+.myday-timeline {
+  min-width: 0;
+  margin-top: var(--space-4);
+  border-radius: var(--radius-card);
+}
+
+.myday-col-head {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--line-small);
+  letter-spacing: var(--tracking-header);
+  text-transform: uppercase;
+}
+
+.myday-main {
+  min-width: 0;
+}
+
+@media (min-width: 900px) {
+  .list-content.is-myday .myday-grid {
+    display: grid;
+    grid-template-columns: var(--myday-timeline-share) minmax(0, 1fr);
+    gap: var(--space-5);
+    align-items: start;
+  }
+
+  /* The timeline stays in view while the rows scroll. */
+  .list-content.is-myday .myday-timeline {
+    position: sticky;
+    top: var(--space-2);
+  }
+}
+
+.myday-clear {
+  margin: var(--space-6) 0 0;
+  padding: 0 var(--space-2);
+  color: var(--fg-muted);
+  text-align: center;
+}
+
+.myday-note {
+  display: flex;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 var(--space-2);
+  padding: var(--space-3);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  background-image: var(--gloss);
+  box-shadow: var(--gloss-edge);
+}
+
+.myday-note-icon {
+  display: inline-flex;
+  color: var(--fg-muted);
+}
+
+.myday-note-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.myday-note-text,
+.myday-note-sub {
+  margin: 0;
+}
+
+.myday-note-text {
+  color: var(--fg);
+}
+
+.myday-note-sub {
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+  line-height: var(--line-small);
+}
+
+.myday-note-btn {
+  margin-top: var(--space-1);
+}
+
+.myday-allday {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-chip);
+  background: var(--muted);
+  font-size: var(--text-small);
+  line-height: var(--line-small);
+}
+
+.myday-allday-label {
+  flex: none;
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+}
+
+.myday-allday-text {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The rail: hour labels on the left, blocks placed by --top / --height
+   (fractions of the rail, set from JS). */
+.myday-rail {
+  position: relative;
+  height: calc(var(--hours) * var(--myday-hour));
+  margin: var(--space-3) 0 var(--space-4);
+}
+
+.myday-hour {
+  position: absolute;
+  top: calc(var(--top) * 100%);
+  left: 0;
+  right: 0;
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  line-height: var(--line-small);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.myday-hour::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: var(--myday-hour-col);
+  right: 0;
+  border-top: var(--hairline) solid var(--border);
+}
+
+.myday-meetings {
+  position: absolute;
+  inset: 0 0 0 var(--myday-hour-col);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.myday-gap,
+.myday-meeting {
+  position: absolute;
+  top: calc(var(--top) * 100%);
+  height: max(calc(var(--height) * 100%), var(--myday-meeting-min));
+  box-sizing: border-box;
+  border-radius: var(--radius-chip);
+  font-size: var(--text-small);
+  line-height: var(--line-small);
+}
+
+.myday-gap {
+  left: var(--myday-hour-col);
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: var(--hairline) dashed var(--border);
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+}
+
+.myday-gap.is-past {
+  opacity: var(--completing-opacity);
+}
+
+.myday-meeting {
+  --w: calc((100% - (var(--lanes) - 1) * var(--myday-lane-gap)) / var(--lanes));
+  left: calc(var(--lane) * (var(--w) + var(--myday-lane-gap)));
+  width: var(--w);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  overflow: hidden;
+  padding: var(--space-1) var(--space-2);
+  border: var(--hairline) solid var(--border);
+  background: var(--surface);
+  background-image: var(--gloss);
+  box-shadow: var(--gloss-edge);
+  color: var(--fg);
+}
+
+.myday-meeting-time,
+.myday-meeting-dur {
+  flex: none;
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+}
+
+.myday-meeting-subject {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.myday-meeting.is-past {
+  background-image: none;
+  box-shadow: none;
+  color: var(--fg-muted);
+}
+
+.myday-meeting.is-next {
+  border-left: var(--myday-next-bar) solid var(--accent);
+}
+
+.myday-meeting.is-next .myday-meeting-subject,
+.myday-meeting.is-next .myday-meeting-time {
+  color: var(--accent-text);
+}
+
+.myday-join {
+  flex: none;
+  height: var(--chip-height);
+  padding: 0 var(--space-2);
+  font-size: var(--text-small);
+}
+
+/* Meetings side by side: the subject keeps the room, Join shows its icon
+   (its aria-label still names the meeting). */
+.myday-meeting.is-split {
+  gap: var(--space-1);
+  padding: var(--space-1);
+}
+
+.myday-meeting.is-split .myday-meeting-dur,
+.myday-meeting.is-split .myday-join span {
+  display: none;
+}
+
+.myday-meeting.is-split .myday-join {
+  padding: 0 var(--space-1);
+}
+
+/* The now-line, a dot at the rail's edge and its label on the right. */
+.myday-now {
+  position: absolute;
+  top: calc(var(--top) * 100%);
+  left: var(--myday-hour-col);
+  right: 0;
+  border-top: var(--ring-width) solid var(--danger);
+  pointer-events: none;
+}
+
+.myday-now::before {
+  content: "";
+  position: absolute;
+  top: calc(-0.5 * var(--myday-now-dot) - 0.5 * var(--ring-width));
+  left: calc(-0.5 * var(--myday-now-dot));
+  width: var(--myday-now-dot);
+  height: var(--myday-now-dot);
+  border-radius: var(--radius-pill);
+  background: var(--danger);
+}
+
+.myday-now-label {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-chip);
+  background: var(--bg);
+  color: var(--danger-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  line-height: var(--line-small);
+  transform: translateY(-50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-switch-btn {
+    transition: none;
+  }
+}

@@ -5,6 +5,7 @@ import {
   AlarmClock,
   Bell,
   Bold,
+  Calendar,
   CalendarClock,
   Check,
   Cloud,
@@ -77,6 +78,8 @@ export const icons = {
   todo: render(SquareCheckBig as IconNode),
   warning: render(TriangleAlert as IconNode),
   calendar: render(CalendarClock as IconNode),
+  calendarDay: render(Calendar as IconNode),
+  video: render(Video as IconNode),
   settings: render(Settings as IconNode),
   smartphone: render(Smartphone as IconNode),
   inbox: render(Inbox as IconNode),
@@ -94,7 +97,6 @@ export const icons = {
   mic: render(Mic as IconNode),
   stop: render(Square as IconNode),
   // Meeting notes
-  video: render(Video as IconNode),
   copy: render(Copy as IconNode),
   download: render(Download as IconNode),
   // Description editor toolbar (Phase 1.6)

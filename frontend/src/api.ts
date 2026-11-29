@@ -12,6 +12,7 @@ import type { Check as SetupCheck, Progress as SetupProgress } from "../bindings
 import type { Status as GenSyncStatus } from "../bindings/awesome-reminder/internal/cloudsync/models.js";
 import type { Status as GenPushStatus } from "../bindings/awesome-reminder/internal/push/models.js";
 import type { Meta as ReplyMeta } from "../bindings/awesome-reminder/internal/reply/models.js";
+import type { Counts as MyDayCounts, Day as GenDay, Gap, Meeting } from "../bindings/awesome-reminder/internal/myday/models.js";
 
 export type { MeetingConfig };
 export type { Attachment, DataFolderInfo, Detail, FolderOption, PersonGroup, Preview, Item, ReplyMeta, ReplyPrefill, SetupCheck, SetupDone, SetupProgress, Status, SyncInfo, TagGroup, View, VoiceModel, VoiceStatus, WakeStatus };
@@ -36,8 +37,33 @@ function pcmBase64(pcm: Int16Array): string {
   return btoa(bin);
 }
 
-/** Alert card kinds (internal/scheduler Kind*): "" a normal alert, "nudge" an owed reply, "sweep" the end-of-day sweep, "meeting-ask" / "meeting-live" a meeting card (internal/app/meeting.go). */
-export type AlertKind = "" | "nudge" | "sweep" | "meeting-ask" | "meeting-live";
+/** Alert card kinds (internal/scheduler Kind*): "" a normal alert, "nudge" an owed reply, "sweep" the end-of-day sweep, "brief" the morning brief, "meeting-ask" / "meeting-live" a meeting card (internal/app/meeting.go). */
+export type AlertKind = "" | "nudge" | "sweep" | "brief" | "meeting-ask" | "meeting-live";
+
+export type { Gap, Meeting, MyDayCounts };
+
+/** Whether today's meetings could be read (internal/myday CalendarState). */
+export type CalendarState = "ok" | "outlookClosed" | "off" | "notConnected";
+
+/** The My day view (internal/myday Day); slices never null. */
+export type MyDay = Omit<GenDay, "due" | "waiting" | "meetings" | "gaps" | "calendar"> & {
+  due: Item[];
+  waiting: PersonGroup[];
+  meetings: Meeting[];
+  gaps: Gap[];
+  calendar: CalendarState;
+};
+
+function myDay(d: GenDay): MyDay {
+  return {
+    ...d,
+    due: d.due ?? [],
+    waiting: (d.waiting ?? []).map((g) => ({ person: g.person, items: g.items ?? [] })),
+    meetings: d.meetings ?? [],
+    gaps: d.gaps ?? [],
+    calendar: d.calendar as string as CalendarState,
+  };
+}
 
 /**
  * One card of the alert window (internal/app/alerts.go); tags and people
@@ -135,6 +161,10 @@ export const api = {
   hideCapture: (): Promise<void> => Service.HideCapture(),
   resizeCapture: (height: number): Promise<void> => Service.ResizeCapture(height),
   view: (): Promise<View> => Service.View(),
+  /** Today: due and overdue work, replies owed, meetings, free gaps and counts. */
+  myDay: async (): Promise<MyDay> => myDay(await Service.MyDay()),
+  /** Opens the list window on My day (the morning brief's button). */
+  openMyDay: (): Promise<void> => Service.OpenMyDay(),
   done: (id: string): Promise<void> => Service.Done(id),
   reopen: (id: string): Promise<void> => Service.Reopen(id),
   snooze: (id: string, preset: SnoozePreset): Promise<void> => Service.Snooze(id, preset),

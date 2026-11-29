@@ -8,6 +8,7 @@ import (
 
 	"awesome-reminder/internal/core"
 	"awesome-reminder/internal/model"
+	"awesome-reminder/internal/myday"
 	"awesome-reminder/internal/scheduler"
 )
 
@@ -49,10 +50,14 @@ type alertQueue struct {
 // reply fields. An item that can't be read still gets a card from the alert
 // alone; a sweep has no item. stale reports an alert for an occurrence before
 // the item's current DueAt: it was fired before the item moved on or was
-// marked done, and reached here late.
+// marked done, and reached here late. A morning brief gets today's counts as
+// its text, and with nothing to report it is stale too: not shown.
 func (s *Service) card(a scheduler.Alert) (c AlertCard, stale bool) {
 	c = AlertCard{Key: a.Key, ItemID: a.ItemID, Text: a.Text, DueAt: a.DueAt, Lead: a.Lead, Missed: a.Missed, Snoozed: a.Snooze, Tags: []string{},
 		Kind: a.Kind, WaitingSince: a.WaitingSince, People: append([]string{}, a.People...)}
+	if a.Kind == scheduler.KindBrief {
+		return s.briefCard(c)
+	}
 	if s.d.Core == nil || a.ItemID == "" {
 		return c, false
 	}
@@ -67,13 +72,32 @@ func (s *Service) card(a scheduler.Alert) (c AlertCard, stale bool) {
 	return c, it.DueAt != nil && a.DueAt.Before(*it.DueAt)
 }
 
+// briefCard fills the morning brief's text from My day's counts; stale when
+// they are all zero (or the day can't be read).
+func (s *Service) briefCard(c AlertCard) (AlertCard, bool) {
+	if s.d.Core == nil {
+		return c, true
+	}
+	d, err := s.day()
+	if err != nil {
+		log.Printf("alert %s: my day: %v", c.Key, err)
+		return c, true
+	}
+	c.Text = myday.BriefText(d.Counts)
+	return c, c.Text == ""
+}
+
+// dayCard reports a card that belongs to no item but to a day: the sweep
+// and the morning brief.
+func dayCard(kind string) bool { return kind == scheduler.KindSweep || kind == scheduler.KindBrief }
+
 // showAlerts adds alerts the queue doesn't hold yet and shows the alert
 // window. It is called from the scheduler's fire callback (off its loop). A
 // card for a later occurrence of a recurring item replaces the item's cards
 // for earlier ones, and one for an earlier occurrence than a queued card is
-// dropped, so an item never shows cards for two occurrences. A sweep card
-// has no item and its own slot: a newer sweep replaces it, and the queue
-// never holds two.
+// dropped, so an item never shows cards for two occurrences. A sweep or
+// brief card has no item and a slot per kind: a newer one replaces the
+// older, and the queue never holds two of a kind.
 func (s *Service) showAlerts(alerts []scheduler.Alert) {
 	cards := make([]AlertCard, 0, len(alerts))
 	for _, a := range alerts {
@@ -86,23 +110,25 @@ func (s *Service) showAlerts(alerts []scheduler.Alert) {
 	defer q.mu.Unlock()
 	added := 0
 	for _, c := range cards {
-		if c.Kind == scheduler.KindSweep {
+		if dayCard(c.Kind) {
 			if slices.ContainsFunc(q.cards, func(o AlertCard) bool {
-				return o.Key == c.Key || (o.Kind == scheduler.KindSweep && o.DueAt.After(c.DueAt))
+				return o.Key == c.Key || (o.Kind == c.Kind && o.DueAt.After(c.DueAt))
 			}) {
 				continue
 			}
-			q.cards = slices.DeleteFunc(q.cards, func(o AlertCard) bool { return o.Kind == scheduler.KindSweep })
+			q.cards = slices.DeleteFunc(q.cards, func(o AlertCard) bool { return o.Kind == c.Kind })
 			q.cards = append(q.cards, c)
 			added++
 			continue
 		}
 		if slices.ContainsFunc(q.cards, func(o AlertCard) bool {
-			return o.Key == c.Key || (o.ItemID == c.ItemID && o.DueAt.After(c.DueAt))
+			return o.Key == c.Key || (!dayCard(o.Kind) && o.ItemID == c.ItemID && o.DueAt.After(c.DueAt))
 		}) {
 			continue
 		}
-		q.cards = slices.DeleteFunc(q.cards, func(o AlertCard) bool { return o.ItemID == c.ItemID && o.DueAt.Before(c.DueAt) })
+		q.cards = slices.DeleteFunc(q.cards, func(o AlertCard) bool {
+			return !dayCard(o.Kind) && o.ItemID == c.ItemID && o.DueAt.Before(c.DueAt)
+		})
 		q.cards = append(q.cards, c)
 		added++
 	}
