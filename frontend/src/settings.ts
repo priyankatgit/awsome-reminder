@@ -9,6 +9,7 @@ import { mountPushSection, type PushForm } from "./push-settings";
 import { mountDataFolderSection } from "./data-folder-settings";
 import { mountSyncSection } from "./sync-settings";
 import { mountVoiceSection } from "./voice-settings";
+import { mountMeetingSection } from "./meeting-settings";
 import { mountAppearanceSection } from "./appearance-settings";
 import { SETTINGS_TABS, mountTabs } from "./settings-tabs";
 
@@ -440,6 +441,13 @@ const TEMPLATE = `
           <p class="settings-panel-blurb"></p>
         </header>
         <section class="settings-sync settings-voice" id="voice-section"></section>
+      </section>
+      <section class="settings-panel" data-tab="meetings">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
+        <section class="settings-sync settings-meetings" id="meeting-section"></section>
       </section>
       <section class="settings-panel" data-tab="push">
         <header class="settings-panel-head">
@@ -1072,6 +1080,7 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
   mountAppearanceSection($("appearance-section"));
   mountSyncSection($("sync-section"));
   mountVoiceSection($("voice-section"));
+  mountMeetingSection($("meeting-section"));
   mountDataFolderSection($("data-folder-section"));
 
   hotkeyHelp.textContent = helpIdle;

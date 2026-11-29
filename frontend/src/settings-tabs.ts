@@ -27,6 +27,7 @@ export const SETTINGS_TABS: TabDef[] = [
     blurb: "Messages and emails you owe someone a reply to, and how hard the app nudges you.",
   },
   { id: "voice", label: "Voice", icon: icons.mic, blurb: "Dictation, the speech model and the \"Hey Awesome\" wake word." },
+  { id: "meetings", label: "Meetings", icon: icons.video, blurb: "Transcribe Teams meetings on this computer into #meeting tasks." },
   { id: "push", label: "Phone push", icon: icons.smartphone, blurb: "Get reminders on your phone, even when this computer is off." },
   { id: "sync", label: "Sync", icon: icons.cloud, blurb: "Keep your list the same on every computer, through your own MongoDB Atlas." },
   { id: "data", label: "Data folder", icon: icons.folderOpen, blurb: "Where your list, attachments and speech files are kept." },
