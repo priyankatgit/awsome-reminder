@@ -94,6 +94,32 @@ export interface Item {
      * "" while open, else ReplyReplied/ReplyDropped
      */
     "replyOutcome": string;
+
+    /**
+     * Client email watch (Outlook). MailKey is "" for every other item.
+     * lowercase Internet Message-ID, else the Outlook EntryID
+     */
+    "mailKey": string;
+
+    /**
+     * Outlook EntryID on the computer that found it
+     */
+    "mailEntryId": string;
+
+    /**
+     * Outlook ConversationID
+     */
+    "mailConversation": string;
+
+    /**
+     * sender address, lowercase
+     */
+    "mailFrom": string;
+
+    /**
+     * only the Outlook category made it a client email
+     */
+    "mailByCategory": boolean;
 }
 
 /**
