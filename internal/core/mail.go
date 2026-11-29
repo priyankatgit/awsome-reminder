@@ -209,8 +209,47 @@ func (c *Core) saveMailLocked(fn func(*settings.Mail)) (settings.Mail, error) {
 		return next.Mail, c.st.SaveSettings(next)
 	default:
 		next.SharedUpdatedAt, next.SharedUpdatedBy = nextStamp(c.now(), old.SharedUpdatedAt), c.st.DeviceID()
-		return next.Mail, c.st.SaveSettingsShared(next)
+		if err := c.st.SaveSettingsShared(next); err != nil {
+			return next.Mail, err
+		}
+		return next.Mail, c.extendMailChain(old.SharedUpdatedAt, old.SharedUpdatedBy, next.SharedUpdatedAt, next.SharedUpdatedBy)
 	}
+}
+
+// metaMailChain lists the shared-settings stamps produced by consecutive
+// email-section saves, after the stamp they started from. A Settings form
+// draft stamped with any of them is not stale: only the email section moved
+// the stamp on since (core.SaveSettings).
+const metaMailChain = "mail.stamp_chain"
+
+func stampKey(at time.Time, by string) string { return fmt.Sprintf("%d|%s", at.UnixMilli(), by) }
+
+func (c *Core) mailChain() []string {
+	v, ok, err := c.st.Meta(metaMailChain)
+	if err != nil || !ok || v == "" {
+		return nil
+	}
+	return strings.Split(v, ",")
+}
+
+func (c *Core) extendMailChain(prevAt time.Time, prevBy string, at time.Time, by string) error {
+	prev, chain := stampKey(prevAt, prevBy), c.mailChain()
+	if len(chain) == 0 || chain[len(chain)-1] != prev {
+		chain = []string{prev}
+	}
+	chain = append(chain, stampKey(at, by))
+	if len(chain) > 50 {
+		chain = append(chain[:1], chain[len(chain)-49:]...)
+	}
+	return c.st.SetMeta(metaMailChain, strings.Join(chain, ","))
+}
+
+// ownMailChange reports whether the stored stamp was produced by email
+// section saves alone since the draft's stamp.
+func (c *Core) ownMailChange(storedAt time.Time, storedBy string, draftAt time.Time, draftBy string) bool {
+	chain := c.mailChain()
+	return len(chain) > 1 && chain[len(chain)-1] == stampKey(storedAt, storedBy) &&
+		slices.Contains(chain[:len(chain)-1], stampKey(draftAt, draftBy))
 }
 
 // SaveMailSettings changes the client email watch settings: fn edits a copy
@@ -237,8 +276,8 @@ func (c *Core) SetMailProject(key, tag string) error {
 	if !tagRe.MatchString(tag) {
 		return ErrBadTag
 	}
-	if key == "" {
-		return errors.New("mail: no domain")
+	if key == "" || strings.ContainsAny(key, " 	,;") || !strings.Contains(key, ".") {
+		return errors.New("Use a domain such as client.com, or an email address")
 	}
 	return c.write(func() error {
 		_, err := c.saveMailLocked(func(m *settings.Mail) {

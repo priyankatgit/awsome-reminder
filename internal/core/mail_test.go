@@ -232,3 +232,26 @@ func TestSetMailProjectRetags(t *testing.T) {
 		t.Fatal("bad tag")
 	}
 }
+
+func TestStaleDraftAfterRemoteThenMailSave(t *testing.T) {
+	e := newEnv(t)
+	draft, _ := e.c.Settings() // the form opens
+	remote := draft.Shared()
+	remote.DefaultTime = "07:15" // another computer's change lands
+	if ok, err := e.c.ApplyRemoteShared(remote, e.now.Add(time.Minute), "dev-b"); err != nil || !ok {
+		t.Fatalf("applied=%v err=%v", ok, err)
+	}
+	e.now = e.now.Add(2 * time.Minute)
+	if _, err := e.c.SaveMailSettings(func(m *settings.Mail) { m.Grace = time.Hour }); err != nil { // then the email section saves
+		t.Fatal(err)
+	}
+	draft.LeadTimes = []time.Duration{30 * time.Minute}
+	note, err := e.c.SaveSettings(draft) // the stale form saves
+	if err != nil || note != SettingsChangedElsewhere {
+		t.Fatalf("note %q err %v", note, err)
+	}
+	got, _ := e.c.Settings()
+	if got.DefaultTime != "07:15" || got.Mail.Grace != time.Hour {
+		t.Fatalf("the other computer's change was reverted: %+v", got)
+	}
+}

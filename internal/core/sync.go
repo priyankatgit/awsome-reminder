@@ -244,6 +244,11 @@ func (c *Core) ApplyRemoteShared(p settings.Shared, at time.Time, by string) (bo
 			p.Mail = local.Mail.Shared()
 		}
 		next := local.WithShared(p)
+		if next.Mail.Validate() != nil {
+			// Its message can quote a rule's value (a client address): not logged.
+			log.Printf("sync: ignoring remote settings: invalid client email settings")
+			return false, nil
+		}
 		if err := next.Validate(); err != nil {
 			log.Printf("sync: ignoring remote settings: %v", err)
 			return false, nil

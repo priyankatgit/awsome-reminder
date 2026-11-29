@@ -610,10 +610,10 @@ func (c *Core) SaveSettings(s settings.Settings) (note string, err error) {
 		if err := s.Validate(); err != nil {
 			return err
 		}
-		// A newer stamp from this device is the email section's own save,
-		// not another computer's change.
+		// A stamp moved on only by the email section's own saves is not
+		// another computer's change.
 		stale := model.Newer(old.SharedUpdatedAt, old.SharedUpdatedBy, s.SharedUpdatedAt, s.SharedUpdatedBy) &&
-			old.SharedUpdatedBy != c.st.DeviceID()
+			!c.ownMailChange(old.SharedUpdatedAt, old.SharedUpdatedBy, s.SharedUpdatedAt, s.SharedUpdatedBy)
 		s.SharedUpdatedAt, s.SharedUpdatedBy = old.SharedUpdatedAt, old.SharedUpdatedBy
 		if s.Shared().Equal(old.Shared()) {
 			return c.st.SaveSettings(s)
