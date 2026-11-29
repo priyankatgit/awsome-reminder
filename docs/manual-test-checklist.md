@@ -236,3 +236,15 @@ These need the user's own voice and microphone. The design is in [voice-accuracy
 | VA5 | Words I use | Add 3 names that Small still gets wrong ("Words I use"); dictate them again; they are spelt as entered. Over 300 characters shows an error and keeps the old list. | |
 | VA6 | Fresh install | With an empty voice folder, the capture box offers about 273 MB (engine plus Small). | |
 | VA7 | Times | Say "remind me at nine thirty am": the line reads "9:30 am" (not "9.30"), and the parser schedules it. | |
+
+## My day, phase 1 (no calendar yet)
+
+The design is in [my-day-design](superpowers/specs/2026-11-29-my-day-design.md); the plan with its rulings is [my-day-phase1](superpowers/plans/2026-11-29-my-day-phase1.md). Meetings come later with the classic-Outlook reader, so the timeline shows "Calendar is off" for now.
+
+| # | Check | How | Windows 11 |
+|---|---|---|---|
+| MD1 | Switch | Open the list: the header has **List · My day**. Click My day, then Ctrl+D: it toggles. My day shows the date, "2 due · 1 waiting"-style counts, a TODAY column ("Calendar is off · Your Outlook meetings will show here.") and the Due & overdue and Waiting on you rows. | |
+| MD2 | Rows act as in the list | In My day: Space / the check marks done, `s` snoozes, Enter opens the details panel, F2 edits, Delete deletes with Undo. A reply with a due time today shows under Due and counts as a promise. | |
+| MD3 | Layout | At the default 900 px the timeline sits on the left (about 40%); narrower than 900 px everything stacks. | |
+| MD4 | Morning | On a working day before 12:00, open the list from the tray: it opens on My day. After 12:00, or from an alert's **Open**, it opens on the list. | |
+| MD5 | Morning brief | With something due or waiting, at the default time (09:00) on a working day a card "Your day: 3 due, 2 waiting" shows with **Open My day**, which opens the list on My day. Start the app later the same morning: the card comes then (once). Nothing due or waiting: no card. | |
