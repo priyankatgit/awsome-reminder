@@ -169,22 +169,27 @@ func putItem(db execer, it model.Item) error {
 	}
 	created, updated := it.CreatedAt.UnixMilli(), it.UpdatedAt.UnixMilli()
 	_, err = db.Exec(`INSERT INTO items
-		(id,kind,text,tags_json,due_at,tz,rrule,lead_times_json,status,done_at,snooze_until,created_at,updated_at,updated_by,priority,description,reply,owed_to,source,reply_outcome)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		(id,kind,text,tags_json,due_at,tz,rrule,lead_times_json,status,done_at,snooze_until,created_at,updated_at,updated_by,priority,description,reply,owed_to,source,reply_outcome,
+		 mail_key,mail_entry_id,mail_conversation,mail_from,mail_by_category)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		kind=excluded.kind,text=excluded.text,tags_json=excluded.tags_json,due_at=excluded.due_at,
 		tz=excluded.tz,rrule=excluded.rrule,lead_times_json=excluded.lead_times_json,status=excluded.status,
 		done_at=excluded.done_at,snooze_until=excluded.snooze_until,created_at=excluded.created_at,
 		updated_at=excluded.updated_at,updated_by=excluded.updated_by,
 		priority=excluded.priority,description=excluded.description,
-		reply=excluded.reply,owed_to=excluded.owed_to,source=excluded.source,reply_outcome=excluded.reply_outcome`,
+		reply=excluded.reply,owed_to=excluded.owed_to,source=excluded.source,reply_outcome=excluded.reply_outcome,
+		mail_key=excluded.mail_key,mail_entry_id=excluded.mail_entry_id,mail_conversation=excluded.mail_conversation,
+		mail_from=excluded.mail_from,mail_by_category=excluded.mail_by_category`,
 		it.ID, string(it.Kind), it.Text, string(tagsJSON), toMs(it.DueAt), it.TZ, it.RRule, leads,
 		string(it.Status), toMs(it.DoneAt), toMs(it.SnoozeUntil), created, updated, it.UpdatedBy, it.Priority, it.Description,
-		it.Reply, it.OwedTo, it.Source, it.ReplyOutcome)
+		it.Reply, it.OwedTo, it.Source, it.ReplyOutcome,
+		it.MailKey, it.MailEntryID, it.MailConversation, it.MailFrom, it.MailByCategory)
 	return err
 }
 
-const itemCols = `id,kind,text,tags_json,due_at,tz,rrule,lead_times_json,status,done_at,snooze_until,created_at,updated_at,updated_by,priority,description,reply,owed_to,source,reply_outcome`
+const itemCols = `id,kind,text,tags_json,due_at,tz,rrule,lead_times_json,status,done_at,snooze_until,created_at,updated_at,updated_by,priority,description,reply,owed_to,source,reply_outcome,` +
+	`mail_key,mail_entry_id,mail_conversation,mail_from,mail_by_category`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -199,7 +204,8 @@ func scanItem(r scanner) (model.Item, error) {
 	)
 	if err := r.Scan(&it.ID, &kind, &it.Text, &tagsJSON, &due, &it.TZ, &it.RRule, &leads,
 		&status, &done, &snooze, &created, &updated, &it.UpdatedBy, &it.Priority, &it.Description,
-		&it.Reply, &it.OwedTo, &it.Source, &it.ReplyOutcome); err != nil {
+		&it.Reply, &it.OwedTo, &it.Source, &it.ReplyOutcome,
+		&it.MailKey, &it.MailEntryID, &it.MailConversation, &it.MailFrom, &it.MailByCategory); err != nil {
 		return model.Item{}, err
 	}
 	it.Kind, it.Status = model.Kind(kind), model.Status(status)
@@ -255,6 +261,24 @@ func (s *Store) list(query string, args ...any) ([]model.Item, error) {
 // ListOpen returns all open items, oldest first (by creation, then ID).
 func (s *Store) ListOpen() ([]model.Item, error) {
 	return s.list(`SELECT ` + itemCols + ` FROM items WHERE status='open' ORDER BY created_at, id`)
+}
+
+// FindByMailKey returns the item for an email, in any status, or
+// ErrNotFound.
+func (s *Store) FindByMailKey(key string) (model.Item, error) {
+	if key == "" {
+		return model.Item{}, ErrNotFound
+	}
+	it, err := scanItem(s.db.QueryRow(`SELECT `+itemCols+` FROM items WHERE mail_key=? LIMIT 1`, key))
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.Item{}, ErrNotFound
+	}
+	return it, err
+}
+
+// ListOpenMail returns the open items that came from an email, oldest first.
+func (s *Store) ListOpenMail() ([]model.Item, error) {
+	return s.list(`SELECT ` + itemCols + ` FROM items WHERE status='open' AND mail_key!='' ORDER BY created_at, id`)
 }
 
 // ListDone returns done items, newest done_at first. limit <= 0 means no limit.

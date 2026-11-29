@@ -230,6 +230,8 @@ func (s *Syncer) PushItem(ctx context.Context, it model.Item) error {
 		"created_at": ms(it.CreatedAt), "updated_at": ms(it.UpdatedAt), "updated_by": it.UpdatedBy,
 		"priority": it.Priority, "description": it.Description,
 		"reply": it.Reply, "owed_to": it.OwedTo, "source": it.Source, "reply_outcome": it.ReplyOutcome,
+		"mail_key": it.MailKey, "mail_entry_id": it.MailEntryID, "mail_conversation": it.MailConversation,
+		"mail_from": it.MailFrom, "mail_by_category": it.MailByCategory,
 	})
 	return nil
 }
@@ -277,6 +279,7 @@ func (s *Syncer) PushShared(ctx context.Context, d cloudsync.SharedDoc) error {
 		"work_days": slices.Clone(d.Shared.WorkDays), "end_of_day": d.Shared.EndOfDay, "end_of_day_sweep": d.Shared.EndOfDaySweep,
 		"push_enabled": d.Shared.PushEnabled, "push_server": d.Shared.PushServer, "push_topic": d.Shared.PushTopic,
 		"push_replies": d.Shared.PushReplies, "push_hide_text": d.Shared.PushHideText, "push_grace_ms": d.Shared.PushGrace.Milliseconds(),
+		"mail": settings.Settings{}.Mail.WithShared(d.Shared.Mail).Shared(), // a deep copy
 		"updated_at": ms(d.UpdatedAt), "updated_by": d.UpdatedBy,
 	}) {
 		s.shared[k] = v
@@ -356,6 +359,13 @@ func leads(d doc, k string) []time.Duration {
 	return out
 }
 
+// mailShared reads the mail settings back as a copy (zero when missing, as
+// from a device that predates them).
+func mailShared(d doc) settings.MailShared {
+	m, _ := d["mail"].(settings.MailShared)
+	return settings.Settings{}.Mail.WithShared(m).Shared()
+}
+
 func boolean(d doc, k string) bool {
 	b, _ := d[k].(bool)
 	return b
@@ -369,6 +379,8 @@ func decodeItem(d doc) model.Item {
 		CreatedAt: tm(d, "created_at"), UpdatedAt: tm(d, "updated_at"), UpdatedBy: str(d, "updated_by"),
 		Priority: str(d, "priority"), Description: str(d, "description"),
 		Reply: boolean(d, "reply"), OwedTo: str(d, "owed_to"), Source: str(d, "source"), ReplyOutcome: str(d, "reply_outcome"),
+		MailKey: str(d, "mail_key"), MailEntryID: str(d, "mail_entry_id"), MailConversation: str(d, "mail_conversation"),
+		MailFrom: str(d, "mail_from"), MailByCategory: boolean(d, "mail_by_category"),
 	}
 }
 
@@ -448,6 +460,7 @@ func (s *Syncer) PullShared(ctx context.Context) (*cloudsync.SharedDoc, error) {
 			PushEnabled: boolean(d, "push_enabled"), PushServer: str(d, "push_server"), PushTopic: str(d, "push_topic"),
 			PushReplies: boolean(d, "push_replies"), PushHideText: boolean(d, "push_hide_text"),
 			PushGrace: time.Duration(i64(d, "push_grace_ms")) * time.Millisecond,
+			Mail:      mailShared(d),
 		},
 		UpdatedAt: tm(d, "updated_at"), UpdatedBy: str(d, "updated_by"),
 	}, nil

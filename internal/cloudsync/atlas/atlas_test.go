@@ -160,6 +160,7 @@ func TestDocMapping(t *testing.T) {
 		Status: model.StatusOpen, DoneAt: &due, SnoozeUntil: &due, CreatedAt: created, UpdatedAt: created, UpdatedBy: "01JDDEV",
 		Priority: "high", Description: "![](att:1)",
 		Reply: true, OwedTo: "Priya", Source: "Teams", ReplyOutcome: "dropped",
+		MailKey: "<abc@client-a.com>", MailEntryID: "00000000AB", MailConversation: "C0FFEE", MailFrom: "ana@client-a.com", MailByCategory: true,
 	}
 	nilDue := full
 	nilDue.DueAt, nilDue.DoneAt, nilDue.SnoozeUntil, nilDue.LeadTimes = nil, nil, nil, nil
