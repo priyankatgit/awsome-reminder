@@ -243,3 +243,33 @@ describe("capture box: saving a typed batch", () => {
     expect(note().hidden).toBe(true);
   });
 });
+
+describe("capture input: one task per line, wrapping", () => {
+  beforeEach(() => {
+    document.body.innerHTML = "";
+    const root = document.createElement("div");
+    document.body.append(root);
+    h.log = [];
+    mountCapture(root);
+  });
+
+  it("is a wrapping textarea", () => {
+    expect(input().tagName).toBe("TEXTAREA");
+  });
+
+  it("turns a stray line break (drop, IME) into a space", () => {
+    type("call Sam\nabout the invoice\r\ntomorrow");
+    expect(input().value).toBe("call Sam about the invoice tomorrow");
+  });
+
+  it("Enter and Shift+Enter never insert a line break", () => {
+    const e = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    type("one");
+    input().dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+    type("two");
+    const s = new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true });
+    input().dispatchEvent(s);
+    expect(s.defaultPrevented).toBe(true);
+  });
+});

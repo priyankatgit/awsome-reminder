@@ -94,5 +94,20 @@ Both animate only `opacity`/`transform`/`background-position` on small layers, a
 - After that it rests, with its glow but no blink and no ripple (`.list-app.is-calm`). An open list therefore never pulses all day.
 - Coming back to the window (focus) starts a new spell.
 
+## Follow-ups (29 Nov, the user's requests)
+
+**R13 The list uses a wide window.** `--list-max` is `clamp(760px, 72vw, 1320px)`, no longer a fixed 760 px. The default window looks as before. A maximised 1920 px window gets a column about 1,350 px wide, up from about 790.
+
+**R14 A long task wraps and grows.**
+- The capture input is a `<textarea rows=1>` with `field-sizing: content`. A long task, typed or dictated, wraps onto new lines and the box grows with it, up to `--input-max-lines` (5) lines. Past that the input scrolls inside, with a thin scrollbar.
+- While dictating, each new piece keeps the newest words in view: it scrolls to the bottom, again after layout.
+- The input is still one task per line:
+  - Enter and Shift+Enter are always handled, so they never insert a line break.
+  - A multi-line paste stages its lines as before.
+  - Any line break that still arrives (drag and drop, IME, a one-line paste ending in a newline) becomes a space.
+- The lead icon and the mic stay level with the first line. One line has the old 64 px row height.
+- The fly-away carries the wrapped block as it was shown.
+- Engines without `field-sizing` (macOS WebKit) keep one line and scroll inside.
+
 ## Not changed
 Keyboard behaviour, the parser, the alert window's size logic, the font choices, the light palette and the voice code.

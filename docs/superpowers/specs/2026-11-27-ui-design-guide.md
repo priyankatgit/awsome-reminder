@@ -109,7 +109,7 @@ Tokens live in `tokens.css` (the "Motion" blocks); JS reads them through `fronte
 └────────────────────────────────────────────────────────────┘
    ↵ save    Tab time    Esc close                ← 12px hint row, mono keycaps
 ```
-- 880 px wide (was 640, widened for long tasks), height grows with preview (no jump: preview row reserves 1 line min). Glass surface + shadow, radius 14.
+- 880 px wide (was 640, widened for long tasks). The input is a one-task textarea that wraps and grows up to 5 lines, then scrolls (kept at the newest words while dictating). Height grows with the input and the preview (no jump: preview row reserves 1 line min). Glass surface + shadow, radius 14.
 - Leading icon: `search` muted → swaps to `bell` (`--time`) when a time is detected, `check-square` when it's a to-do.
 - Preview pieces are chips: time chip `--time` tinted, tag chips hashed, warnings amber text with `triangle-alert`.
 - **Right action slot (48×48 hit area)** is reserved in Phase 1 and holds the mic button in the voice phase. Phase 1 renders nothing there.
@@ -162,7 +162,7 @@ Tokens live in `tokens.css` (the "Motion" blocks); JS reads them through `fronte
 │ ▸ DONE (12)                                                         │
 └─────────────────────────────────────────────────────────────────────┘
 ```
-- Single column, max content width 760 px, centered; rows 40 px; the full row is the click target; checkbox 20 px inside a 40 px hit area.
+- Single column, max content width `clamp(760px, 72vw, 1320px)` (wider when the window is maximised), centered; rows 40 px; the full row is the click target; checkbox 20 px inside a 40 px hit area.
 - Row hover shows `--muted` background and reveals the `⋯` menu (snooze 10m / 1h / tomorrow, stop repeating, delete). The menu is also reachable by keyboard (`.` or context-menu key).
 - Times in mono `--time`; overdue rows prefix "overdue ·" in `--danger` (not color alone).
 - Keys: `/` focus search, `↑/↓` move, `Space` toggle done, `Enter` open the details panel (title focused), `F2` inline edit, `s` snooze menu, `Del` delete, `Esc` close the panel / clear search / close. A click on the row opens the panel once the double-click time has passed; a double-click on the text edits inline.

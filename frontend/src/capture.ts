@@ -45,9 +45,9 @@ const TEMPLATE = `
     <div class="cap-review" id="cap-review" hidden></div>
     <div class="cap-field">
       <span class="cap-lead" id="cap-lead" data-icon="search"></span>
-      <input class="cap-input" id="cap-input" type="text" autocomplete="off" spellcheck="false"
+      <textarea class="cap-input" id="cap-input" rows="1" autocomplete="off" spellcheck="false"
              aria-label="To-do or reminder" aria-describedby="cap-preview cap-hint"
-             placeholder="remind me tomorrow 5pm check deploy #backend" />
+             placeholder="remind me tomorrow 5pm check deploy #backend"></textarea>
       <span class="cap-dots cap-busy" id="cap-busy" aria-hidden="true" hidden><i></i><i></i><i></i></span>
       <div class="cap-action-slot">
         <button class="mic-btn" id="cap-mic" type="button" aria-label="Start dictation" aria-pressed="false"
@@ -119,7 +119,9 @@ export function mountCapture(root: HTMLElement): void {
   const box = root.querySelector<HTMLElement>("#capture")!;
   const content = root.querySelector<HTMLElement>("#capture-content")!;
   const lead = root.querySelector<HTMLElement>("#cap-lead")!;
-  const input = root.querySelector<HTMLInputElement>("#cap-input")!;
+  // One task per line: a textarea only so a long task wraps and grows; Enter
+  // never inserts a line break (it saves, Shift+Enter stages).
+  const input = root.querySelector<HTMLTextAreaElement>("#cap-input")!;
   const flash = root.querySelector<HTMLElement>("#cap-flash")!;
   const errorRow = root.querySelector<HTMLElement>("#cap-error")!;
   const picker = root.querySelector<HTMLElement>("#cap-picker")!;
@@ -419,15 +421,18 @@ export function mountCapture(root: HTMLElement): void {
     const padR = parseFloat(cs.paddingRight) || 0;
     const ghost = el("span", "cap-fly", input.value);
     ghost.setAttribute("aria-hidden", "true");
+    // A wrapped task flies as the block of lines the input showed.
+    const wrapped = input.scrollHeight > input.clientHeight + 1 || r.height > tokenNumber("--hit-area") + 1;
     Object.assign(ghost.style, {
       left: `${r.left + padL}px`,
       top: `${r.top}px`,
       maxWidth: `${Math.max(r.width - padL - padR, 0)}px`,
       height: `${r.height}px`,
-      lineHeight: `${r.height}px`,
+      lineHeight: wrapped ? cs.lineHeight : `${r.height}px`,
+      ...(wrapped ? { width: `${Math.max(r.width - padL - padR, 0)}px`, whiteSpace: "pre-wrap", overflowWrap: "anywhere", paddingTop: cs.paddingTop } : {}),
     });
     box.append(ghost);
-    ghost.scrollLeft = input.scrollLeft; // a long line shows the same part the input did
+    ghost.scrollTop = input.scrollTop; // a long task shows the same part the input did
     box.classList.add("is-flying"); // the input's own text and caret go blank
     const g = ghost.getBoundingClientRect();
     const dx = window.innerWidth - g.right;
@@ -848,6 +853,13 @@ export function mountCapture(root: HTMLElement): void {
   }
 
   input.addEventListener("input", () => {
+    // A line break can still arrive by drag-and-drop or an IME: one task is
+    // one line, so it becomes a space.
+    if (/[\r\n]/.test(input.value)) {
+      const at = input.selectionStart ?? input.value.length;
+      input.value = input.value.replace(/\r\n|\r|\n/g, " ");
+      input.setSelectionRange(at, at);
+    }
     showError("");
     clearConfirm(); // anything else dismisses the discard confirm
     updateReview();
@@ -892,7 +904,7 @@ export function mountCapture(root: HTMLElement): void {
   input.addEventListener("paste", (e) => {
     if (reply.active || busy) return;
     const lines = splitPasted(e.clipboardData?.getData("text/plain") ?? "");
-    if (lines.length < 2) return;
+    if (lines.length < 2) return; // one line: the textarea pastes it (a trailing break becomes a space)
     e.preventDefault();
     const start = input.selectionStart ?? input.value.length;
     const end = input.selectionEnd ?? start;
@@ -946,6 +958,7 @@ export function mountCapture(root: HTMLElement): void {
       // A transcription error shown earlier in the session stays visible;
       // a new session clears it.
       input.value = input.value.trim() === "" ? text : `${input.value.trimEnd()} ${text}`;
+      keepEndInView();
       input.classList.remove("is-dictated");
       void input.offsetWidth; // restart the fade-in
       input.classList.add("is-dictated");
@@ -1054,6 +1067,18 @@ export function mountCapture(root: HTMLElement): void {
   }
 
   /** The caret at the end of the input. */
+  /**
+   * Dictation grows the task at its end: once the input has reached its
+   * height and scrolls, keep the newest words in view (again after layout,
+   * when field-sizing has grown it).
+   */
+  function keepEndInView(): void {
+    input.scrollTop = input.scrollHeight;
+    requestAnimationFrame(() => {
+      input.scrollTop = input.scrollHeight;
+    });
+  }
+
   function caretToEnd(): void {
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
