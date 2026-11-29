@@ -23,6 +23,10 @@ import (
 // whose image file is not on disk.
 var ErrAttachmentFileMissing = errors.New("attachment file missing")
 
+// ErrAttachmentLocalOnly is returned by AttachmentForSync for an attachment
+// whose type this device keeps off the sync (see SetLocalOnly).
+var ErrAttachmentLocalOnly = errors.New("attachment kept on this device")
+
 // ErrInvalidRemote is wrapped by every validation failure of a remote
 // document, so the sync engine can skip that document and move on instead of
 // retrying it forever. Other errors are local failures (disk, database).
@@ -153,7 +157,7 @@ func (c *Core) ApplyRemoteAttachment(a model.Attachment, data []byte) (bool, err
 	if !attachmentIDRe.MatchString(a.ID) || !attachmentIDRe.MatchString(a.ItemID) {
 		return false, fmt.Errorf("attachment %q (item %q): %w: %w", a.ID, a.ItemID, ErrBadAttachmentID, ErrInvalidRemote)
 	}
-	if a.Mime != "image/webp" {
+	if a.Mime != MimeWebP && a.Mime != MimeMarkdown {
 		return false, fmt.Errorf("attachment %s: bad mime %q: %w", a.ID, a.Mime, ErrInvalidRemote)
 	}
 	// An equal or older remote changes nothing: skip it before decoding and
@@ -163,7 +167,11 @@ func (c *Core) ApplyRemoteAttachment(a model.Attachment, data []byte) (bool, err
 		return false, nil
 	}
 	if !a.Deleted {
-		if _, err := checkWebP(data); err != nil {
+		check := func(b []byte) error { _, err := checkWebP(b); return err }
+		if a.Mime == MimeMarkdown {
+			check = checkText
+		}
+		if err := check(data); err != nil {
 			return false, fmt.Errorf("attachment %s: %w: %w", a.ID, err, ErrInvalidRemote)
 		}
 		sum := sha256.Sum256(data)
@@ -190,7 +198,7 @@ func (c *Core) ApplyRemoteAttachment(a model.Attachment, data []byte) (bool, err
 		if dir == "" {
 			return false, errors.New("attachment directory not set")
 		}
-		path := filepath.Join(dir, a.ID+".webp")
+		path := filepath.Join(dir, attFile(a.ID, a.Mime))
 		if a.Deleted {
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return false, err
@@ -287,10 +295,13 @@ func (c *Core) AttachmentForSync(id string) (model.Attachment, []byte, error) {
 	if err != nil {
 		return model.Attachment{}, nil, err
 	}
+	if c.isLocalOnly(a.Mime) {
+		return a, nil, ErrAttachmentLocalOnly
+	}
 	if a.Deleted {
 		return a, nil, nil
 	}
-	data, err := os.ReadFile(filepath.Join(c.attachmentDir(), id+".webp"))
+	data, err := os.ReadFile(filepath.Join(c.attachmentDir(), attFile(id, a.Mime)))
 	if errors.Is(err, os.ErrNotExist) {
 		return a, nil, ErrAttachmentFileMissing
 	}
