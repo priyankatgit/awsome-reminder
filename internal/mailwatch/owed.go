@@ -98,10 +98,10 @@ func (c Config) Prefilter(h Header) (byCategory, outside bool, excludedBy *setti
 // Verdict is the full decision on one email.
 type Verdict struct {
 	Owed           bool
-	ByCategoryOnly bool                // only the category made it a client email
-	Client         bool                // a source accepts it (owed or not yet)
-	ExcludedBy     *settings.MailRule  // the rule that rejected the outside source
-	At             time.Time           // when it is (or becomes) owed: received + grace in working hours
+	ByCategoryOnly bool               // only the category made it a client email
+	Client         bool               // a source accepts it (owed or not yet)
+	ExcludedBy     *settings.MailRule // the rule that rejected the outside source
+	At             time.Time          // when it is (or becomes) owed: received + grace in working hours
 }
 
 // Decide is the full owed decision: a client email (category, or outside the

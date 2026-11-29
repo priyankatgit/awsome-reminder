@@ -236,11 +236,11 @@ func TestWorkHoursAdd(t *testing.T) {
 		d    time.Duration
 		want time.Time
 	}{
-		{day(2, 10, 0), 4 * time.Hour, day(2, 14, 0)},                 // Mon
-		{day(2, 16, 0), 4 * time.Hour, day(3, 11, 30)},                // Mon → Tue
+		{day(2, 10, 0), 4 * time.Hour, day(2, 14, 0)},                             // Mon
+		{day(2, 16, 0), 4 * time.Hour, day(3, 11, 30)},                            // Mon → Tue
 		{time.Date(2026, 10, 30, 20, 0, 0, 0, loc), 4 * time.Hour, day(2, 13, 0)}, // Fri evening → Mon
 		{time.Date(2026, 10, 31, 11, 0, 0, 0, loc), time.Hour, day(2, 10, 0)},     // Sat → Mon
-		{day(2, 7, 0), time.Hour, day(2, 10, 0)},                       // before the day starts
+		{day(2, 7, 0), time.Hour, day(2, 10, 0)},                                  // before the day starts
 	}
 	for _, c := range cases {
 		if got := w.Add(c.from, c.d); !got.Equal(c.want) {
