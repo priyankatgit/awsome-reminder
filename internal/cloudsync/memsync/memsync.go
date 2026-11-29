@@ -279,7 +279,7 @@ func (s *Syncer) PushShared(ctx context.Context, d cloudsync.SharedDoc) error {
 		"work_days": slices.Clone(d.Shared.WorkDays), "end_of_day": d.Shared.EndOfDay, "end_of_day_sweep": d.Shared.EndOfDaySweep,
 		"push_enabled": d.Shared.PushEnabled, "push_server": d.Shared.PushServer, "push_topic": d.Shared.PushTopic,
 		"push_replies": d.Shared.PushReplies, "push_hide_text": d.Shared.PushHideText, "push_grace_ms": d.Shared.PushGrace.Milliseconds(),
-		"mail": settings.Settings{}.Mail.WithShared(d.Shared.Mail).Shared(), // a deep copy
+		"mail":       settings.Settings{}.Mail.WithShared(d.Shared.Mail).Shared(), // a deep copy
 		"updated_at": ms(d.UpdatedAt), "updated_by": d.UpdatedBy,
 	}) {
 		s.shared[k] = v
