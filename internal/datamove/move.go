@@ -352,7 +352,10 @@ func Move(ctx context.Context, from, to paths.Layout, onProgress func(Progress))
 	if err = m.copyTree(from.Attachments(), to.Attachments()); err != nil {
 		return fail("attachments", err)
 	}
-	keys := []filePair{{from.SyncKey(), to.SyncKey()}, {from.PushKey(), to.PushKey()}}
+	keys := []filePair{{from.SyncKey(), to.SyncKey()}, {from.PushKey(), to.PushKey()},
+		// The meeting notes settings. A recording still waiting to be
+		// transcribed is not moved (it stays behind in the old folder).
+		{filepath.Join(from.Meeting(), "meeting.json"), filepath.Join(to.Meeting(), "meeting.json")}}
 	for _, k := range keys {
 		if exists(k.src) {
 			if err = m.copyFile(k.src, k.dst); err != nil {
