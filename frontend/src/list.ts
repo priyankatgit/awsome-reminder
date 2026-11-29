@@ -13,6 +13,7 @@ import { api, errorText, events, on, type Item, type Meeting, type MyDay, type S
 import { el, keycaps, motionMs } from "./dom";
 import { icons } from "./icons";
 import { applyMarker, createRow, editRow, effectiveDue, fillRow, isDone, isOpenReply, isReminder, rowSignature, type RowModel } from "./item-row";
+import { dayBrief } from "./day-brief";
 import { closeMenu, isMenuOpen, openMenu, type MenuItem } from "./menu";
 import { MY_DAY_FOCUS, dayLabel, headerLine, joinable, nextMeeting, renderTimeline, shouldOpenMyDay, type ListMode } from "./my-day";
 import { canAnimate, celebrate, easing, enter, ghost, glide, measure, reducedMotion, stopGlide, tokenNumber } from "./motion";
@@ -175,6 +176,22 @@ export function mountList(root: HTMLElement): void {
   const dayCounts = root.querySelector<HTMLElement>("#myday-counts")!;
   const timeline = root.querySelector<HTMLElement>("#myday-timeline")!;
   const dayClear = root.querySelector<HTMLElement>("#myday-clear")!;
+  // "Summarize" (local AI): the button sits in the header, the brief on its own line under it.
+  const brief = dayBrief({
+    status: () => api.ai.status(),
+    summarize: (lines) => api.ai.summarizeDay(lines),
+    onStatus: (cb) => on(events.aiStatus, cb),
+    setup: () => {
+      try {
+        localStorage.setItem("settings.tab", "ai"); // Settings opens on the AI tab
+      } catch {
+        // storage blocked: Settings opens on its last tab
+      }
+      void api.openSettings().catch(() => {});
+    },
+    errorText,
+  });
+  dayHead.append(brief.button, brief.card);
 
   let markersOn = false; // sync is configured: rows show "not synced yet" markers
   let view: View | null = null; // null until the first fetch settles
@@ -513,6 +530,7 @@ export function mountList(root: HTMLElement): void {
       dayCounts.textContent = "";
       return;
     }
+    brief.update(day, now);
     const counts = headerLine(day.counts);
     if (dayCounts.textContent !== counts) dayCounts.textContent = counts;
     const sig = JSON.stringify([day.meetings, day.gaps, day.calendar, day.dayStart, day.dayEnd, Math.floor(now.getTime() / 60_000)]);
