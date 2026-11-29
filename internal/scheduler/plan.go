@@ -24,19 +24,20 @@ const firstNudge = 2 * time.Hour
 const (
 	KindNudge = "nudge" // an owed reply is still open
 	KindSweep = "sweep" // the end-of-day sweep of owed replies
+	KindBrief = "brief" // the morning brief (My day)
 )
 
 // Alert is one notification to show.
 type Alert struct {
-	Key    string        `json:"key"`    // "<itemID>|<dueUnix>|<leadSeconds>", "<itemID>|snooze|<unix>", "<itemID>|nudge|<unix>" or "sweep|YYYY-MM-DD"
-	ItemID string        `json:"itemId"` // "" for a sweep
+	Key    string        `json:"key"`    // "<itemID>|<dueUnix>|<leadSeconds>", "<itemID>|snooze|<unix>", "<itemID>|nudge|<unix>", "sweep|YYYY-MM-DD" or "brief|YYYY-MM-DD"
+	ItemID string        `json:"itemId"` // "" for a sweep or a brief
 	Text   string        `json:"text"`
 	DueAt  time.Time     `json:"dueAt"`  // occurrence; a nudge's or sweep's own time; a snooze of a reply without a due time: SnoozeUntil
 	Lead   time.Duration `json:"lead"`   // 0 = at due time
 	Missed bool          `json:"missed"` // fire time was > 2 min ago
 	Snooze bool          `json:"snooze"` // fired at the end of a snooze
 
-	Kind         string    `json:"kind"`         // "" normal, "nudge", "sweep"
+	Kind         string    `json:"kind"`         // "" normal, "nudge", "sweep", "brief"
 	WaitingSince time.Time `json:"waitingSince"` // nudge: when the reply was captured
 	People       []string  `json:"people"`       // sweep only: who replies are owed to
 }
@@ -52,6 +53,7 @@ type Rules struct {
 	DefaultTime string                  // "HH:MM" of working-day nudges; unparsable = 09:00
 	EndOfDay    string                  // "HH:MM" end of the working day (end-of-day sweep)
 	Sweep       bool                    // end-of-day sweep on
+	Brief       bool                    // morning brief on (at DefaultTime on working days)
 	Loc         *time.Location          // zone of nudge wall-clock times; nil = time.Local
 }
 
@@ -83,6 +85,9 @@ type candidate struct {
 //
 // With r.Sweep on and an open reply anywhere, the end-of-day sweep fires at
 // EndOfDay on each working day (see sweep). It belongs to no item.
+//
+// With r.Brief on, the morning brief fires at DefaultTime on each working
+// day (see brief). It belongs to no item either; the app fills its text.
 func Plan(items []model.Item, r Rules, now time.Time, notified func(key string) bool) (fireNow []Alert, covered []string, next time.Time) {
 	var shown []candidate
 	var replies []model.Item // the open ones, for the sweep
@@ -198,6 +203,14 @@ func Plan(items []model.Item, r Rules, now time.Time, notified func(key string) 
 	if !at.IsZero() && (next.IsZero() || at.Before(next)) {
 		next = at
 	}
+	b, at := brief(r, now, notified)
+	if b != nil {
+		covered = append(covered, b.alert.Key)
+		shown = append(shown, *b)
+	}
+	if !at.IsZero() && (next.IsZero() || at.Before(next)) {
+		next = at
+	}
 	sort.Slice(shown, func(i, j int) bool {
 		if !shown[i].fire.Equal(shown[j].fire) {
 			return shown[i].fire.Before(shown[j].fire)
@@ -244,6 +257,37 @@ func sweep(replies []model.Item, r Rules, now time.Time, notified func(string) b
 		}
 	}
 	return nil, false, r.nextWorkDay(now, r.EndOfDay, 17, 30)
+}
+
+// brief plans the morning brief. On a working day (in r.Loc) it is due at
+// DefaultTime; it returns the brief to show once that has passed and its key
+// is not notified, missed if more than 2 minutes late (the computer was off
+// or asleep), but never at or after EndOfDay, when the day it sums up is
+// over. It also returns the next brief time to wake for: today's if still
+// ahead, else the next working day's. Nothing without r.Brief.
+func brief(r Rules, now time.Time, notified func(string) bool) (c *candidate, next time.Time) {
+	if !r.Brief {
+		return nil, time.Time{}
+	}
+	today := now.In(r.loc())
+	tomorrow := r.nextWorkDay(now, r.DefaultTime, 9, 0)
+	if !r.workDay(today.Weekday()) {
+		return nil, tomorrow
+	}
+	at := r.at(today, r.DefaultTime, 9, 0)
+	key := "brief|" + today.Format(time.DateOnly)
+	switch {
+	case now.Before(at):
+		if !notified(key) {
+			return nil, at
+		}
+	case now.Before(r.at(today, r.EndOfDay, 17, 30)) && !notified(key):
+		return &candidate{
+			alert: Alert{Key: key, DueAt: at, Kind: KindBrief, Missed: now.Sub(at) > missedAfter},
+			fire:  at,
+		}, tomorrow
+	}
+	return nil, tomorrow
 }
 
 // sweepShows reports whether a sweep at at lists anything: some open reply

@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
   snooze: vi.fn(async (_id: string, _preset: string) => {}),
   snoozeReplies: vi.fn(async () => {}),
   openList: vi.fn(async (_id: string) => {}),
+  openMyDay: vi.fn(async () => {}),
   dismissAlert: vi.fn(async (_key: string) => {}),
   dismissAlerts: vi.fn(async () => {}),
   resizeAlerts: vi.fn(async () => {}),
@@ -178,6 +179,29 @@ describe("client email summary card", () => {
     await tick();
     expect(api.openList).toHaveBeenCalledWith("");
     expect(api.dismissAlert).toHaveBeenCalledWith("mail|1");
+    expect(api.done).not.toHaveBeenCalled();
+  });
+});
+
+describe("morning brief card", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("reads your day, with today's counts as the body", () => {
+    const c = card({ key: "brief|2026-11-30", itemId: "", kind: "brief", text: "Your day: 3 due, 2 waiting" });
+    expect(whenLabel(c, new Date())).toEqual({ text: "your day", state: "brief" });
+  });
+
+  it("offers only Open My day, which opens it and dismisses the card", async () => {
+    const root = await mount([card({ key: "brief|2026-11-30", itemId: "", kind: "brief", text: "Your day: 3 due, 2 waiting" })]);
+    const node = root.querySelector<HTMLElement>(".alert-card")!;
+    expect(node.querySelector(".alert-text")!.textContent).toBe("Your day: 3 due, 2 waiting");
+    expect(node.querySelector(".alert-snooze")).toBeNull();
+    const bs = buttons(node);
+    expect(bs.map((b) => b.textContent)).toEqual(["Open My day"]);
+    bs[0].click();
+    await tick();
+    expect(api.openMyDay).toHaveBeenCalled();
+    expect(api.dismissAlert).toHaveBeenCalledWith("brief|2026-11-30");
     expect(api.done).not.toHaveBeenCalled();
   });
 });

@@ -20,6 +20,7 @@ Start here in a new session. Repo: `github.com/priyankatgit/awsome-reminder`. Ma
 | Black glossy theme ("Obsidian"), 880 px capture box, Shift+Enter / multi-line paste multi-task typing | `d6827a3` | `specs/2026-11-28-black-glossy-theme-design.md` (R1–R9) |
 | Capture follow-ups: Ctrl+Enter saves and opens the list, "Saved N · Undo" for typed batches, High dot blinks 9.6 s then glows | `938ddf3`, `a4b0576` | same spec, R10–R12 |
 | Voice accuracy: speech model choice (Base / Small, recommended / Large v3 Turbo), beam search, vocabulary prompt, "Words I use" | see `git log --grep "voice accuracy"` | `specs/2026-11-28-voice-accuracy-design.md`, `plans/2026-11-28-voice-accuracy.md` |
+| My day, phase 1 (no calendar yet): List · My day switch and Ctrl+D, timeline with now-line and free gaps behind `myday.MeetingsSource` (no-op reports "not connected"), due/overdue and waiting rows, morning brief card with counts. The calendar reader, its Calendar tab and the switches for the brief and "Open My day in the morning" come with the Outlook work | see `git log --grep myday --grep brief` | `specs/2026-11-29-my-day-design.md`, `plans/2026-11-29-my-day-phase1.md` (rulings) |
 
 The UI rules are in `docs/superpowers/specs/2026-11-27-ui-design-guide.md`; follow them for any UI work.
 

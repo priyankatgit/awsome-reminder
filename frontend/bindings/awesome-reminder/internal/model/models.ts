@@ -120,6 +120,11 @@ export interface Item {
      * only the Outlook category made it a client email
      */
     "mailByCategory": boolean;
+
+    /**
+     * device ID of the computer whose Outlook found it
+     */
+    "mailFoundBy": string;
 }
 
 /**

@@ -187,3 +187,10 @@ func humanDue(due time.Time, rrule string, loc *time.Location) string {
 	}
 	return s
 }
+
+// EffectiveTime is effectiveTime for other packages (My day): when an item
+// with a due time next demands attention. it.DueAt must not be nil.
+func EffectiveTime(it model.Item, now time.Time) time.Time { return effectiveTime(it, now) }
+
+// GroupReplies is groupReplies for other packages (My day's Waiting on you).
+func GroupReplies(replies []model.Item) []PersonGroup { return groupReplies(replies) }

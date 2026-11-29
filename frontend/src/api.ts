@@ -13,6 +13,7 @@ import type { Check as SetupCheck, Progress as SetupProgress } from "../bindings
 import type { Status as GenSyncStatus } from "../bindings/awesome-reminder/internal/cloudsync/models.js";
 import type { Status as GenPushStatus } from "../bindings/awesome-reminder/internal/push/models.js";
 import type { Meta as ReplyMeta } from "../bindings/awesome-reminder/internal/reply/models.js";
+import type { Counts as MyDayCounts, Day as GenDay, Gap, Meeting } from "../bindings/awesome-reminder/internal/myday/models.js";
 
 export type { Attachment, DataFolderInfo, Detail, FolderOption, PersonGroup, Preview, Item, ReplyMeta, ReplyPrefill, SetupCheck, SetupDone, SetupProgress, Status, SyncInfo, TagGroup, View, VoiceModel, VoiceStatus, WakeStatus };
 
@@ -38,9 +39,9 @@ function pcmBase64(pcm: Int16Array): string {
 
 /**
  * Alert card kinds (internal/scheduler Kind*): "" a normal alert, "nudge" an owed reply, "sweep" the end-of-day sweep,
- * "mail" the client email summary ("5 client emails are waiting on you", internal/app/mail.go).
+ * "brief" the morning brief, "mail" the client email summary ("5 client emails are waiting on you", internal/app/mail.go).
  */
-export type AlertKind = "" | "nudge" | "sweep" | "mail";
+export type AlertKind = "" | "nudge" | "sweep" | "brief" | "mail";
 
 export type { MailExcluded, MailProject, MailRule };
 
@@ -77,6 +78,31 @@ export function mailStatus(s: GenMailStatus): MailStatus {
   const counts: Record<string, number> = {};
   for (const [k, v] of Object.entries(s.ruleCounts ?? {})) counts[k] = v ?? 0;
   return { ...s, state: s.state as MailState, excluded: s.excluded ?? [], ruleCounts: counts, unmapped: s.unmapped ?? [] };
+}
+
+export type { Gap, Meeting, MyDayCounts };
+
+/** Whether today's meetings could be read (internal/myday CalendarState). */
+export type CalendarState = "ok" | "outlookClosed" | "off" | "notConnected";
+
+/** The My day view (internal/myday Day); slices never null. */
+export type MyDay = Omit<GenDay, "due" | "waiting" | "meetings" | "gaps" | "calendar"> & {
+  due: Item[];
+  waiting: PersonGroup[];
+  meetings: Meeting[];
+  gaps: Gap[];
+  calendar: CalendarState;
+};
+
+function myDay(d: GenDay): MyDay {
+  return {
+    ...d,
+    due: d.due ?? [],
+    waiting: (d.waiting ?? []).map((g) => ({ person: g.person, items: g.items ?? [] })),
+    meetings: d.meetings ?? [],
+    gaps: d.gaps ?? [],
+    calendar: d.calendar as string as CalendarState,
+  };
 }
 
 /**
@@ -169,6 +195,10 @@ export const api = {
   hideCapture: (): Promise<void> => Service.HideCapture(),
   resizeCapture: (height: number): Promise<void> => Service.ResizeCapture(height),
   view: (): Promise<View> => Service.View(),
+  /** Today: due and overdue work, replies owed, meetings, free gaps and counts. */
+  myDay: async (): Promise<MyDay> => myDay(await Service.MyDay()),
+  /** Opens the list window on My day (the morning brief's button). */
+  openMyDay: (): Promise<void> => Service.OpenMyDay(),
   done: (id: string): Promise<void> => Service.Done(id),
   reopen: (id: string): Promise<void> => Service.Reopen(id),
   snooze: (id: string, preset: SnoozePreset): Promise<void> => Service.Snooze(id, preset),

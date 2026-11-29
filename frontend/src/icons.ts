@@ -5,6 +5,7 @@ import {
   AlarmClock,
   Bell,
   Bold,
+  Calendar,
   CalendarClock,
   Check,
   Cloud,
@@ -48,6 +49,7 @@ import {
   TriangleAlert,
   Undo2,
   UserX,
+  Video,
   X,
 } from "lucide";
 
@@ -79,6 +81,8 @@ export const icons = {
   todo: render(SquareCheckBig as IconNode),
   warning: render(TriangleAlert as IconNode),
   calendar: render(CalendarClock as IconNode),
+  calendarDay: render(Calendar as IconNode),
+  video: render(Video as IconNode),
   settings: render(Settings as IconNode),
   smartphone: render(Smartphone as IconNode),
   inbox: render(Inbox as IconNode),

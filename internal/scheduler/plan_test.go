@@ -626,3 +626,72 @@ func TestNextWorkMorning(t *testing.T) {
 		t.Errorf("no working days: %v, want zero", got)
 	}
 }
+
+func briefRules() Rules {
+	return Rules{WorkDays: weekdays, DefaultTime: "09:00", EndOfDay: "17:30", Brief: true, Loc: time.UTC}
+}
+
+// Monday 30 Nov 2026 at h:m UTC.
+func mon(h, m int) time.Time { return time.Date(2026, 11, 30, h, m, 0, 0, time.UTC) }
+
+func TestBriefFiresAtDefaultTime(t *testing.T) {
+	r := briefRules()
+	fire, covered, next := Plan(nil, r, mon(8, 59), none)
+	if len(fire) != 0 || len(covered) != 0 || !next.Equal(mon(9, 0)) {
+		t.Fatalf("before: fire %v covered %v next %v", fire, covered, next)
+	}
+	fire, covered, next = Plan(nil, r, mon(9, 0), none)
+	if len(fire) != 1 || fire[0].Key != "brief|2026-11-30" || fire[0].Kind != KindBrief || fire[0].ItemID != "" || fire[0].Missed {
+		t.Fatalf("at: fire %+v", fire)
+	}
+	if len(covered) != 1 || covered[0] != "brief|2026-11-30" || !next.Equal(mon(24+9, 0)) {
+		t.Fatalf("at: covered %v next %v", covered, next)
+	}
+	notified := func(k string) bool { return k == "brief|2026-11-30" }
+	fire, _, next = Plan(nil, r, mon(9, 5), notified)
+	if len(fire) != 0 || !next.Equal(mon(24+9, 0)) {
+		t.Fatalf("after: fire %v next %v", fire, next)
+	}
+}
+
+// The computer was off at 09:00: the brief comes when the app plans later
+// that morning, marked missed.
+func TestBriefMissedSameDay(t *testing.T) {
+	fire, _, _ := Plan(nil, briefRules(), mon(11, 0), none)
+	if len(fire) != 1 || !fire[0].Missed || !fire[0].DueAt.Equal(mon(9, 0)) {
+		t.Fatalf("fire %+v", fire)
+	}
+}
+
+func TestBriefNotAfterEndOfDay(t *testing.T) {
+	fire, covered, next := Plan(nil, briefRules(), mon(17, 30), none)
+	if len(fire) != 0 || len(covered) != 0 || !next.Equal(mon(24+9, 0)) {
+		t.Fatalf("fire %v covered %v next %v", fire, covered, next)
+	}
+}
+
+func TestBriefNotOnWeekend(t *testing.T) {
+	sat := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	fire, _, next := Plan(nil, briefRules(), sat, none)
+	if len(fire) != 0 || !next.Equal(time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)) {
+		t.Fatalf("fire %v next %v", fire, next)
+	}
+}
+
+func TestBriefOff(t *testing.T) {
+	r := briefRules()
+	r.Brief = false
+	fire, covered, next := Plan(nil, r, mon(9, 0), none)
+	if len(fire) != 0 || len(covered) != 0 || !next.IsZero() {
+		t.Fatalf("fire %v covered %v next %v", fire, covered, next)
+	}
+}
+
+// The brief fires beside an item's alert at the same plan; both show.
+func TestBriefWithItemAlert(t *testing.T) {
+	it := rem("a", mon(9, 0), mon(8, 0))
+	fire, _, _ := Plan([]model.Item{it}, briefRules(), mon(9, 0), none)
+	if len(fire) != 2 {
+		t.Fatalf("fire %+v", fire)
+	}
+}
