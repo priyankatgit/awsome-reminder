@@ -1,0 +1,46 @@
+# My day: promises in sent email (phase 2) Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans. Steps use checkbox (`- [ ]`) syntax.
+
+**Goal:** "I'll get back to you by EOD" in the user's own sent emails to clients becomes a promise item, a reply owed with a due date. It closes when the user writes again in the conversation.
+
+**Architecture:**
+- **Reading:** the Outlook reader gains `Session.Sent(since)` rows with recipients, read through the Sent Items table and opened per candidate.
+- **Deciding:** a new pure package, `internal/promisewatch`, decides with `internal/promise` (rules, plus the optional Confirmer), the client definition from the Email tab, the no-flood rules and fulfilment. It shares the mail watcher's poll loop: the mail watcher calls it when the switch is on.
+- **Storing:** core stores promise items with `MailKind "promise"` and `MailTo`.
+
+**Spec:** `docs/superpowers/specs/2026-11-29-my-day-design.md`, sections "Promises" and "Settings › Replies & email". Builds on the client email watch and the calendar plans.
+
+## Rulings
+1. **Settings:**
+   - `Mail.PromisesOn` (per device, off by default) and `Mail.PromiseDays` (shared: 1, 2 or 3 working days; default 2).
+   - Atlas key `mail_promise_days`. An old document has 0, which keeps the local value.
+2. **Item fields:** `MailKind` (`""` = an unanswered client email, `"promise"`) and `MailTo` (the To addresses, lowercase, comma-joined). This is a migration v7; v6 has shipped. Atlas keys `mail_kind` and `mail_to`.
+3. **Identity:** `MailKey` = lowercase Message-ID + `#promise`, so the item ID is `MailItemID(MailKey)`. One item per sent email (`promise.Pick`). It is never recreated once closed.
+4. **Which sent emails:**
+   - At least one **To** recipient is a client: outside the company domains and not excluded by a sender, domain or name rule. Subject and header rules don't apply to the user's own mail.
+   - Or a recipient's domain has an open or closed category item, meaning `aws-reminder` mail was seen from it.
+5. **Window:**
+   - Sent Items from the last 14 days.
+   - The first scan after the switch turns on (no `mail.promise_scan` meta yet) covers the last 3 working days. It skips promises due more than 1 working day ago, and creates the rest quietly, with one summary card "N promises from your recent emails". The 50-item cap and the leftover rule are the mail watcher's.
+6. **Item shape:**
+   - Text `Promised <Name>: <what>`, `OwedTo` the first client To recipient's display name (else the local part).
+   - `DueAt` is `Candidate.Due`, so it is a reminder and the normal lead-time alerts apply. Created quietly or not, `CreatedAt` is the sent time.
+   - The description quotes the sentence and gives the sent time.
+   - The tag is the project of that recipient's key.
+7. **Fulfilment:**
+   - On each poll, an open promise whose `MailConversation` has a sent message after its `CreatedAt` closes as Replied.
+   - If that later message holds a promise of its own, it gets its own item (its own Message-ID), which is the replacement.
+   - Without the Confirmer, a later sent email in another conversation to an address in `MailTo` sets nothing in the store. The list row shows "You wrote to <Name> since" from `MailWroteSince`, which the watcher sets when it saw such an email.
+8. **Confirmer:** `nil` until the local-AI work lands (rules only: candidates with a time phrase).
+9. **Switch copy:** "Track my promises in sent email", with the spec's explanation, plus a "When no date is said" select (1, 2 or 3 working days). It sits in the email section, under the Projects table.
+
+## Tasks
+- [ ] 1. Settings fields, migration v7, Atlas, memsync, core `CreatePromise`. Tests.
+- [ ] 2. The reader's `Session.SentMail(since)` (table rows: EntryID, Message-ID, ConversationID, SentOn, To display) and `SentDetails(entryID)` (To and CC addresses with names, body via `PlainBody`). Dry run counts.
+- [ ] 3. `internal/promisewatch`: decide, create and fulfil, with fakes, table tests and no PII in logs.
+- [ ] 4. Wiring into the mail poll, the frontend switch and row text, the "promise" icon (`handshake`), tests.
+- [ ] 5. Checklist rows PR1–PR5, review, merge, full suite, push.
+
+## Open question for the user
+The dry run found the default store's **Sent Items empty (0 items)** on the user's Outlook profile, so promises can find nothing there until we know where their sent mail lives. Possible causes: an Exchange setting not to save sent items, a rule that moves them, or the online archive. The build follows the spec (Sent Items) and reports the count in the dry run.
