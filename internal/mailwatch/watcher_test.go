@@ -241,6 +241,7 @@ func TestClosingRules(t *testing.T) {
 	}
 	cases := []tc{
 		{"reply sent", nil, func(e *env, h mailwatch.Header) { e.o.sent[h.ConversationID] = e.now }, model.ReplyReplied},
+		{"replied (last verb)", nil, func(e *env, h mailwatch.Header) { e.o.inbox[0].Replied = true }, model.ReplyReplied},
 		{"deleted", nil, func(e *env, h mailwatch.Header) {
 			e.o.states[h.EntryID] = mailwatch.State{Found: true, Folder: mailwatch.FolderDeleted}
 		}, model.ReplyDropped},

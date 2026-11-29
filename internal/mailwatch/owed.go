@@ -135,7 +135,7 @@ func (c Config) Decide(h Header, d Details, sentAfter func(conv string, after ti
 		v.Client = false
 		return v
 	}
-	if sentAfter != nil && sentAfter(h.ConversationID, h.Received) {
+	if h.Replied || (sentAfter != nil && sentAfter(h.ConversationID, h.Received)) {
 		v.Client = false
 		return v
 	}

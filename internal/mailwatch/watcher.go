@@ -489,6 +489,9 @@ func (w *Watcher) closing(c Conn, cfg Config, it model.Item, byKey map[string]He
 		return model.ReplyReplied, nil
 	}
 	if h, ok := byKey[it.MailKey]; ok {
+		if h.Replied {
+			return model.ReplyReplied, nil
+		}
 		if h.FlagComplete || (it.MailByCategory && !hasCategory(h.Categories, cfg.Category)) {
 			return model.ReplyDropped, nil
 		}

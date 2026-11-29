@@ -67,6 +67,8 @@ func fixtures() []fixture {
 			d: Details{To: to}, sent: true},
 		{name: "category email from an excluded sender", h: Header{Subject: "Alert: please review", SenderName: "Client A", SenderAddr: "noreply@client-a.com", Received: recv, Categories: []string{"aws-reminder"}},
 			d: Details{To: to}, owed: true, byCat: true, ruleHit: settings.MailRuleName},
+		{name: "replied from any client (last verb)", h: Header{Subject: "Can you check this?", SenderName: "Ana Diaz", SenderAddr: "ana@client-a.com", Received: recv, Replied: true},
+			d: Details{To: to}},
 		{name: "colleague", h: Header{Subject: "Lunch?", SenderName: "Boss", SenderAddr: "boss@mycompany.test", Received: recv},
 			d: Details{To: to}},
 		{name: "exchange sender resolved in details", h: Header{Subject: "Contract draft", SenderName: "Ana Diaz", Received: recv},

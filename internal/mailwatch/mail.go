@@ -33,6 +33,9 @@ type Header struct {
 	FlagComplete   bool
 	SenderName     string
 	SenderAddr     string // SMTP; "" when Outlook only has an Exchange address
+	// Replied: Outlook's last action on the email was Reply or Reply All
+	// (PR_LAST_VERB_EXECUTED), from any client of the mailbox.
+	Replied bool
 }
 
 // Key is the email's identity across computers: the lowercase Message-ID,
