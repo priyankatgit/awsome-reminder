@@ -486,3 +486,17 @@
   --glow-remind: drop-shadow(0 0 5px rgba(220, 38, 38, 0.4));
   --glow-prio-high: 0 0 6px 1px rgba(185, 28, 28, 0.4);
 }
+
+/* My day (list window): the meetings timeline. Colours reuse the existing
+   pairs (--accent-text next meeting, --fg-muted past and free time,
+   --danger now-line with a --danger-text label), so the contrast figures
+   above hold. */
+:root {
+  --myday-timeline-share: 40%; /* the timeline column on wide windows */
+  --myday-hour: 52px; /* rail height per hour */
+  --myday-hour-col: 5.5ch; /* the hour labels left of the rail */
+  --myday-meeting-min: 22px; /* a 15-minute meeting still shows its line */
+  --myday-now-dot: 8px;
+  --myday-lane-gap: 4px;
+  --myday-next-bar: 3px;
+}
