@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 describe("settings tabs", () => {
-  it("renders seven role=tab buttons in order with aria-controls to panels", () => {
+  it("renders eight role=tab buttons in order with aria-controls to panels", () => {
     const { rail, buttons, panels } = setup();
     expect(rail.getAttribute("role")).toBe("tablist");
     expect(rail.getAttribute("aria-orientation")).toBe("vertical");
@@ -40,6 +40,7 @@ describe("settings tabs", () => {
       "Phone push",
       "Sync",
       "Data folder",
+      "AI",
     ]);
     for (const [i, t] of SETTINGS_TABS.entries()) {
       expect(buttons[i].getAttribute("aria-controls")).toBe(`panel-${t.id}`);
@@ -69,12 +70,12 @@ describe("settings tabs", () => {
     expect(document.activeElement).toBe(buttons[1]);
     key(buttons[1], "ArrowUp");
     key(buttons[0], "ArrowUp");
-    expect(tabs.current()).toBe("data");
-    key(buttons[6], "ArrowDown");
+    expect(tabs.current()).toBe("ai");
+    key(buttons[7], "ArrowDown");
     expect(tabs.current()).toBe("general");
     key(buttons[0], "End");
-    expect(tabs.current()).toBe("data");
-    key(buttons[6], "Home");
+    expect(tabs.current()).toBe("ai");
+    key(buttons[7], "Home");
     expect(tabs.current()).toBe("general");
   });
 

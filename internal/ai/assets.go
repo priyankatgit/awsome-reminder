@@ -67,9 +67,9 @@ var Model = ModelSpec{
 }
 
 // EngineFile reports whether an archive entry is part of the engine we run:
-// llama-server and the DLLs beside it. The archive's other tools are left
-// out.
+// llama-server, the DLLs beside it and the licence file. The archive's other
+// tools are left out.
 func EngineFile(p string) bool {
 	base := strings.ToLower(path.Base(strings.ReplaceAll(p, "\\", "/")))
-	return base == "llama-server.exe" || strings.HasSuffix(base, ".dll")
+	return base == "llama-server.exe" || strings.HasSuffix(base, ".dll") || strings.HasPrefix(base, "license")
 }

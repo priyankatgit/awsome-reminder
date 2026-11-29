@@ -2,7 +2,8 @@
 // import generated paths directly.
 import { Dialogs, Events, System, Window } from "@wailsio/runtime";
 import "../bindings/events/index.js"; // registers typed event data
-import { Service, SetupService, VoiceService } from "../bindings/awesome-reminder/internal/app/index.js";
+import { AIService, Service, SetupService, VoiceService } from "../bindings/awesome-reminder/internal/app/index.js";
+import type { Status as AIStatus } from "../bindings/awesome-reminder/internal/ai/models.js";
 import type { ModelInfo as VoiceModel, Status as VoiceStatus, WakeStatus } from "../bindings/awesome-reminder/internal/voice/models.js";
 import type { Detail, PersonGroup, Preview, TagGroup, View } from "../bindings/awesome-reminder/internal/core/models.js";
 import type { Attachment, Item } from "../bindings/awesome-reminder/internal/model/models.js";
@@ -12,7 +13,7 @@ import type { Status as GenSyncStatus } from "../bindings/awesome-reminder/inter
 import type { Status as GenPushStatus } from "../bindings/awesome-reminder/internal/push/models.js";
 import type { Meta as ReplyMeta } from "../bindings/awesome-reminder/internal/reply/models.js";
 
-export type { Attachment, DataFolderInfo, Detail, FolderOption, PersonGroup, Preview, Item, ReplyMeta, ReplyPrefill, SetupCheck, SetupDone, SetupProgress, Status, SyncInfo, TagGroup, View, VoiceModel, VoiceStatus, WakeStatus };
+export type { AIStatus, Attachment, DataFolderInfo, Detail, FolderOption, PersonGroup, Preview, Item, ReplyMeta, ReplyPrefill, SetupCheck, SetupDone, SetupProgress, Status, SyncInfo, TagGroup, View, VoiceModel, VoiceStatus, WakeStatus };
 
 /** What the setup page shows (internal/app/setup_service.go); options never null. */
 export type SetupInfo = Omit<GenSetupInfo, "options"> & { options: FolderOption[] };
@@ -186,6 +187,21 @@ export const api = {
     /** A dictation session just ended: its echo must not wake the box again. */
     sessionEnded: (): Promise<void> => VoiceService.SessionEnded(),
   },
+  /** Local AI: summaries and promise checks (internal/app/ai.go). Runs on this computer. */
+  ai: {
+    status: (): Promise<AIStatus> => AIService.Status(),
+    /** Starts the consented download; progress arrives as events.aiStatus. */
+    install: (): Promise<void> => AIService.Install(),
+    cancelInstall: (): Promise<void> => AIService.CancelInstall(),
+    /** Deletes the AI engine and model (the switches stay). */
+    remove: (): Promise<void> => AIService.Remove(),
+    setCheckPromises: (on: boolean): Promise<void> => AIService.SetCheckPromises(on),
+    setSummaries: (on: boolean): Promise<void> => AIService.SetSummaries(on),
+    /** The My day brief from compact lines, one fact each ("09:30-09:45 meeting: Standup"). */
+    summarizeDay: (lines: string[]): Promise<string> => AIService.SummarizeDay(lines),
+    /** 2–4 bullets for an Outlook item's email. */
+    summarizeItem: async (id: string): Promise<string[]> => (await AIService.SummarizeItem(id)) ?? [],
+  },
   /** First-run / unavailable data folder screen (internal/app/setup_service.go). */
   setup: {
     info: async (): Promise<SetupInfo> => setupInfo(await SetupService.Info()),
@@ -278,6 +294,8 @@ export const events = {
   syncStatus: "sync:status",
   /** push.Status, whenever it changes. */
   pushStatus: "push:status",
+  /** ai.Status, whenever it changes (install progress, switches, Remove). */
+  aiStatus: "ai:status",
   setupProgress: "setup:progress",
   setupDone: "setup:done",
 } as const;

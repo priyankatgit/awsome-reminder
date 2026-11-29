@@ -30,6 +30,12 @@ export const SETTINGS_TABS: TabDef[] = [
   { id: "push", label: "Phone push", icon: icons.smartphone, blurb: "Get reminders on your phone, even when this computer is off." },
   { id: "sync", label: "Sync", icon: icons.cloud, blurb: "Keep your list the same on every computer, through your own MongoDB Atlas." },
   { id: "data", label: "Data folder", icon: icons.folderOpen, blurb: "Where your list, attachments and speech files are kept." },
+  {
+    id: "ai",
+    label: "AI",
+    icon: icons.sparkles,
+    blurb: "Summaries and promise checks by a small AI model that runs on this computer.",
+  },
 ];
 
 const STORE_KEY = "settings.tab";

@@ -46,9 +46,9 @@ const (
 	okFile      = ".ok"
 	configFile  = "ai.json"
 	statusEvery = 100 * time.Millisecond
-	// engineDisk is the unpacked engine's size (llama-server and its DLLs),
-	// for the disk figure before the engine is installed.
-	engineDisk = 40 << 20
+	// engineDisk is the unpacked engine's size (llama-server and its DLLs:
+	// 53 389 824 bytes for b12645), for the disk figure in Settings.
+	engineDisk = 53_400_000
 )
 
 // Config configures a Manager. Zero fields get production defaults.

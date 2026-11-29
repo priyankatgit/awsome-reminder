@@ -6,6 +6,7 @@ import { api, errorText, isMac, isWindows, type Settings } from "./api";
 import { el, keycaps } from "./dom";
 import { icons } from "./icons";
 import { mountPushSection, type PushForm } from "./push-settings";
+import { mountAISection } from "./ai-settings";
 import { mountDataFolderSection } from "./data-folder-settings";
 import { mountSyncSection } from "./sync-settings";
 import { mountVoiceSection } from "./voice-settings";
@@ -461,6 +462,13 @@ const TEMPLATE = `
           <p class="settings-panel-blurb"></p>
         </header>
         <section class="settings-sync settings-data-folder" id="data-folder-section"></section>
+      </section>
+      <section class="settings-panel" data-tab="ai">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
+        <section class="settings-sync settings-voice settings-ai" id="ai-section"></section>
       </section>
     </div>
   </main>
@@ -1043,13 +1051,13 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
   root.addEventListener("change", (e) => {
     const t = e.target as HTMLElement;
     if (!(t instanceof HTMLInputElement) || (t.type !== "text" && t.type !== "url") || t.id === "lead-add") return;
-    if (t.closest("#voice-section, #sync-section, #data-folder-section, #appearance-section, #email-section")) return;
+    if (t.closest("#voice-section, #sync-section, #data-folder-section, #ai-section, #appearance-section, #email-section")) return;
     scheduleSave();
   });
   root.addEventListener("keydown", (e) => {
     const t = e.target as HTMLElement;
     if (e.key === "Enter" && t instanceof HTMLInputElement && (t.type === "text" || t.type === "url") && t.id !== "lead-add") {
-      if (t.closest("#voice-section, #sync-section, #data-folder-section, #appearance-section, #email-section")) return;
+      if (t.closest("#voice-section, #sync-section, #data-folder-section, #ai-section, #appearance-section, #email-section")) return;
       scheduleSave(0);
     }
   });
@@ -1073,6 +1081,7 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
   mountSyncSection($("sync-section"));
   mountVoiceSection($("voice-section"));
   mountDataFolderSection($("data-folder-section"));
+  mountAISection($("ai-section"));
 
   hotkeyHelp.textContent = helpIdle;
   replyHelp.textContent = replyHelpIdle;

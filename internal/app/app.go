@@ -265,6 +265,8 @@ func Run(opts Options) error {
 	// before each plan (ruling R15); the scheduler wakes at the next one.
 	sched.SetBeforePlan(svc.advanceRecurring)
 	vs := registerVoice(app, win, lay.Voice())
+	// Local AI: promise checks and summaries (Settings › AI).
+	_ = registerAI(app, lay.AI(), c.Item)
 	win.onAlertsClosed = svc.alertsClosed
 	// A settings window closed while recording a hotkey must not leave the
 	// global hotkey released.

@@ -56,7 +56,7 @@ func engineZip(t *testing.T) []byte {
 	zw := zip.NewWriter(&buf)
 	for name, body := range map[string]string{
 		"llama-server.exe": "server", "ggml-cpu.dll": "dll", "llama.dll": "dll",
-		"llama-cli.exe": "cli", "LICENSE": "text",
+		"llama-cli.exe": "cli", "README.md": "text",
 	} {
 		w, _ := zw.Create(name)
 		_, _ = w.Write([]byte(body))
@@ -294,7 +294,7 @@ func TestRemovesStaleFiles(t *testing.T) {
 func TestEngineFile(t *testing.T) {
 	for p, want := range map[string]bool{
 		"llama-server.exe": true, "build/bin/ggml-cpu-skylakex.dll": true, `x\llama.dll`: true,
-		"llama-cli.exe": false, "LICENSE": false, "llama-server": false,
+		"llama-cli.exe": false, "LICENSE-LLVM-OpenMP": true, "README.md": false, "llama-server": false,
 	} {
 		if EngineFile(p) != want {
 			t.Errorf("EngineFile(%q) = %v", p, !want)
