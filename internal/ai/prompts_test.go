@@ -86,7 +86,9 @@ func TestConfirmNoSentences(t *testing.T) {
 }
 
 func TestSwitchesGate(t *testing.T) {
-	r := readyRig(t, func(ChatRequest) (string, error) { return `{"kind":"polite closing","what":"","when_phrase":"","delivers":true,"bullets":["a"]}`, nil })
+	r := readyRig(t, func(ChatRequest) (string, error) {
+		return `{"kind":"polite closing","what":"","when_phrase":"","delivers":true,"bullets":["a"]}`, nil
+	})
 	_ = r.m.SetCheckPromises(false)
 	if _, err := r.m.Confirm(context.Background(), "s", []string{"I'll check."}); err != ErrUnavailable {
 		t.Errorf("Confirm with the switch off: %v", err)
