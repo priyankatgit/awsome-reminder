@@ -574,6 +574,12 @@ func (c *Core) View() (View, error) {
 // Now returns the current time by the core's clock.
 func (c *Core) Now() time.Time { return c.now() }
 
+// OpenItems returns every open item, oldest first (My day).
+func (c *Core) OpenItems() ([]model.Item, error) { return c.st.ListOpen() }
+
+// Loc is the user's local zone.
+func (c *Core) Loc() *time.Location { return c.loc }
+
 // Item returns the stored item with the given ID.
 func (c *Core) Item(id string) (model.Item, error) { return c.st.Get(id) }
 
