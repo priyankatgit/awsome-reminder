@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"awesome-reminder/internal/myday"
+	"awesome-reminder/internal/reply"
+	"awesome-reminder/internal/scheduler"
 )
 
 type fakeMeetings struct {
@@ -72,5 +74,57 @@ func TestOpenMyDay(t *testing.T) {
 	h.svc.OpenMyDay()
 	if len(h.win.opened) != 1 || h.win.opened[0] != MyDayFocus {
 		t.Fatalf("opened %v", h.win.opened)
+	}
+}
+
+func briefAlert(day string) scheduler.Alert {
+	return scheduler.Alert{Key: "brief|" + day, DueAt: mydayNow, Kind: scheduler.KindBrief}
+}
+
+func TestBriefCardText(t *testing.T) {
+	h := newHarnessAt(t, func() time.Time { return mydayNow })
+	if _, err := h.svc.Capture("send the report at 4pm"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.CaptureReply("reply about the access request", reply.Meta{OwedTo: "Sam", Source: "Teams"}); err != nil {
+		t.Fatal(err)
+	}
+	h.svc.showAlerts([]scheduler.Alert{briefAlert("2026-11-30")})
+	cards := h.svc.PendingAlerts()
+	if len(cards) != 1 || cards[0].Kind != scheduler.KindBrief || cards[0].Text != "Your day: 1 due, 1 waiting" || cards[0].ItemID != "" {
+		t.Fatalf("cards %+v", cards)
+	}
+	if h.win.alertsShown != 1 {
+		t.Fatalf("shown %d", h.win.alertsShown)
+	}
+}
+
+func TestBriefEmptyNotShown(t *testing.T) {
+	h := newHarnessAt(t, func() time.Time { return mydayNow })
+	h.svc.showAlerts([]scheduler.Alert{briefAlert("2026-11-30")})
+	if n := len(h.svc.PendingAlerts()); n != 0 || h.win.alertsShown != 0 {
+		t.Fatalf("cards %d shown %d", n, h.win.alertsShown)
+	}
+}
+
+// The sweep and the brief both belong to no item: neither replaces or
+// blocks the other, and a newer brief replaces an older one.
+func TestBriefAndSweepCoexist(t *testing.T) {
+	h := newHarnessAt(t, func() time.Time { return mydayNow })
+	if _, err := h.svc.Capture("send the report at 4pm"); err != nil {
+		t.Fatal(err)
+	}
+	sweep := scheduler.Alert{Key: "sweep|2026-11-30", DueAt: mydayNow.Add(7 * time.Hour), Kind: scheduler.KindSweep, People: []string{"Sam"}}
+	h.svc.showAlerts([]scheduler.Alert{sweep})
+	h.svc.showAlerts([]scheduler.Alert{briefAlert("2026-11-30")})
+	if got := keys(h.svc.PendingAlerts()); len(got) != 2 {
+		t.Fatalf("queue %v", got)
+	}
+	later := briefAlert("2026-12-01")
+	later.DueAt = mydayNow.Add(24 * time.Hour)
+	h.svc.showAlerts([]scheduler.Alert{later})
+	got := keys(h.svc.PendingAlerts())
+	if len(got) != 2 || got[0] != "sweep|2026-11-30" || got[1] != "brief|2026-12-01" {
+		t.Fatalf("queue %v", got)
 	}
 }
