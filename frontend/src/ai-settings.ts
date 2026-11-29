@@ -121,21 +121,39 @@ export function mountAISection(host: HTMLElement): void {
     box.hidden = text === "";
   };
 
-  function button(label: string, cls: string, onClick: () => void, icon?: string): HTMLButtonElement {
+  /** A button made once; render only changes its label and visibility, so a click never lands on a replaced node. */
+  function button(cls: string, onClick: () => void, icon?: string): { b: HTMLButtonElement; label(text: string): void } {
     const b = el("button", `btn ${cls}`);
     b.type = "button";
     if (icon) b.innerHTML = icon;
-    b.append(label);
-    b.disabled = busy;
-    b.addEventListener("click", onClick);
-    return b;
+    const text = el("span");
+    b.append(text);
+    b.addEventListener("click", () => {
+      if (!busy) onClick();
+    });
+    return { b, label: (t: string) => (text.textContent = t) };
   }
 
-  /** Replaces a group's buttons, keeping focus inside the group when it was there. */
-  function setButtons(group: HTMLElement, buttons: HTMLButtonElement[], focus: number): void {
-    const had = group.contains(document.activeElement);
-    group.replaceChildren(...buttons);
-    if (had && buttons[focus]) buttons[focus].focus();
+  const download = button("btn-primary", () => void install(), icons.download);
+  const cancelBtn = button("btn-ghost", () => void cancel());
+  cancelBtn.label("Cancel");
+  actions.append(download.b, cancelBtn.b);
+  const removeBtn = button("btn-ghost", () => ((confirmRemove = true), render()), icons.trash);
+  removeBtn.label("Remove");
+  const keepBtn = button("btn-ghost", () => ((confirmRemove = false), render()));
+  keepBtn.label("Keep");
+  const confirmBtn = button("btn-danger", () => void remove(), icons.trash);
+  confirmBtn.label("Remove");
+  statusActions.append(removeBtn.b, keepBtn.b, confirmBtn.b);
+
+  // When the focused button is hidden by a state change, focus moves to the
+  // button that took its place rather than falling to the page.
+  let lastFocus: HTMLElement | null = null;
+  host.addEventListener("focusin", (e) => (lastFocus = e.target as HTMLElement));
+  function keepFocus(): void {
+    if (!lastFocus || !(lastFocus instanceof HTMLButtonElement) || !lastFocus.hidden) return;
+    const next = [download.b, cancelBtn.b, keepBtn.b, removeBtn.b].find((b) => !b.hidden && !b.closest("[hidden]"));
+    next?.focus();
   }
 
   function render(): void {
@@ -145,11 +163,13 @@ export function mountAISection(host: HTMLElement): void {
     show(errBox, actionError || (state === "absent" ? (s?.error ?? "") : ""));
 
     setup.hidden = state !== "absent" && state !== "installing";
+    download.b.hidden = state !== "absent";
+    cancelBtn.b.hidden = state !== "installing";
     if (s && state === "absent") {
       setupBody.textContent = consentText(s);
       progress.hidden = true;
       meta.textContent = "";
-      setButtons(actions, [button(s.error ? "Try again" : `Download ${sizeText(s.download)}`, "btn-primary", () => void install(), icons.download)], 0);
+      download.label(s.error ? "Try again" : `Download ${sizeText(s.download)}`);
     } else if (s && state === "installing") {
       setupBody.textContent = `The AI engine and the ${s.model} model.`;
       const pct = percent(s);
@@ -158,29 +178,23 @@ export function mountAISection(host: HTMLElement): void {
       progress.setAttribute("aria-valuetext", `${pct}%`);
       bar.style.transform = `scaleX(${pct / 100})`;
       meta.textContent = progressText(s);
-      setButtons(actions, [button("Cancel", "btn-ghost", () => void cancel())], 0);
     }
 
     statusBox.hidden = state !== "ready";
+    removeBtn.b.hidden = confirmRemove;
+    keepBtn.b.hidden = confirmBtn.b.hidden = !confirmRemove;
     if (s && state === "ready") {
-      if (confirmRemove) {
-        statusText.textContent = `Remove the AI files (${sizeText(s.disk)})? Summaries and AI promise checks stop until you download them again.`;
-        setButtons(
-          statusActions,
-          [button("Keep", "btn-ghost", () => ((confirmRemove = false), render())), button("Remove", "btn-danger", () => void remove(), icons.trash)],
-          0,
-        );
-      } else {
-        statusText.textContent = readyText(s);
-        setButtons(statusActions, [button("Remove", "btn-ghost", () => ((confirmRemove = true), render()), icons.trash)], 0);
-      }
+      statusText.textContent = confirmRemove
+        ? `Remove the AI files (${sizeText(s.disk)})? Summaries and AI promise checks stop until you download them again.`
+        : readyText(s);
     }
+    for (const b of [download.b, cancelBtn.b, removeBtn.b, keepBtn.b, confirmBtn.b]) b.setAttribute("aria-disabled", String(busy));
 
     const ready = state === "ready";
     promises.checked = !!s?.checkPromises;
     summaries.checked = !!s?.summaries;
-    promises.disabled = !ready || busy;
-    summaries.disabled = !ready || busy;
+    promises.disabled = summaries.disabled = !ready;
+    keepFocus();
   }
 
   async function refresh(): Promise<void> {
@@ -214,13 +228,15 @@ export function mountAISection(host: HTMLElement): void {
       await api.ai.remove();
     });
 
+  // A switch flipped while another call runs waits for it, so each change is saved in order.
+  let queue: Promise<void> = Promise.resolve();
   promises.addEventListener("change", () => {
     const want = promises.checked;
-    void act(() => api.ai.setCheckPromises(want));
+    queue = queue.then(() => act(() => api.ai.setCheckPromises(want)));
   });
   summaries.addEventListener("change", () => {
     const want = summaries.checked;
-    void act(() => api.ai.setSummaries(want));
+    queue = queue.then(() => act(() => api.ai.setSummaries(want)));
   });
 
   on<AIStatus>(events.aiStatus, (next) => {

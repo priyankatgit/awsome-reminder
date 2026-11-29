@@ -56,7 +56,7 @@ describe("Summarize this email", () => {
     expect(btn().textContent).toBe("Summarize this email");
     btn().click();
     expect(btn().textContent).toBe("Summarizing…");
-    expect(btn().disabled).toBe(true);
+    expect(btn().getAttribute("aria-disabled")).toBe("true");
     expect(s.root.querySelector(".panel-summary-shimmer")).not.toBeNull();
     resolve(["They want the quote.", "You promised it by Friday."]);
     await tick();

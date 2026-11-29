@@ -492,6 +492,10 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
     panels[t.id] = panel;
   }
   const tabs = mountTabs($("settings-rail"), panels);
+  // Another window asked for a tab ("Set up summaries" in My day stores "ai"): an open Settings follows.
+  window.addEventListener("storage", (e) => {
+    if (e.key === "settings.tab" && e.newValue) tabs.select(e.newValue);
+  });
   const hotkeyBtn = $<HTMLButtonElement>("hotkey-btn");
   const hotkeyHelp = $("hotkey-help");
   const replyBtn = $<HTMLButtonElement>("reply-hotkey-btn");

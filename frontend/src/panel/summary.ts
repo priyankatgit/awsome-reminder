@@ -33,6 +33,7 @@ export function emailSummary(deps: SummaryDeps, errorText: (e: unknown) => strin
   let ai: AIStatus | null = null;
   let item: Item | null = null;
   const states = new Map<string, State>();
+  let drawn = ""; // what render last drew: the panel refills often, redraw only on a change
 
   function state(): State {
     return (item && states.get(item.id)) || { kind: "idle" };
@@ -40,12 +41,15 @@ export function emailSummary(deps: SummaryDeps, errorText: (e: unknown) => strin
 
   function render(): void {
     root.hidden = !canSummarize(item, ai);
-    if (root.hidden) return;
     const st = state();
+    const sig = JSON.stringify([root.hidden, item?.id, st]);
+    if (sig === drawn) return;
+    drawn = sig;
+    if (root.hidden) return;
     const label = st.kind === "busy" ? "Summarizing…" : st.kind === "done" ? "Summarize again" : "Summarize this email";
     btn.innerHTML = icons.sparkles;
     btn.append(label);
-    btn.disabled = st.kind === "busy";
+    btn.setAttribute("aria-disabled", String(st.kind === "busy")); // stays focusable; run() ignores clicks while busy
     btn.setAttribute("aria-busy", String(st.kind === "busy"));
     root.classList.toggle("is-busy", st.kind === "busy");
     if (st.kind === "done") {

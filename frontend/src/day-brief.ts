@@ -101,13 +101,18 @@ export function dayBrief(deps: BriefDeps) {
   let key = "";
   let state: State = { kind: "idle" };
   let seq = 0;
+  let drawn = ""; // what render last drew: redraw only on a change (no re-announcing)
+  let refocus = false; // Regenerate / Try again had focus when it was clicked
 
   function render(): void {
     const mode = briefMode(ai);
+    const sig = JSON.stringify([mode, !!day, state]);
+    if (sig === drawn) return;
+    drawn = sig;
     button.hidden = mode === "hidden" || !day;
     button.innerHTML = icons.sparkles;
     button.append(mode === "setup" ? "Set up summaries" : state.kind === "busy" ? "Summarizing…" : "Summarize");
-    button.disabled = mode === "ready" && state.kind === "busy";
+    button.setAttribute("aria-disabled", String(mode === "ready" && state.kind === "busy")); // stays focusable
     button.setAttribute("aria-busy", String(state.kind === "busy"));
     card.hidden = mode !== "ready" || state.kind === "idle" || !day;
     card.classList.toggle("is-busy", state.kind === "busy");
@@ -124,10 +129,15 @@ export function dayBrief(deps: BriefDeps) {
     const text = state.kind === "done" ? el("p", "myday-brief-text", state.text) : el("p", "field-error", state.kind === "error" ? state.message : "");
     if (state.kind === "error") text.setAttribute("role", "alert");
     card.replaceChildren(text, again);
+    if (refocus) {
+      refocus = false;
+      again.focus({ preventScroll: true });
+    }
   }
 
   async function run(): Promise<void> {
     if (!day || state.kind === "busy") return;
+    refocus = card.contains(document.activeElement);
     const my = ++seq;
     state = { kind: "busy" };
     render();

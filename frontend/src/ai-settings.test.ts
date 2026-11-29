@@ -61,7 +61,7 @@ async function mount(status: Record<string, unknown>): Promise<HTMLElement> {
   return host;
 }
 const q = <T extends HTMLElement>(r: HTMLElement, s: string) => r.querySelector<T>(s)!;
-const buttons = (r: HTMLElement, s: string) => [...r.querySelectorAll<HTMLButtonElement>(`${s} button`)];
+const buttons = (r: HTMLElement, s: string) => [...r.querySelectorAll<HTMLButtonElement>(`${s} button`)].filter((b) => !b.hidden);
 
 describe("text helpers", () => {
   it("formats sizes in decimal units", () => {
@@ -121,6 +121,8 @@ describe("AI section", () => {
     expect(q(r, "#ai-meta").textContent).toBe("Downloading the AI model… 600 MB of 1.2 GB");
     const [cancel] = buttons(r, "#ai-actions");
     expect(cancel.textContent).toBe("Cancel");
+    h.emit(st("installing", { phase: "model", done: 700e6, total: 1.2 * GB }));
+    expect(buttons(r, "#ai-actions")[0]).toBe(cancel); // the same node: a click mid-progress still lands
     cancel.click();
     await tick();
     expect(h.calls).toEqual(["cancel"]);
@@ -144,8 +146,11 @@ describe("AI section", () => {
     await tick();
     expect(h.calls).toEqual(["promises:false"]);
 
-    buttons(r, "#ai-status-actions")[0].click(); // Remove
+    const removeBtn = buttons(r, "#ai-status-actions")[0];
+    removeBtn.focus();
+    removeBtn.click(); // Remove
     expect(h.calls).toEqual(["promises:false"]);
+    expect(document.activeElement?.textContent).toBe("Keep"); // focus follows the swap
     expect(q(r, "#ai-status-text").textContent).toContain("Remove the AI files (1.2 GB)?");
     const [keep, remove] = buttons(r, "#ai-status-actions");
     expect(keep.textContent).toBe("Keep");
