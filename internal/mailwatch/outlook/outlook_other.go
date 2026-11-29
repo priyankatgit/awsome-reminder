@@ -10,12 +10,13 @@ import (
 	"awesome-reminder/internal/mailwatch"
 )
 
-type reader struct{}
+// Reader is the COM reader's stand-in off Windows.
+type Reader struct{}
 
 // New returns a reader that always reports mailwatch.ErrUnsupported.
-func New() mailwatch.Reader { return reader{} }
+func New() *Reader { return &Reader{} }
 
-func (reader) Poll(context.Context, func(mailwatch.Conn) error) error {
+func (*Reader) Poll(context.Context, func(mailwatch.Conn) error) error {
 	return mailwatch.ErrUnsupported
 }
-func (reader) Display(context.Context, string) error { return mailwatch.ErrUnsupported }
+func (*Reader) Display(context.Context, string) error { return mailwatch.ErrUnsupported }

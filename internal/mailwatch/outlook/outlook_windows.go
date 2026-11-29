@@ -27,20 +27,25 @@ type job struct {
 	done chan error
 }
 
-type reader struct {
+// Reader owns the one COM thread. The mail watch uses it through
+// mailwatch.Reader (Poll, Display); other features (calendar, sent mail)
+// run their own jobs on the same thread with Do.
+type Reader struct {
 	jobs chan job
 }
 
-// New starts the COM thread and returns the reader.
-func New() mailwatch.Reader {
-	r := &reader{jobs: make(chan job)}
+var _ mailwatch.Reader = (*Reader)(nil)
+
+// New starts the COM thread and returns the reader. Create one per app.
+func New() *Reader {
+	r := &Reader{jobs: make(chan job)}
 	ready := make(chan struct{})
 	go r.loop(ready)
 	<-ready
 	return r
 }
 
-func (r *reader) loop(ready chan<- struct{}) {
+func (r *Reader) loop(ready chan<- struct{}) {
 	runtime.LockOSThread() // COM apartments belong to a thread; this one never unlocks
 	initErr := ole.CoInitializeEx(0, ole.COINIT_APARTMENTTHREADED)
 	if c := hresult(initErr); initErr != nil && c != hrSFalse && c != hrChangedMode {
@@ -61,7 +66,7 @@ func (r *reader) loop(ready chan<- struct{}) {
 // run hands fn to the COM thread and waits for it, or for ctx. A job that
 // outlives ctx still finishes on the COM thread (a COM call can't be
 // interrupted); the watcher's callback checks ctx between emails.
-func (r *reader) run(ctx context.Context, fn func() error) error {
+func (r *Reader) run(ctx context.Context, fn func() error) error {
 	done := make(chan error, 1)
 	select {
 	case r.jobs <- job{fn, done}:
@@ -76,15 +81,16 @@ func (r *reader) run(ctx context.Context, fn func() error) error {
 	}
 }
 
-// session is one attached Outlook: the namespace and the folders a poll uses.
-type session struct {
+// Session is one attached Outlook, valid only inside the job it was given
+// to. Every object obtained through it is released when the job ends.
+type Session struct {
 	s   scope
 	ns  *ole.IDispatch
 	ctx context.Context
 }
 
 // attach finds the running Outlook. It never starts one.
-func attach(ctx context.Context) (*session, error) {
+func attach(ctx context.Context) (*Session, error) {
 	unk, err := oleutil.GetActiveObject("Outlook.Application")
 	if err != nil {
 		switch hresult(err) {
@@ -98,7 +104,7 @@ func attach(ctx context.Context) (*session, error) {
 	if err != nil {
 		return nil, classify("QueryInterface", err)
 	}
-	ss := &session{ctx: ctx}
+	ss := &Session{ctx: ctx}
 	ss.s.keep(app)
 	if ss.ns, err = ss.s.obj(app, true, "GetNamespace", "MAPI"); err != nil {
 		ss.s.release()
@@ -107,7 +113,9 @@ func attach(ctx context.Context) (*session, error) {
 	return ss, nil
 }
 
-func (r *reader) Poll(ctx context.Context, fn func(mailwatch.Conn) error) error {
+// Do attaches to the running Outlook (never starting it) and runs fn on the
+// COM thread; mailwatch.ErrNotRunning when Outlook is not running.
+func (r *Reader) Do(ctx context.Context, fn func(*Session) error) error {
 	return r.run(ctx, func() error {
 		ss, err := attach(ctx)
 		if err != nil {
@@ -118,6 +126,45 @@ func (r *reader) Poll(ctx context.Context, fn func(mailwatch.Conn) error) error 
 	})
 }
 
+// Poll implements mailwatch.Reader.
+func (r *Reader) Poll(ctx context.Context, fn func(mailwatch.Conn) error) error {
+	return r.Do(ctx, func(ss *Session) error { return fn(ss) })
+}
+
+// Default folder IDs (OlDefaultFolders) for Session.Folder.
+const (
+	FolderDeletedItems = olFolderDeleted
+	FolderSentMail     = olFolderSent
+	FolderInbox        = olFolderInbox
+	FolderCalendar     = 9
+)
+
+// Folder returns a default folder of the default store by its
+// OlDefaultFolders ID (FolderInbox, FolderSentMail, FolderCalendar…).
+func (ss *Session) Folder(id int) (*ole.IDispatch, error) {
+	f, err := ss.s.obj(ss.ns, true, "GetDefaultFolder", int32(id))
+	if err != nil {
+		return nil, classify("GetDefaultFolder", err)
+	}
+	return f, nil
+}
+
+// Body returns an email's plain-text body cut to limit characters with the
+// quoted thread removed (see PlainBody).
+func (ss *Session) Body(entryID string, limit int) (string, error) {
+	var s scope
+	defer s.release()
+	mail, err := s.obj(ss.ns, true, "GetItemFromID", entryID)
+	if err != nil {
+		return "", classify("GetItemFromID", err)
+	}
+	body, err := str(mail, "Body")
+	if err != nil {
+		return "", classify("Body", err)
+	}
+	return PlainBody(body, limit), nil
+}
+
 var (
 	user32                    = syscall.NewLazyDLL("user32.dll")
 	procAllowSetForegroundWin = user32.NewProc("AllowSetForegroundWindow")
@@ -125,7 +172,7 @@ var (
 
 const asfwAny = ^uintptr(0) // ASFW_ANY
 
-func (r *reader) Display(ctx context.Context, entryID string) error {
+func (r *Reader) Display(ctx context.Context, entryID string) error {
 	return r.run(ctx, func() error {
 		ss, err := attach(ctx)
 		if err != nil {
@@ -152,7 +199,7 @@ func (r *reader) Display(ctx context.Context, entryID string) error {
 }
 
 // Me lists the SMTP addresses of the profile's accounts.
-func (ss *session) Me() ([]string, error) {
+func (ss *Session) Me() ([]string, error) {
 	var out []string
 	add := func(a string) {
 		if a = strings.ToLower(strings.TrimSpace(a)); strings.Contains(a, "@") && !slices.Contains(out, a) {
@@ -201,10 +248,10 @@ func propString(s *scope, d *ole.IDispatch, prop string) string {
 // locale-independent DASL macro), with the given columns. If the filter is
 // refused it falls back to the whole folder sorted newest first; sorted
 // reports that, so the caller stops at the first row older than since.
-func (ss *session) table(folderID int, dateProp, sortProp string, cols []string) (tbl *ole.IDispatch, sorted bool, err error) {
-	folder, err := ss.s.obj(ss.ns, true, "GetDefaultFolder", int32(folderID))
+func (ss *Session) table(folderID int, dateProp, sortProp string, cols []string) (tbl *ole.IDispatch, sorted bool, err error) {
+	folder, err := ss.Folder(folderID)
 	if err != nil {
-		return nil, false, classify("GetDefaultFolder", err)
+		return nil, false, err
 	}
 	filter := `@SQL=%last7days("` + dateProp + `")%`
 	tbl, err = ss.s.obj(folder, true, "GetTable", filter, int32(olUserItems))
@@ -238,7 +285,7 @@ func (ss *session) table(folderID int, dateProp, sortProp string, cols []string)
 // rows walks a table, calling fn with each row's values and the row (for
 // BinaryToString) until fn returns false. Row objects are released as it
 // goes, not at the end of the job.
-func (ss *session) rows(tbl *ole.IDispatch, fn func(vals []any, row *ole.IDispatch) bool) error {
+func (ss *Session) rows(tbl *ole.IDispatch, fn func(vals []any, row *ole.IDispatch) bool) error {
 	for {
 		if err := ss.ctx.Err(); err != nil {
 			return err
@@ -292,7 +339,7 @@ var inboxCols = []string{"EntryID", "MessageClass", "Subject", "ReceivedTime", "
 	"Categories", propMessageID, propFlagStatus, propSenderSMTP, propLastVerb, propConversation}
 
 // Inbox reads the Inbox's mail received since, from its Table.
-func (ss *session) Inbox(since time.Time) ([]mailwatch.Header, error) {
+func (ss *Session) Inbox(since time.Time) ([]mailwatch.Header, error) {
 	tbl, sorted, err := ss.table(olFolderInbox, "urn:schemas:httpmail:datereceived", "[ReceivedTime]", inboxCols)
 	if err != nil {
 		return nil, err
@@ -326,7 +373,7 @@ func (ss *session) Inbox(since time.Time) ([]mailwatch.Header, error) {
 }
 
 // Sent maps each conversation in Sent Items since to its latest SentOn.
-func (ss *session) Sent(since time.Time) (map[string]time.Time, error) {
+func (ss *Session) Sent(since time.Time) (map[string]time.Time, error) {
 	tbl, sorted, err := ss.table(olFolderSent, "urn:schemas:httpmail:date", "[SentOn]", []string{"SentOn", propConversation})
 	if err != nil {
 		return nil, err
@@ -346,7 +393,7 @@ func (ss *session) Sent(since time.Time) (map[string]time.Time, error) {
 }
 
 // Details opens one email for its recipients, headers and preview.
-func (ss *session) Details(entryID string) (mailwatch.Details, error) {
+func (ss *Session) Details(entryID string) (mailwatch.Details, error) {
 	var s scope // released per email, not at the end of the poll
 	defer s.release()
 	mail, err := s.obj(ss.ns, true, "GetItemFromID", entryID)
@@ -395,39 +442,15 @@ func (ss *session) Details(entryID string) (mailwatch.Details, error) {
 		}
 	}
 	if body, err := str(mail, "Body"); err == nil {
-		d.Preview = preview(body)
+		d.Preview = PlainBody(body, mailwatch.PreviewLimit)
 	} else if errors.Is(classify("", err), mailwatch.ErrBlocked) {
 		return d, mailwatch.ErrBlocked
 	}
 	return d, nil
 }
 
-// preview is the start of a body: blank lines and runs of spaces collapsed,
-// at most mailwatch.PreviewLimit characters.
-func preview(body string) string {
-	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
-	var kept []string
-	n := 0
-	for _, l := range lines {
-		l = strings.Join(strings.Fields(l), " ")
-		if l == "" {
-			continue
-		}
-		kept = append(kept, l)
-		n += len([]rune(l)) + 1
-		if n > mailwatch.PreviewLimit {
-			break
-		}
-	}
-	r := []rune(strings.Join(kept, "\n"))
-	if len(r) > mailwatch.PreviewLimit {
-		r = r[:mailwatch.PreviewLimit]
-	}
-	return string(r)
-}
-
 // State reports where an email is now: its folder, flag and categories.
-func (ss *session) State(entryID string) (mailwatch.State, error) {
+func (ss *Session) State(entryID string) (mailwatch.State, error) {
 	var s scope
 	defer s.release()
 	mail, err := s.obj(ss.ns, true, "GetItemFromID", entryID)
