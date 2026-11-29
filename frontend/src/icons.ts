@@ -12,6 +12,7 @@ import {
   CloudExclamationPoint,
   CloudOff,
   Code,
+  Copy,
   ChevronDown,
   ChevronRight,
   Download,
@@ -44,6 +45,7 @@ import {
   TextQuote,
   TriangleAlert,
   Undo2,
+  Video,
   X,
 } from "lucide";
 
@@ -91,6 +93,9 @@ export const icons = {
   plus: render(Plus as IconNode),
   mic: render(Mic as IconNode),
   stop: render(Square as IconNode),
+  // Meeting notes
+  video: render(Video as IconNode),
+  copy: render(Copy as IconNode),
   download: render(Download as IconNode),
   // Description editor toolbar (Phase 1.6)
   bold: render(Bold as IconNode),

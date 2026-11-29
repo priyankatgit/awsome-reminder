@@ -2,7 +2,8 @@
 // import generated paths directly.
 import { Dialogs, Events, System, Window } from "@wailsio/runtime";
 import "../bindings/events/index.js"; // registers typed event data
-import { Service, SetupService, VoiceService } from "../bindings/awesome-reminder/internal/app/index.js";
+import { Service, SetupService, VoiceService , MeetingService } from "../bindings/awesome-reminder/internal/app/index.js";
+import type { Config as MeetingConfig, Status as GenMeetingStatus } from "../bindings/awesome-reminder/internal/meeting/models.js";
 import type { ModelInfo as VoiceModel, Status as VoiceStatus, WakeStatus } from "../bindings/awesome-reminder/internal/voice/models.js";
 import type { Detail, PersonGroup, Preview, TagGroup, View } from "../bindings/awesome-reminder/internal/core/models.js";
 import type { Attachment, Item } from "../bindings/awesome-reminder/internal/model/models.js";
@@ -12,6 +13,7 @@ import type { Status as GenSyncStatus } from "../bindings/awesome-reminder/inter
 import type { Status as GenPushStatus } from "../bindings/awesome-reminder/internal/push/models.js";
 import type { Meta as ReplyMeta } from "../bindings/awesome-reminder/internal/reply/models.js";
 
+export type { MeetingConfig };
 export type { Attachment, DataFolderInfo, Detail, FolderOption, PersonGroup, Preview, Item, ReplyMeta, ReplyPrefill, SetupCheck, SetupDone, SetupProgress, Status, SyncInfo, TagGroup, View, VoiceModel, VoiceStatus, WakeStatus };
 
 /** What the setup page shows (internal/app/setup_service.go); options never null. */
@@ -34,15 +36,21 @@ function pcmBase64(pcm: Int16Array): string {
   return btoa(bin);
 }
 
-/** Alert card kinds (internal/scheduler Kind*): "" a normal alert, "nudge" an owed reply, "sweep" the end-of-day sweep. */
-export type AlertKind = "" | "nudge" | "sweep";
+/** Alert card kinds (internal/scheduler Kind*): "" a normal alert, "nudge" an owed reply, "sweep" the end-of-day sweep, "meeting-ask" / "meeting-live" a meeting card (internal/app/meeting.go). */
+export type AlertKind = "" | "nudge" | "sweep" | "meeting-ask" | "meeting-live";
 
 /**
  * One card of the alert window (internal/app/alerts.go); tags and people
  * never null. A sweep card has itemId "" and lists the people replies are
  * owed to.
  */
-export type AlertCard = Omit<GenAlertCard, "tags" | "people" | "kind"> & { tags: string[]; people: string[]; kind: AlertKind };
+export type AlertCard = Omit<GenAlertCard, "tags" | "people" | "kind" | "meeting"> & {
+  tags: string[];
+  people: string[];
+  kind: AlertKind;
+  /** A meeting card's session ID. */
+  meeting?: string;
+};
 
 /** Machine sync state (internal/cloudsync State). */
 export type SyncState = "off" | "syncing" | "synced" | "offline" | "error";
@@ -257,6 +265,19 @@ export const api = {
     /** Saves a fresh secret topic; resolves to the saved settings. */
     newTopic: async (): Promise<Settings> => (await Service.PushNewTopic()) as unknown as Settings,
   },
+  meeting: {
+    supported: (): Promise<boolean> => MeetingService.Supported(),
+    config: (): Promise<MeetingConfig> => MeetingService.Config(),
+    /** Saves the Meetings settings; they apply at once. */
+    setConfig: (c: MeetingConfig): Promise<void> => MeetingService.SetConfig(c),
+    status: async (): Promise<MeetingStatus> => meetingStatus(await MeetingService.Status()),
+    /** Answers a meeting's ask card. */
+    answer: (session: string, answer: MeetingAnswer): Promise<void> => MeetingService.Answer(session, answer),
+    /** Stops the recording in flight. */
+    stop: (): Promise<void> => MeetingService.Stop(),
+    /** A transcript attachment's Markdown. */
+    transcript: (attId: string): Promise<string> => MeetingService.Transcript(attId),
+  },
 };
 
 /** Event names emitted by Go (internal/app/events.go). */
@@ -278,6 +299,8 @@ export const events = {
   syncStatus: "sync:status",
   /** push.Status, whenever it changes. */
   pushStatus: "push:status",
+  /** MeetingStatus, whenever the recorder or the transcription queue changes. */
+  meetingStatus: "meeting:status",
   setupProgress: "setup:progress",
   setupDone: "setup:done",
 } as const;
@@ -331,4 +354,22 @@ export function errorText(err: unknown): string {
   if (err instanceof Error) return err.message;
   if (typeof err === "object" && err !== null && "message" in err) return String((err as { message: unknown }).message);
   return String(err);
+}
+
+/** An answer to a meeting's ask card (internal/meeting Answer*). */
+export type MeetingAnswer = "transcribe" | "skip" | "always";
+
+/** Recorder state (internal/meeting State). */
+export type MeetingState = "idle" | "asking" | "recording" | "holding";
+
+/** Meeting notes status (internal/meeting Status). */
+export type MeetingStatus = Omit<GenMeetingStatus, "state"> & { state: MeetingState };
+
+function meetingStatus(s: GenMeetingStatus): MeetingStatus {
+  return { ...s, state: s.state as string as MeetingState };
+}
+
+/** Subscribes to meeting notes status changes; returns the unsubscribe function. */
+export function onMeetingStatus(cb: (s: MeetingStatus) => void): () => void {
+  return on<GenMeetingStatus>(events.meetingStatus, (s) => cb(meetingStatus(s)));
 }

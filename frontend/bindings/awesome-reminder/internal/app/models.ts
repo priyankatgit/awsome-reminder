@@ -70,6 +70,13 @@ export interface AlertCard {
      * a sweep: who replies are owed to; never nil
      */
     "people": string[] | null;
+
+    /**
+     * Meeting is the meeting session of a meeting card (Kind
+     * KindMeetingAsk or KindMeetingLive); Text is its subject, DueAt when it
+     * was noticed or started recording.
+     */
+    "meeting": string;
 }
 
 /**

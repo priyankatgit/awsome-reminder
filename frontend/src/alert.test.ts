@@ -20,6 +20,10 @@ const api = vi.hoisted(() => ({
   dismissAlerts: vi.fn(async () => {}),
   resizeAlerts: vi.fn(async () => {}),
   getSettings: async () => ({}),
+  meeting: {
+    answer: vi.fn(async (_session: string, _answer: string) => {}),
+    stop: vi.fn(async () => {}),
+  },
 }));
 
 vi.mock("./api", () => ({
@@ -157,5 +161,52 @@ describe("sweep card", () => {
     expect(api.openList).toHaveBeenCalledWith("");
     expect(api.dismissAlert).toHaveBeenCalledWith("sweep|2026-12-02");
     expect(root.querySelector(".alert-card")).toBeNull();
+  });
+});
+
+describe("meeting cards", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const ask = () => card({ key: "meeting-ask:S1", itemId: "", kind: "meeting-ask", meeting: "S1", text: "Teams call" });
+
+  it("asks once with Transcribe, Not this one and Always for Teams", async () => {
+    const root = await mount([ask()]);
+    const node = root.querySelector<HTMLElement>(".alert-card")!;
+    expect(node.querySelector(".alert-text")!.textContent).toBe("Transcribe this meeting? · Teams call");
+    expect(node.textContent).toContain("Let the others know");
+    expect(buttons(node).map((b) => b.textContent)).toEqual(["Transcribe", "Not this one", "Always for Teams"]);
+    buttons(node)[0].click();
+    await tick();
+    expect(api.meeting.answer).toHaveBeenCalledWith("S1", "transcribe");
+  });
+
+  it("Always for Teams and the close button answer the card", async () => {
+    let root = await mount([ask()]);
+    buttons(root.querySelector(".alert-card")!)[2].click();
+    await tick();
+    expect(api.meeting.answer).toHaveBeenCalledWith("S1", "always");
+    root = await mount([ask()]);
+    root.querySelector<HTMLButtonElement>(".alert-close")!.click();
+    await tick();
+    expect(api.meeting.answer).toHaveBeenCalledWith("S1", "skip");
+    expect(api.dismissAlert).not.toHaveBeenCalled();
+  });
+
+  it("the live card shows the recording time and stops it", async () => {
+    const now = new Date();
+    const live = card({ key: "meeting-live:S1", itemId: "", kind: "meeting-live", meeting: "S1", text: "Teams call", dueAt: new Date(now.getTime() - 12 * 60_000).toISOString() });
+    expect(whenLabel(live, now)).toEqual({ text: "● recording · 12 min", state: "meeting" });
+    const root = await mount([live]);
+    const node = root.querySelector<HTMLElement>(".alert-card")!;
+    expect(node.querySelector(".alert-text")!.textContent).toBe("Transcribing · Teams call");
+    expect(buttons(node).map((b) => b.textContent)).toEqual(["Stop"]);
+    buttons(node)[0].click();
+    await tick();
+    expect(api.meeting.stop).toHaveBeenCalled();
+    // × only hides the live card.
+    const again = await mount([live]);
+    again.querySelector<HTMLButtonElement>(".alert-close")!.click();
+    await tick();
+    expect(api.dismissAlert).toHaveBeenCalledWith("meeting-live:S1");
   });
 });
