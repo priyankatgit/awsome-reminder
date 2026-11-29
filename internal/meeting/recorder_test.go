@@ -54,7 +54,7 @@ type fakeUI struct {
 	last   Status
 }
 
-func (u *fakeUI) add(e string) { u.mu.Lock(); u.events = append(u.events, e); u.mu.Unlock() }
+func (u *fakeUI) add(e string)      { u.mu.Lock(); u.events = append(u.events, e); u.mu.Unlock() }
 func (u *fakeUI) Ask(s Session)     { u.add("ask:" + s.Subject) }
 func (u *fakeUI) Unask(string)      { u.add("unask") }
 func (u *fakeUI) Live(s Session)    { u.add("live:" + s.Subject) }

@@ -20,11 +20,11 @@ type Session struct {
 
 // UI shows the meeting cards (the alert window, in the app).
 type UI interface {
-	Ask(s Session)       // "Transcribe this meeting?"
-	Unask(id string)     // withdraw it
-	Live(s Session)      // "● Transcribing" with Stop
-	Unlive(id string)    // recording over
-	Changed(st Status)   // anything changed (tray tooltip, Settings)
+	Ask(s Session)     // "Transcribe this meeting?"
+	Unask(id string)   // withdraw it
+	Live(s Session)    // "● Transcribing" with Stop
+	Unlive(id string)  // recording over
+	Changed(st Status) // anything changed (tray tooltip, Settings)
 }
 
 // Capture is a running two-stream recording.
@@ -72,12 +72,12 @@ type Recorder struct {
 	c    RecorderConfig
 	kick chan struct{}
 
-	mu      sync.Mutex
-	m       *Machine
-	session Session
-	capture Capture
+	mu         sync.Mutex
+	m          *Machine
+	session    Session
+	capture    Capture
 	lastDevice string
-	lastErr string
+	lastErr    string
 }
 
 // NewRecorder returns a stopped recorder.

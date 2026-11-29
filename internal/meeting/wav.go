@@ -22,7 +22,7 @@ const (
 	// padSlack: a stream that fell this far behind wall-clock time (a
 	// loopback with nothing playing delivers no packets) is padded with
 	// silence, so both streams keep one timeline.
-	padSlack = 500 * time.Millisecond
+	padSlack  = 500 * time.Millisecond
 	wavHeader = 44
 )
 

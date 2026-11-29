@@ -113,8 +113,8 @@ type longEngine struct {
 }
 
 func (e *longEngine) Warm(context.Context) error { return nil }
-func (e *longEngine) Running() bool             { return true }
-func (e *longEngine) Close()                    {}
+func (e *longEngine) Running() bool              { return true }
+func (e *longEngine) Close()                     {}
 func (e *longEngine) SetLowPriority(low bool) {
 	e.mu.Lock()
 	e.low = append(e.low, low)
