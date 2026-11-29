@@ -139,3 +139,33 @@ func TestRecorderCaptureFailureHolds(t *testing.T) {
 		t.Fatalf("ui %v", ui.events)
 	}
 }
+
+// reentrantUI asks the recorder for its state from inside the callbacks,
+// as the app's tray tooltip does.
+type reentrantUI struct {
+	fakeUI
+	r    *Recorder
+	seen []string
+}
+
+func (u *reentrantUI) Changed(st Status) { u.seen = append(u.seen, u.r.Recording()) }
+
+func TestRecorderCallbacksMayAskForState(t *testing.T) {
+	cfg := Config{Enabled: true, Mode: ModeAlways}
+	probe := &fakeProbe{}
+	ui := &reentrantUI{}
+	r := NewRecorder(RecorderConfig{Probe: probe, Capturer: &fakeCapturer{}, UI: ui, Queue: NewQueue(QueueConfig{Dir: t.TempDir()}),
+		Config: func() Config { return cfg }, Now: func() time.Time { return t0 }})
+	ui.r = r
+	probe.set(Signals{Render: true, Mic: true})
+	done := make(chan struct{})
+	go func() { r.tick(); r.Stop(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("deadlock: a UI callback asked for Recording()")
+	}
+	if len(ui.seen) != 2 || ui.seen[0] == "" || ui.seen[1] != "" {
+		t.Fatalf("seen %q", ui.seen)
+	}
+}

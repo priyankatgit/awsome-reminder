@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -77,6 +78,7 @@ type Recorder struct {
 	session    Session
 	capture    Capture
 	lastDevice string
+	recording  atomic.Value // string: the session being captured ("" none)
 	lastErr    string
 }
 
@@ -170,12 +172,12 @@ func (r *Recorder) Stop() {
 
 // Recording is the session being captured ("" if none).
 func (r *Recorder) Recording() string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.capture == nil {
-		return ""
+	// Lock-free: the UI callbacks, made while r.mu is held, ask for it (the
+	// tray tooltip re-renders synchronously).
+	if id, ok := r.recording.Load().(string); ok {
+		return id
 	}
-	return r.session.ID
+	return ""
 }
 
 // Status reports the recorder and its queue.
@@ -245,6 +247,7 @@ func (r *Recorder) start(now time.Time) {
 		return
 	}
 	r.capture, r.lastErr = c, ""
+	r.recording.Store(r.session.ID)
 	log.Printf("meeting: recording started")
 	r.c.UI.Live(r.session)
 }
@@ -252,6 +255,7 @@ func (r *Recorder) start(now time.Time) {
 func (r *Recorder) stop(now time.Time, reason string) {
 	c := r.capture
 	r.capture = nil
+	r.recording.Store("")
 	r.c.UI.Unlive(r.session.ID)
 	if c == nil {
 		return
