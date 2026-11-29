@@ -213,3 +213,45 @@ describe("My day in the list window", () => {
     expect(api.openURL).toHaveBeenCalledWith("https://meet.example.com/x");
   });
 });
+
+
+describe("My day keys and focus", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(at(14));
+    h.view = view();
+    h.day = myDay();
+    h.focus = "";
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("row keys do nothing while focus is in the timeline", async () => {
+    const root = await mount();
+    ctrlD();
+    for (let i = 0; i < 4; i++) await tick();
+    const row = root.querySelector<HTMLElement>('.row[data-id="d1"]')!;
+    row.click(); // selects it
+    await tick();
+    const tl = root.querySelector<HTMLElement>("#myday-timeline")!;
+    tl.focus();
+    tl.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    await tick();
+    // Lists mounted by earlier tests keep their document listeners and act
+    // on their own rows; this one's row must stay untouched.
+    expect(api.done).not.toHaveBeenCalledWith("d1");
+  });
+
+  it("Ctrl+D from a focused row puts focus on the first row of the other view", async () => {
+    const root = await mount();
+    const row = root.querySelector<HTMLElement>('.row[data-id="t1"]')!;
+    row.focus();
+    row.dispatchEvent(new KeyboardEvent("keydown", { key: "d", ctrlKey: true, bubbles: true }));
+    for (let i = 0; i < 4; i++) await tick();
+    expect(pressed(root)).toBe("true");
+    expect(document.activeElement).not.toBe(document.body);
+    expect((document.activeElement as HTMLElement).closest("#myday-timeline, .sec, .view-switch")).not.toBeNull();
+  });
+});

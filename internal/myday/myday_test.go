@@ -220,3 +220,19 @@ func TestNoMeetings(t *testing.T) {
 		t.Fatalf("got %+v, %v", cal, err)
 	}
 }
+
+
+// A source may give UTC times; the rail is rounded to the user's whole
+// hours (here a half-hour offset).
+func TestBoundsInUserZone(t *testing.T) {
+	ist := time.FixedZone("IST", 5*3600+1800)
+	local := time.Date(2026, 11, 30, 10, 0, 0, 0, ist)
+	m := Meeting{Key: "a", Start: time.Date(2026, 11, 30, 7, 0, 0, 0, ist).UTC(), End: time.Date(2026, 11, 30, 7, 30, 0, 0, ist).UTC()}
+	d := Build(Input{Calendar: Calendar{State: CalendarOK, Meetings: []Meeting{m}}, Settings: settings.Defaults("windows"), Now: local, Loc: ist})
+	if got := d.DayStart.In(ist).Format("15:04"); got != "06:00" {
+		t.Fatalf("start %s", got)
+	}
+	if got := d.DayEnd.In(ist).Format("15:04"); got != "18:00" {
+		t.Fatalf("end %s", got)
+	}
+}

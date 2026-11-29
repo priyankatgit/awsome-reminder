@@ -542,9 +542,16 @@ export function mountList(root: HTMLElement): void {
     else showToast("No meeting to join");
   }
 
-  /** Shows the list or My day with the data held; switchMode also fetches fresh data. */
-  function setMode(next: ListMode): void {
+  /**
+   * Shows the list or My day with the data held; switchMode also fetches
+   * fresh data. keepFocus (a switch while the user works in the window):
+   * focus that was on a row, now gone, goes to the first row, else to the
+   * pressed view button, never to the page.
+   */
+  function setMode(next: ListMode, keepFocus = false): void {
     if (mode === next) return;
+    const active = document.activeElement;
+    const lost = keepFocus && (!active || active === document.body || sectionsBox.contains(active));
     mode = next;
     const onDay = next === "myday";
     content.classList.toggle("is-myday", onDay);
@@ -556,12 +563,17 @@ export function mountList(root: HTMLElement): void {
     selectedIndex = 0;
     render();
     scroll.scrollTop = 0;
+    if (lost) {
+      const first = visibleRows()[0];
+      if (first) select(first, false);
+      else (onDay ? modeDayBtn : modeListBtn).focus({ preventScroll: true });
+    }
   }
 
   async function switchMode(next: ListMode): Promise<void> {
     if (!(await settleEdit())) return;
     if (next === mode) return;
-    setMode(next);
+    setMode(next, true);
     void refresh();
   }
 
@@ -739,8 +751,20 @@ export function mountList(root: HTMLElement): void {
       void switchMode("myday");
       return;
     }
-    // Opened for an item (an alert's Open): show it in the list.
-    if (mode === "myday") setMode("list");
+    // Opened for an item (an alert's Open): show it in the list, once an
+    // open edit is settled (its My day row is about to go).
+    if (mode === "myday") {
+      void settleEdit().then((ok) => {
+        if (!ok) return;
+        setMode("list", true);
+        showItem(id);
+      });
+      return;
+    }
+    showItem(id);
+  }
+
+  function showItem(id: string): void {
     let row = findRow(id);
     if (!row && query !== "") {
       search.value = query = "";
@@ -882,7 +906,7 @@ export function mountList(root: HTMLElement): void {
       const d = effectiveDue(i, now);
       return isReminder(i) && !isDone(i) && d !== null && d.getTime() < end;
     };
-    const others = [...(view.upcoming ?? []), ...(view.waiting ?? []).flatMap((g) => g.items ?? []), ...(day?.due ?? [])];
+    const others = [...(view.upcoming ?? []), ...(view.waiting ?? []).flatMap((g) => g.items ?? [])];
     return dueToday(it) && !others.some((i) => i.id !== it.id && !completing.has(i.id) && dueToday(i));
   }
 
@@ -1342,7 +1366,9 @@ export function mountList(root: HTMLElement): void {
         }
         return;
     }
-    if (onButton || !row) return; // Space/Enter belong to the focused button
+    // Space/Enter belong to the focused button; with focus in the timeline
+    // the row keys would act on a row out of sight.
+    if (onButton || !row || (t instanceof Element && timeline.contains(t))) return;
     switch (e.key) {
       case " ":
         e.preventDefault();

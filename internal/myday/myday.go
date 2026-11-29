@@ -140,15 +140,18 @@ func Build(in Input) Day {
 // bounds is the timeline's span (see Day.DayStart). timed is sorted by start.
 func bounds(timed []Meeting, workStart, workEnd, midnight, tomorrow time.Time) (time.Time, time.Time) {
 	if len(timed) == 0 {
-		return midnight.Add(9 * time.Hour), midnight.Add(18 * time.Hour)
+		return clockOn(midnight, "", 9, 0), clockOn(midnight, "", 18, 0)
 	}
-	first := timed[0].Start.Add(-time.Hour)
+	// Rounded in the user's zone, whatever zone the source's times carry
+	// (a half-hour offset would otherwise put the hours at :30).
+	loc := midnight.Location()
+	first := timed[0].Start.In(loc).Add(-time.Hour)
 	if workStart.Before(first) {
 		first = workStart
 	}
 	last := workEnd
 	for _, m := range timed {
-		if e := m.End.Add(time.Hour); e.After(last) {
+		if e := m.End.In(loc).Add(time.Hour); e.After(last) {
 			last = e
 		}
 	}
