@@ -13,7 +13,7 @@ type fixture struct {
 	miss bool
 }
 
-// Known misses (2 of 62):
+// Known misses (2 of 73):
 //   - "It will be ready by Friday." is the user's promise in practice, but
 //     its subject is "it", not "I/we"; the rules only take first-person
 //     commitments, by design (precision over recall). The model can catch it.
@@ -93,6 +93,19 @@ var fixtures = []fixture{
 	{text: "We will be closed on Monday for the holiday."},
 	{text: "I won't be able to join the call tomorrow."},
 	{text: "I will not be available next week."},
+	{text: "I'll talk to you tomorrow."},
+	{text: "I will join the call at 3pm."},
+	{text: "I will look forward to your reply."},
+	{text: "Hope we will close this by Friday."},
+	{text: "I'll leave the decision to you."},
+	{text: "I'll keep that in mind."},
+	{text: "We'll go with option B."},
+	{text: "I'll take that as a yes."},
+
+	// Close to the filler and non-commitment rules, but promises.
+	{text: "I'll go ahead and send the invoice today.", promise: true, phrase: "today"},
+	{text: "I'll pass it on to the support team by tomorrow.", promise: true, phrase: "by tomorrow"},
+	{text: "I think I'll have the numbers by Monday.", promise: false},
 }
 
 func TestFixtures(t *testing.T) {

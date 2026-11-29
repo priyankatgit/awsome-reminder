@@ -70,7 +70,12 @@ var (
 		"touch", "revisit", "escalate", "process", "try", "make", "be")
 	// notCommitments follow "I will" without promising an action.
 	notCommitments = set("need", "want", "wait", "require", "hope", "miss", "receive", "hear", "assume",
-		"think", "like", "love", "see", "appreciate", "know", "would", "probably", "likely")
+		"think", "like", "love", "see", "appreciate", "know", "would", "probably", "likely",
+		// talking, meeting and choosing are not deliverables: "I'll talk to
+		// you tomorrow", "I will join the call at 3pm", "we'll go with B".
+		"leave", "talk", "speak", "chat", "meet", "join", "attend")
+	// hedges right before the marker take the promise back: "Hope we will…".
+	hedges = set("hope", "hopefully", "think", "guess", "maybe", "perhaps", "probably", "expect")
 	// stateGerunds after "I'll be" describe where the user is, not a promise.
 	stateGerunds = set("waiting", "needing", "hoping", "travelling", "traveling", "joining", "attending",
 		"staying", "leaving", "flying", "going", "taking", "missing", "visiting")
@@ -103,7 +108,7 @@ func commitment(s sentence) (marker, bool) {
 		return marker{}, false
 	}
 	m, ok := findMarker(s)
-	if !ok || reported(s, m.start) {
+	if !ok || reported(s, m.start) || hedges[s.at(m.start-1)] {
 		return marker{}, false
 	}
 	return m, true
@@ -250,10 +255,27 @@ func actionAfter(s sentence, start, v int, needAction bool) (marker, bool) {
 	if verb == "get" && s.at(m.verb+1) != "back" && contains(s.lw[m.verb+1:], "from") {
 		return marker{}, false // "we will get access from…" is receiving
 	}
-	if filler(s, m.verb) {
+	if filler(s, m.verb) || notedOnly(s, m.verb) {
 		return marker{}, false
 	}
 	return m, true
+}
+
+// notedOnly reports acknowledgements phrased as "I will": "I'll keep that in
+// mind", "I will look forward to…", "we'll go with B", "I'll take that as a
+// yes".
+func notedOnly(s sentence, v int) bool {
+	switch s.at(v) {
+	case "keep":
+		return contains(s.lw[v+1:], "mind")
+	case "look":
+		return s.at(v+1) == "forward"
+	case "go":
+		return s.at(v+1) == "with" || s.at(v+1) == "for"
+	case "take":
+		return s.at(v+2) == "as" && (s.at(v+1) == "that" || s.at(v+1) == "it" || s.at(v+1) == "this")
+	}
+	return false
 }
 
 func contains(ws []string, w string) bool {

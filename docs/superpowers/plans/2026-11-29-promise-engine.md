@@ -35,7 +35,7 @@
 7. **One item per email:** `Pick` returns the earliest-due candidate (ties: first in the email).
 8. **Confirmer errors / mismatched verdict count:** `Detect` returns the rules-only result *and* the error, so the caller can log and carry on.
 9. **Verdict when_phrase:** when non-empty and the parser resolves it, it replaces the rule phrase; otherwise the rule phrase stays.
-10. **Filler and non-commitments:** "will do", "I'll keep you posted", "I'll let you know" and "I'll be in touch" with nothing after are filler; "I'll be out / closed / travelling" (a state), "I will need/want/see…", "won't", "will not" are not commitments. A subject-less "will" or "let me" must be followed by an action verb from a fixed list. A "will" whose subject is someone else ("Sam will…", "you'll…") never counts, nor does a later "and will" in that sentence. A reporting verb with someone else as its subject before the marker ("Sam confirmed that we will…") rejects the sentence.
+10. **Filler and non-commitments:** "will do", "I'll keep you posted", "I'll let you know" and "I'll be in touch" with nothing after are filler; "I'll be out / closed / travelling" (a state), "I will need/want/see…", talking or attending ("I'll talk to you tomorrow", "I will join the call at 3pm"), acknowledgements ("I'll keep that in mind", "look forward to", "we'll go with B", "take that as a yes"), a hedge right before the marker ("Hope we will…", "I think I'll…"), "won't" and "will not" are not commitments. A subject-less "will" or "let me" must be followed by an action verb from a fixed list. A "will" whose subject is someone else ("Sam will…", "you'll…") never counts, nor does a later "and will" in that sentence. A reporting verb with someone else as its subject before the marker ("Sam confirmed that we will…") rejects the sentence.
 11. **Conditionals:** "if" (except after check/see/confirm/know/ask… where it means "whether"), "unless", "in case", "should you", and "once/when/after/until you" reject the sentence.
 
 ## Review Focus
@@ -50,7 +50,9 @@ Each has a test in Task 2 or Task 3.
 
 ## Results
 
-- Fixture set: 62 made-up sentences, **60/62 correct (96.8%)**. The two known misses are first-person-in-practice promises with another subject ("It will be ready by Friday.", "Our team will send the revised SOW on Monday."); the rules take only I/we commitments by design, and the model can catch these. `TestFixtures` fails if the set of misses changes, so the list stays honest.
+- Review: `Parse` was compared old vs new on 148,877 generated inputs built from the new and old phrase words (no difference); `Find` was fuzzed for 40 s (~950k inputs, no panic); an adversarial batch found the talking/attending/acknowledgement/hedge false positives, now ruled out and in the fixtures.
+
+- Fixture set: 73 made-up sentences, **71/73 correct (97.3%)**. The two known misses are first-person-in-practice promises with another subject ("It will be ready by Friday.", "Our team will send the revised SOW on Monday."); the rules take only I/we commitments by design, and the model can catch these. `TestFixtures` fails if the set of misses changes, so the list stays honest.
 
 ---
 
