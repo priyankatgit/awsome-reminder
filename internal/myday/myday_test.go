@@ -221,7 +221,6 @@ func TestNoMeetings(t *testing.T) {
 	}
 }
 
-
 // A source may give UTC times; the rail is rounded to the user's whole
 // hours (here a half-hour offset).
 func TestBoundsInUserZone(t *testing.T) {
