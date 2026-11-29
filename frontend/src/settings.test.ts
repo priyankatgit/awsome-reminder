@@ -149,7 +149,8 @@ describe("Replies settings", () => {
     expect(err.hidden).toBe(false);
     expect(err.textContent).toBe("Pick at least one working day");
     expect(h.saved).toEqual([]);
-    expect(q(r, "#settings-status").textContent).toBe("Not saved: fix the field marked in red");
+    expect(q(r, "#settings-status").textContent).toBe("Not saved: fix the field marked in red on the Reminders tab");
+    expect(q(r, "#tab-reminders").classList.contains("has-error")).toBe(true);
     days(r)[2].click();
     expect(err.hidden).toBe(true);
     await tick();
@@ -203,7 +204,7 @@ describe("Replies settings", () => {
     await tick();
     await tick();
     expect(q(r, "#reply-hotkey-error").textContent).toBe('Invalid combo "Ctrl+"');
-    expect(q(r, "#settings-status").textContent).toBe("Not saved: fix the field marked in red");
+    expect(q(r, "#settings-status").textContent).toBe("Not saved: fix the field marked in red on the Replies & email tab");
   });
 
   it("a reply hotkey registration failure after a save is 'Saved, with a problem'", async () => {
@@ -354,5 +355,59 @@ describe("Save as you go", () => {
     const tabs = [...r.querySelectorAll("[role=tab]")].map((t) => t.textContent);
     expect(tabs).toEqual(["General", "Reminders", "Replies & email", "Voice", "Phone push", "Sync", "Data folder"]);
     expect([...r.querySelectorAll(".settings-panel-title")].map((t) => t.textContent)).toEqual(tabs);
+  });
+});
+
+describe("Save as you go: review fixes", () => {
+  beforeEach(() => {
+    h.persist = true;
+    h.saved = [];
+    h.saveErr = "";
+    h.saveNote = "";
+    h.stored = undefined;
+    h.loads = 0;
+    h.status = { hotkeyErr: "", replyHotkeyErr: "" };
+  });
+
+  it("a bad field does not block saving the others", async () => {
+    const r = await mount();
+    const path = q<HTMLInputElement>(r, "#export-path");
+    path.value = "relative.md";
+    path.dispatchEvent(new Event("input", { bubbles: true }));
+    path.dispatchEvent(new Event("change", { bubbles: true }));
+    await tick();
+    await tick();
+    expect(h.saved).toEqual([]);
+    const auto = q<HTMLInputElement>(r, "#autostart");
+    auto.checked = true;
+    auto.dispatchEvent(new Event("change", { bubbles: true }));
+    for (let i = 0; i < 4; i++) await tick();
+    expect(h.saved.at(-1)).toMatchObject({ autostart: true, exportPath: "" });
+    expect(q(r, "#export-error").hidden).toBe(false);
+    expect(path.value).toBe("relative.md"); // still as typed, for fixing
+    expect(q(r, "#settings-status").textContent).toMatch(/^Saved, except the field marked in red/);
+  });
+
+  it("an edit made while a save is in flight is kept and saved after", async () => {
+    const r = await mount();
+    const auto = q<HTMLInputElement>(r, "#autostart");
+    auto.checked = true;
+    auto.dispatchEvent(new Event("change", { bubbles: true }));
+    await tick(); // the save of autostart is now running
+    const pc = q<HTMLInputElement>(r, "#pending-count");
+    pc.checked = false;
+    pc.dispatchEvent(new Event("change", { bubbles: true }));
+    for (let i = 0; i < 8; i++) await tick();
+    expect(h.saved.at(-1)).toMatchObject({ autostart: true, showPendingCount: false });
+    expect(pc.checked).toBe(false);
+  });
+
+  it("keeps keyboard focus on the day chip after a save", async () => {
+    const r = await mount();
+    days(r)[5].focus();
+    days(r)[5].click();
+    for (let i = 0; i < 4; i++) await tick();
+    expect(h.saved).toHaveLength(1);
+    expect(document.activeElement).toBe(days(r)[5]);
   });
 });

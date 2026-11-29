@@ -3434,6 +3434,17 @@ html[data-backdrop="solid"] .alert-app {
   font-weight: var(--weight-medium);
 }
 
+/* A tab with a field that couldn't be saved. */
+.settings-tab.has-error::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-radius: var(--radius-pill);
+  background: var(--danger);
+  flex: none;
+}
+
 .settings-tab:focus-visible {
   outline: var(--ring-width) solid var(--ring);
   outline-offset: var(--ring-offset);

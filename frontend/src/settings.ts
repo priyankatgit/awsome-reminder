@@ -235,6 +235,26 @@ function same(a: Draft, b: Draft): boolean {
   return JSON.stringify({ ...a, exportPath: a.exportPath.trim() }) === JSON.stringify({ ...b, exportPath: b.exportPath.trim() });
 }
 
+function cloneDraft(d: Draft): Draft {
+  return { ...d, leads: [...d.leads], workDays: [...d.workDays] };
+}
+
+/**
+ * The draft to keep after a save of sent: the stored result (base), except
+ * the fields the live draft has that differ from what was sent: edits made
+ * during the save and bad fields held back. Those stay as the user has them.
+ */
+function mergeAfterSave(base: Draft, sent: Draft, live: Draft): Draft {
+  const next = cloneDraft(base);
+  const n = next as unknown as Record<string, unknown>;
+  const l = live as unknown as Record<string, unknown>;
+  const t = sent as unknown as Record<string, unknown>;
+  for (const k of Object.keys(l)) {
+    if (JSON.stringify(l[k]) !== JSON.stringify(t[k])) n[k] = Array.isArray(l[k]) ? [...(l[k] as unknown[])] : l[k];
+  }
+  return next;
+}
+
 type FieldKey =
   | "hotkey"
   | "replyHotkey"
@@ -463,7 +483,7 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
     panel.querySelector(".settings-panel-blurb")!.textContent = t.blurb;
     panels[t.id] = panel;
   }
-  mountTabs($("settings-rail"), panels);
+  const tabs = mountTabs($("settings-rail"), panels);
   const hotkeyBtn = $<HTMLButtonElement>("hotkey-btn");
   const hotkeyHelp = $("hotkey-help");
   const replyBtn = $<HTMLButtonElement>("reply-hotkey-btn");
@@ -548,6 +568,7 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
 
   function renderDays(): void {
     if (!draft) return;
+    const focused = [...dayChips.children].indexOf(document.activeElement as Element);
     dayChips.replaceChildren(
       ...WEEKDAYS.map((day, i) => {
         const on = draft!.workDays.includes(day);
@@ -570,6 +591,7 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
       }),
     );
     inputs.workDays = dayChips.querySelector("button") as HTMLElement;
+    if (focused >= 0) (dayChips.children[focused] as HTMLElement | undefined)?.focus();
     // Mirrors Validate: at least one day stays selected.
     if (draft.workDays.length === 0) setError("workDays", "Pick at least one working day");
   }
@@ -673,8 +695,7 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       saveTimer = undefined;
-      if (saving) again = true;
-      else void saveNow();
+      void saveNow();
     }, delay);
   }
 
@@ -700,13 +721,13 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
     return true;
   }
 
-  /** Client-side checks mirroring Settings.Validate; returns the first bad field. */
-  function validate(): FieldKey | null {
-    if (!draft) return null;
-    let first: FieldKey | null = null;
+  /** Client-side checks mirroring Settings.Validate; returns the bad fields, first first. */
+  function validate(): FieldKey[] {
+    const bad: FieldKey[] = [];
+    if (!draft) return bad;
     const fail = (f: FieldKey, msg: string) => {
       setError(f, msg);
-      first ??= f;
+      if (!bad.includes(f)) bad.push(f);
     };
     if (draft.workDays.length === 0) fail("workDays", "Pick at least one working day");
     if (!CLOCK.test(draft.endOfDay)) fail("endOfDay", "Enter a time, for example 17:30");
@@ -716,8 +737,42 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
     if (path && !isFullPath(path, windows)) {
       fail("exportPath", `Export path must be a full path, e.g. ${examplePath(windows)}`);
     }
-    if (leadAdd.value.trim() && !addLead()) first ??= "leads";
-    return first;
+    if (leadAdd.value.trim() && !addLead() && !bad.includes("leads")) bad.push("leads");
+    return bad;
+  }
+
+  /** d with field f put back to its value in from (a bad field held out of a save). */
+  function restoreField(d: Draft, from: Draft, f: FieldKey): void {
+    if (f === "workDays") d.workDays = [...from.workDays];
+    else if (f === "endOfDay") d.endOfDay = from.endOfDay;
+    else if (f === "defaultTime") d.defaultTime = from.defaultTime;
+    else if (f === "nextWeek") {
+      d.nextWeekDay = from.nextWeekDay;
+      d.nextWeekTime = from.nextWeekTime;
+    } else if (f === "exportPath") d.exportPath = from.exportPath;
+  }
+
+  /** "the General tab": where field f lives, for messages about a field the user can't see. */
+  function tabOfField(f: FieldKey): { id: string; label: string } | null {
+    const node = inputs[f] ?? errors[f];
+    const panel = node?.closest<HTMLElement>(".settings-panel");
+    const def = SETTINGS_TABS.find((t) => t.id === panel?.dataset.tab);
+    return def ? { id: def.id, label: def.label } : null;
+  }
+
+  /** Marks the tabs holding a bad field (a dot on the rail). */
+  function markTabs(bad: FieldKey[]): void {
+    const ids = new Set(bad.map((f) => tabOfField(f)?.id).filter(Boolean));
+    for (const t of SETTINGS_TABS) {
+      const b = root.querySelector<HTMLElement>(`#tab-${t.id}`);
+      if (b) b.classList.toggle("has-error", ids.has(t.id));
+    }
+  }
+
+  function notSavedText(bad: FieldKey[], some: boolean): string {
+    const where = tabOfField(bad[0]);
+    const onTab = where && where.id !== tabs.current() ? ` on the ${where.label} tab` : "";
+    return some ? `Saved, except the field marked in red${onTab}` : `Not saved: fix the field marked in red${onTab}`;
   }
 
   // ----- Hotkey recorder -----
@@ -892,26 +947,47 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
     }
   }
 
-  /** Saves the draft now; true when nothing is left unsaved. */
-  async function saveNow(): Promise<boolean> {
+  let inflight: Promise<boolean> | null = null;
+
+  /**
+   * Saves the draft now; resolves true when nothing is left unsaved. A call
+   * while a save runs waits for it (and its re-run of anything changed
+   * meanwhile).
+   */
+  function saveNow(): Promise<boolean> {
     clearTimeout(saveTimer);
     saveTimer = undefined;
-    if (!draft || saving) return !dirty();
-    if (!dirty()) return true;
+    if (inflight) {
+      again = true;
+      return inflight;
+    }
+    inflight = doSave().finally(() => (inflight = null));
+    return inflight;
+  }
+
+  async function doSave(): Promise<boolean> {
+    if (!draft || !saved) return true; // not loaded yet: nothing of the user's to save
+    if (!dirty()) {
+      markTabs([]);
+      return true;
+    }
     clearErrors();
     const bad = validate();
-    if (bad) {
-      status.textContent = "Not saved: fix the field marked in red";
+    markTabs(bad);
+    // A bad field is held back (its saved value goes instead); the rest saves.
+    const sent = cloneDraft(draft);
+    for (const f of bad) restoreField(sent, saved, f);
+    if (same(sent, saved)) {
+      status.textContent = notSavedText(bad, false);
       return false;
     }
-    if (!dirty()) return true;
     saving = true;
     status.textContent = "Saving…";
     let failed: { field: FieldKey; text: string }[] = [];
     let applied = true;
     let note = "";
     try {
-      note = await api.saveSettings(toSettings(draft));
+      note = await api.saveSettings(toSettings(sent));
     } catch (err) {
       const lines = errorText(err).split("\n").filter((l) => l.trim());
       failed = lines.map(fieldOf);
@@ -921,13 +997,15 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
       applied = lines.every((l, i) => /^(hotkey|reply hotkey):/.test(l.trim()) || failed[i].field === "autostart");
     }
     if (applied) {
+      let base = sent;
       try {
-        draft = withStoredShared(draft, toDraft(await api.getSettings()));
-        fill();
+        base = withStoredShared(sent, toDraft(await api.getSettings()));
       } catch {
-        // Keep the draft; the next save may then be checked as stale.
+        // Keep what was sent; the next save may then be checked as stale.
       }
-      saved = { ...draft, leads: [...draft.leads] };
+      saved = cloneDraft(base);
+      draft = mergeAfterSave(base, sent, draft);
+      fill();
       // A first enable gets its topic from Go on save: show it and its QR.
       void push.refresh();
       await refreshStatus();
@@ -937,22 +1015,36 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
     // Status (renderHotkey), the same text as the save error.
     renderHotkey();
     for (const f of failed) if ((f.field !== "hotkey" && f.field !== "replyHotkey") || !applied) setError(f.field, f.text);
-    if (failed.length) {
-      status.textContent = applied ? "Saved, with a problem" : "Not saved: fix the field marked in red";
-    } else {
-      status.textContent = note || "Saved";
-    }
+    // fill() redrew the fields: show the held-back fields' errors again.
+    if (bad.length) validate();
+    const allBad = [...bad, ...failed.map((f) => f.field)];
+    markTabs(allBad);
+    if (failed.length && !applied) status.textContent = notSavedText(allBad, false);
+    else if (failed.length) status.textContent = "Saved, with a problem";
+    else if (bad.length) status.textContent = notSavedText(bad, true);
+    else status.textContent = note || "Saved";
     if (again) {
       again = false;
-      if (dirty()) return saveNow();
+      if (dirty()) return doSave();
     }
-    return failed.length === 0 || applied ? !dirty() : false;
+    return !dirty();
+  }
+
+  /** Escape with a bad field: show it instead of closing. */
+  function showFirstBad(): void {
+    const bad = validate();
+    if (!bad.length) return;
+    const where = tabOfField(bad[0]);
+    if (where) tabs.select(where.id);
+    inputs[bad[0]]?.focus();
   }
 
   // A typed field (export path, push server or topic) saves when it settles.
   root.addEventListener("change", (e) => {
     const t = e.target as HTMLElement;
-    if (t instanceof HTMLInputElement && (t.type === "text" || t.type === "url") && t.id !== "lead-add") scheduleSave();
+    if (!(t instanceof HTMLInputElement) || (t.type !== "text" && t.type !== "url") || t.id === "lead-add") return;
+    if (t.closest("#voice-section, #sync-section, #data-folder-section, #appearance-section, #email-section")) return;
+    scheduleSave();
   });
   root.addEventListener("keydown", (e) => {
     const t = e.target as HTMLElement;
@@ -972,6 +1064,7 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
       // A change still waiting to be saved goes first; a bad one keeps the window open.
       void (async () => {
         if (await saveNow()) void api.closeWindow();
+        else showFirstBad();
       })();
     }
   });
