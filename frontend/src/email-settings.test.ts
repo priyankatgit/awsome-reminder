@@ -238,7 +238,7 @@ describe("mountEmailSection", () => {
     bad.value = "9x";
     bad.dispatchEvent(new Event("change"));
     await flush();
-    expect(host.querySelectorAll<HTMLElement>("#email-projects .email-project")[0].querySelector(".field-error")!.hidden).toBe(false);
+    expect(host.querySelectorAll<HTMLElement>("#email-projects .email-project")[0].querySelector<HTMLElement>(".field-error")!.hidden).toBe(false);
   });
 
   it("shows a save error and keeps the last saved state", async () => {
