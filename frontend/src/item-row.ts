@@ -127,6 +127,7 @@ export function rowSignature(m: RowModel, now: Date): string {
     snoozePending(it, now),
     it.reply,
     it.source,
+    it.mailKey ?? "",
     it.replyOutcome,
     isOpenReply(it) ? ageLabel(new Date(it.createdAt), now) : "",
     isOpenReply(it) && isStale(new Date(it.createdAt), now),
@@ -234,6 +235,12 @@ export function fillRow(row: HTMLElement, m: RowModel, now: Date): void {
 function replyMeta(it: Item, now: Date): HTMLElement {
   const box = el("span", "row-reply");
   const source = (it.source ?? "").trim();
+  if (it.mailKey) {
+    // Found in Outlook by the client email watch.
+    const mail = el("span", "row-mail");
+    mail.innerHTML = icons.mail;
+    box.append(mail);
+  }
   if (source) box.append(el("span", "sr-only", "from "), el("span", "row-src", source), el("span", "row-reply-sep", " · "));
   const created = new Date(it.createdAt);
   const age = el("time", "row-age", ageLabel(created, now));

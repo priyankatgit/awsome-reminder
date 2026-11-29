@@ -912,6 +912,7 @@ export function mountSettings(root: HTMLElement): void {
   mountSyncSection($("sync-section"));
   mountVoiceSection($("voice-section"));
   mountDataFolderSection($("data-folder-section"));
+  const emailHost = document.getElementById("email-section"); if (emailHost) void import("./email-settings").then((e) => e.mountEmailSection(emailHost)); // Replies & email tab (client email watch)
 
   hotkeyHelp.textContent = helpIdle;
   replyHelp.textContent = replyHelpIdle;

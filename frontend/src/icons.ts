@@ -16,6 +16,7 @@ import {
   ChevronRight,
   Download,
   Ellipsis,
+  ExternalLink,
   Eye,
   EyeOff,
   FolderOpen,
@@ -27,6 +28,7 @@ import {
   Link,
   List,
   ListTodo,
+  Mail,
   MessageSquareOff,
   Mic,
   Pencil,
@@ -39,10 +41,12 @@ import {
   Settings,
   Square,
   SquareCheckBig,
+  Tag,
   Trash2,
   TextQuote,
   TriangleAlert,
   Undo2,
+  UserX,
   X,
 } from "lucide";
 
@@ -117,6 +121,11 @@ export const icons = {
   info: render(Info as IconNode),
   // Review list (Phase 3)
   undo: render(Undo2 as IconNode),
+  // Client email watch (Outlook)
+  mail: render(Mail as IconNode),
+  external: render(ExternalLink as IconNode),
+  tag: render(Tag as IconNode),
+  userX: render(UserX as IconNode),
 } as const;
 
 export type IconName = keyof typeof icons;

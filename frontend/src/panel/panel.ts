@@ -17,6 +17,7 @@ import { agoLabel, isDone, isOpenReply, isReminder } from "../item-row";
 import { closeMenu, openMenu } from "../menu";
 import { createAutosaver, type Autosaver } from "./autosave";
 import { mountEditor } from "./editor";
+import { mailActions } from "./mail-actions";
 import { dueField, isEditing, personField, priorityField, repeatField, sourceField, tagsField, titleField } from "./fields";
 
 const WIDEN_TO = 1100; // px: the list window grows to this when narrower (capped to the screen)
@@ -141,7 +142,9 @@ title.input.addEventListener("blur", () => void titleSaver.flush());
 const body = el("div", "panel-body");
 const desc = el("div", "panel-desc-field");
 desc.append(descLabel, descriptionHost, descError);
-body.append(title.root, priority.root, due.root, repeat.root, tags.root, owedTo.root, source.root, desc);
+// Outlook actions for a reply found by the client email watch.
+const mail = mailActions({ closed: (id) => void (openId === id && closePanel()) });
+body.append(title.root, priority.root, due.root, repeat.root, tags.root, owedTo.root, source.root, mail.root, desc);
 
 const foot = el("footer", "panel-foot");
 const meta = el("p", "panel-meta");
@@ -268,6 +271,7 @@ function fill(force: boolean, own?: Field): void {
   owedTo.root.hidden = source.root.hidden = !it.reply;
   if (force || own === owedTo || !isBusy(owedTo)) owedTo.fill(it, force || own === owedTo); // fill skips a focused input itself
   source.fill(it);
+  mail.fill(it);
   if (force || (!isEditing(descriptionHost) && descriptionSaver.status() !== "saving")) editor.fill(it.description ?? "", force);
 
   const now = new Date();
