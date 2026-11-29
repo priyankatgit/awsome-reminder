@@ -60,9 +60,10 @@ const (
 	dkWeekday     // bare weekday: today if still ahead, else the next one
 	dkNextWeekday // "next friday": strictly after today
 	dkNextWeek
-	dkAbs     // explicit calendar date (year may be unset)
-	dkRelDays // "in N days/weeks": keeps the current clock
-	dkRelDur  // "in N minutes/hours": absolute offset from now
+	dkEarlyNextWeek // "early next week": the day after NextWeekDay
+	dkAbs           // explicit calendar date (year may be unset)
+	dkRelDays       // "in N days/weeks": keeps the current clock
+	dkRelDur        // "in N minutes/hours": absolute offset from now
 )
 
 type datePart struct {
@@ -84,16 +85,25 @@ type recurPart struct {
 // parseWhen finds the first time phrase in tokens and returns the due time
 // (UTC), RRULE and the remaining tokens. Quoted tokens are never consumed.
 func parseWhen(tokens []token, now time.Time, cfg Config) (due *time.Time, rrule string, rest []token) {
-	loc := cfg.Loc
-	if loc == nil {
-		loc = time.UTC
+	p, ok := findPhrase(tokens)
+	if !ok {
+		return nil, "", nil
 	}
-	now = now.In(loc)
+	start := phraseStart(tokens, p)
+	rest = append(rest, tokens[:start]...)
+	rest = append(rest, tokens[p.start+p.n:]...)
+	if rest == nil {
+		rest = []token{}
+	}
+	t, rrule := resolvePhrase(p, now, cfg)
+	u := t.UTC()
+	return &u, rrule, rest
+}
 
-	// The first strong phrase wins. A weak one ("at 5" on its own) is only
-	// used when no strong phrase exists anywhere in the input.
+// findPhrase returns the time phrase to use: the first strong one, else the
+// first weak one ("at 5" on its own is only used when nothing stronger exists).
+func findPhrase(tokens []token) (phrase, bool) {
 	var weak *phrase
-	var best *phrase
 	for i := range tokens {
 		if tokens[i].Quoted {
 			continue
@@ -104,56 +114,59 @@ func parseWhen(tokens []token, now time.Time, cfg Config) (due *time.Time, rrule
 		}
 		p.start = i
 		if p.strong() {
-			best = &p
-			break
+			return p, true
 		}
 		if weak == nil {
 			weak = &p
 		}
 	}
-	if best == nil {
-		best = weak
+	if weak == nil {
+		return phrase{}, false
 	}
-	if best == nil {
-		return nil, "", nil
-	}
-	p := *best
+	return *weak, true
+}
 
-	start := p.start
-	if start > 0 && !tokens[start-1].Quoted && isConnector(tokens[start-1].Text) {
-		start--
+// phraseStart widens the phrase to take a connector ("by", "on", "at", "for")
+// right before it.
+func phraseStart(tokens []token, p phrase) int {
+	if p.start > 0 && !tokens[p.start-1].Quoted && isConnector(tokens[p.start-1].Text) {
+		return p.start - 1
 	}
-	rest = append(rest, tokens[:start]...)
-	rest = append(rest, tokens[p.start+p.n:]...)
-	if rest == nil {
-		rest = []token{}
+	return p.start
+}
+
+// resolvePhrase turns a phrase into a local time and an RRULE ("" if none).
+func resolvePhrase(p phrase, now time.Time, cfg Config) (time.Time, string) {
+	loc := cfg.Loc
+	if loc == nil {
+		loc = time.UTC
 	}
+	now = now.In(loc)
 
 	var clock *Clock
 	if p.clock != nil {
 		c := *p.clock
+		if p.ckind == ckEndOfDay && cfg.EndOfDay != (Clock{}) {
+			c = cfg.EndOfDay
+		}
 		// "tonight at 9" means 21:00 unless am was given explicitly.
-		if p.date != nil && p.date.kind == dkTonight && p.ckind != ckExplicit && c.Hour < 12 {
+		if p.date != nil && p.date.kind == dkTonight && p.ckind != ckExplicit && p.ckind != ckEndOfDay && c.Hour < 12 {
 			c.Hour += 12
 		}
 		clock = &c
 	}
-	var t time.Time
 	switch {
 	case p.rec != nil:
 		c := cfg.DefaultTime
 		if clock != nil {
 			c = *clock
 		}
-		t = firstOccurrence(*p.rec, c, now, loc)
-		rrule = p.rec.rule
+		return firstOccurrence(*p.rec, c, now, loc), p.rec.rule
 	case p.date != nil:
-		t = resolveDate(*p.date, clock, now, cfg, loc)
+		return resolveDate(*p.date, clock, now, cfg, loc), ""
 	default:
-		t = clockOnly(*clock, now, loc)
+		return clockOnly(*clock, now, loc), ""
 	}
-	u := t.UTC()
-	return &u, rrule, rest
 }
 
 // phrase is one recognised time phrase: tokens[start:start+n].
@@ -230,6 +243,11 @@ func matchDate(toks []token, i int) (datePart, int, bool) {
 	if !ok {
 		return datePart{}, 0, false
 	}
+	if toks[i].prose {
+		if d, k, ok := matchProseDate(toks, i, w); ok {
+			return d, k, true
+		}
+	}
 	switch w {
 	case "today":
 		return datePart{kind: dkToday}, 1, true
@@ -253,7 +271,7 @@ func matchDate(toks []token, i int) (datePart, int, bool) {
 	if wd, ok := weekdayNames[w]; ok {
 		if weekdayAbbrevs[w] {
 			prev, _ := word(toks, i-1)
-			if _, _, _, hasClock := matchClock(toks, i+1); prev != "on" && !hasClock {
+			if _, _, _, hasClock := matchClock(toks, i+1); prev != "on" && !(prev == "by" && toks[i].prose) && !hasClock {
 				return datePart{}, 0, false
 			}
 		}
@@ -293,31 +311,116 @@ func matchDate(toks []token, i int) (datePart, int, bool) {
 	return datePart{}, 0, false
 }
 
-// matchRelative handles "in N unit", "in an hour" and "in a minute".
+// matchProseDate recognises the date phrases only FindWhen knows: "early
+// next week", "later this week", "this week", "eow" and "[the] end of [the]
+// week". w is toks[i] lowercased.
+func matchProseDate(toks []token, i int, w string) (datePart, int, bool) {
+	switch w {
+	case "early":
+		if n, _ := word(toks, i+1); n == "next" {
+			if wk, _ := word(toks, i+2); wk == "week" {
+				return datePart{kind: dkEarlyNextWeek}, 3, true
+			}
+		}
+		return datePart{}, 0, false
+	case "later":
+		if n, _ := word(toks, i+1); n == "this" {
+			if wk, _ := word(toks, i+2); wk == "week" {
+				return endOfWeek, 3, true
+			}
+		}
+		return datePart{}, 0, false
+	case "this":
+		if wk, _ := word(toks, i+1); wk == "week" {
+			return endOfWeek, 2, true
+		}
+		return datePart{}, 0, false
+	case "eow":
+		return endOfWeek, 1, true
+	case "the", "end":
+		if k := matchEndOfWeek(toks, i); k > 0 {
+			return endOfWeek, k, true
+		}
+		return datePart{}, 0, false
+	}
+	return datePart{}, 0, false
+}
+
+// endOfWeek is "this week", "later this week" and "end of the week": the
+// Friday of this week, by the bare-weekday rules.
+var endOfWeek = datePart{kind: dkWeekday, wd: time.Friday}
+
+// matchEndOfWeek recognises "[the] end of [the] week" at toks[i] and returns
+// the number of tokens consumed (0 = none).
+func matchEndOfWeek(toks []token, i int) int {
+	pos := i
+	if w, _ := word(toks, pos); w == "the" {
+		pos++
+	}
+	if w, _ := word(toks, pos); w != "end" {
+		return 0
+	}
+	if w, _ := word(toks, pos+1); w != "of" {
+		return 0
+	}
+	pos += 2
+	if w, _ := word(toks, pos); w == "the" {
+		pos++
+	}
+	if w, _ := word(toks, pos); w != "week" {
+		return 0
+	}
+	return pos + 1 - i
+}
+
+// vagueCounts are the counts in "in a couple of days" and "in a few days".
+var vagueCounts = map[string]int{"couple": 2, "few": 3}
+
+// matchRelative handles "in N unit", "in an hour", "in a minute",
+// and, in prose only, "in a couple of days" and "in a few days".
 func matchRelative(toks []token, i int) (datePart, int, bool) {
-	cnt, ok := word(toks, i+1)
+	pos := i + 1
+	cnt, ok := word(toks, pos)
 	if !ok {
 		return datePart{}, 0, false
 	}
 	n := 1
-	if countRe.MatchString(cnt) {
+	switch {
+	case countRe.MatchString(cnt):
 		n, _ = strconv.Atoi(cnt)
-	} else if cnt != "a" && cnt != "an" {
+		pos++
+	case cnt == "a" || cnt == "an":
+		pos++
+		if v, _ := word(toks, pos); vagueCounts[v] > 0 && toks[pos].prose {
+			n = vagueCounts[v]
+			pos++
+			if of, _ := word(toks, pos); of == "of" {
+				pos++
+			}
+		}
+	case vagueCounts[cnt] > 0 && toks[pos].prose:
+		n = vagueCounts[cnt]
+		pos++
+		if of, _ := word(toks, pos); of == "of" {
+			pos++
+		}
+	default:
 		return datePart{}, 0, false
 	}
-	unit, ok := word(toks, i+2)
+	unit, ok := word(toks, pos)
 	if !ok {
 		return datePart{}, 0, false
 	}
+	k := pos + 1 - i
 	switch unit {
 	case "m", "min", "mins", "minute", "minutes":
-		return datePart{kind: dkRelDur, dur: time.Duration(n) * time.Minute}, 3, true
+		return datePart{kind: dkRelDur, dur: time.Duration(n) * time.Minute}, k, true
 	case "h", "hr", "hrs", "hour", "hours":
-		return datePart{kind: dkRelDur, dur: time.Duration(n) * time.Hour}, 3, true
+		return datePart{kind: dkRelDur, dur: time.Duration(n) * time.Hour}, k, true
 	case "d", "day", "days":
-		return datePart{kind: dkRelDays, days: n}, 3, true
+		return datePart{kind: dkRelDays, days: n}, k, true
 	case "w", "week", "weeks":
-		return datePart{kind: dkRelDays, days: 7 * n}, 3, true
+		return datePart{kind: dkRelDays, days: 7 * n}, k, true
 	}
 	return datePart{}, 0, false
 }
@@ -384,10 +487,13 @@ func resolveDate(dp datePart, clock *Clock, now time.Time, cfg Config, loc *time
 			off = 7
 		}
 		return at(loc, y, m, d+off, pick(cfg.DefaultTime))
-	case dkNextWeek:
+	case dkNextWeek, dkEarlyNextWeek:
 		off := (int(cfg.NextWeekDay) - int(now.Weekday()) + 7) % 7
 		if off == 0 {
 			off = 7
+		}
+		if dp.kind == dkEarlyNextWeek {
+			off++
 		}
 		return at(loc, y, m, d+off, pick(cfg.NextWeekTime))
 	default: // dkAbs

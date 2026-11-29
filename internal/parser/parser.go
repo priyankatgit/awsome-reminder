@@ -15,6 +15,7 @@ type Config struct {
 	DefaultTime  Clock        // time used when a date has no time (09:00)
 	NextWeekDay  time.Weekday // weekday meant by "next week" (Monday)
 	NextWeekTime Clock        // time used for "next week" (09:00)
+	EndOfDay     Clock        // "eod", "cob", "end of day"; zero means 17:00
 }
 
 // Result is the outcome of parsing one input line.
@@ -34,6 +35,10 @@ type Result struct {
 type token struct {
 	Text   string
 	Quoted bool
+	// prose is set by FindWhen: the word comes from a sentence, where the
+	// promise phrases ("cob", "this week", "in a few days"…) are recognised.
+	// Parse never sets it, so quick-capture parses are unchanged.
+	prose bool
 }
 
 // prefixes are stripped (case-insensitively) from the very start of the input,

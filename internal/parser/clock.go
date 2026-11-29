@@ -41,14 +41,15 @@ func matchClock(toks []token, i int) (Clock, int, clockKind, bool) {
 	if !ok {
 		return Clock{}, 0, 0, false
 	}
+	if k := matchEndOfDay(toks, pos); k > 0 {
+		return defaultEndOfDay, pos - i + k, ckEndOfDay, true
+	}
 	n := pos - i + 1
 	switch w {
 	case "noon":
 		return Clock{12, 0}, n, ckExplicit, true
 	case "midnight":
 		return Clock{0, 0}, n, ckExplicit, true
-	case "eod":
-		return Clock{17, 0}, n, ckExplicit, true
 	}
 	if m := ampmRe.FindStringSubmatch(w); m != nil {
 		c, k, ok := ampmClock(m[1], m[2], m[3], n)
@@ -84,6 +85,49 @@ func matchClock(toks []token, i int) (Clock, int, clockKind, bool) {
 	return Clock{}, 0, 0, false
 }
 
+// defaultEndOfDay is "eod" when Config.EndOfDay is unset.
+var defaultEndOfDay = Clock{17, 0}
+
+// matchEndOfDay recognises "eod" at toks[i] and, in prose only, "cob",
+// "eob", "[the] end of [the] day", "[the] end of [the] business" and
+// "[the] close of business". It returns the number of tokens consumed
+// (0 = none).
+func matchEndOfDay(toks []token, i int) int {
+	w, ok := word(toks, i)
+	if !ok {
+		return 0
+	}
+	if w == "eod" {
+		return 1
+	}
+	if !toks[i].prose {
+		return 0
+	}
+	if w == "cob" || w == "eob" {
+		return 1
+	}
+	pos := i
+	if w == "the" {
+		pos++
+	}
+	first, _ := word(toks, pos)
+	if first != "end" && first != "close" {
+		return 0
+	}
+	if of, _ := word(toks, pos+1); of != "of" {
+		return 0
+	}
+	pos += 2
+	if the, _ := word(toks, pos); the == "the" {
+		pos++
+	}
+	switch last, _ := word(toks, pos); {
+	case last == "business", first == "end" && last == "day":
+		return pos + 1 - i
+	}
+	return 0
+}
+
 func ampmClock(hs, ms, ampm string, n int) (Clock, int, bool) {
 	h, _ := strconv.Atoi(hs)
 	min := 0
@@ -104,8 +148,9 @@ func ampmClock(hs, ms, ampm string, n int) (Clock, int, bool) {
 type clockKind int
 
 const (
-	ckExplicit  clockKind = iota // am/pm, noon, midnight, eod
+	ckExplicit  clockKind = iota // am/pm, noon, midnight
 	ckPlain                      // "at 17:30"
 	ckBareColon                  // "9:30": only counts next to a date or recurrence
 	ckWeakAt                     // "at 5": only counts when nothing stronger exists
+	ckEndOfDay                   // eod, cob, end of day: Config.EndOfDay
 )
