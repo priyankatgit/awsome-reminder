@@ -103,9 +103,9 @@ export interface Day {
     "counts": Counts;
 
     /**
-     * DayStart and DayEnd bound the timeline: whole hours from an hour
-     * before the first timed meeting to an hour after the last, within
-     * today; 09:00 to 18:00 without meetings.
+     * DayStart and DayEnd bound the timeline: whole hours covering the
+     * working day and from an hour before the first timed meeting to an hour
+     * after the last, within today; 09:00 to 18:00 without meetings.
      */
     "dayStart": string;
     "dayEnd": string;
