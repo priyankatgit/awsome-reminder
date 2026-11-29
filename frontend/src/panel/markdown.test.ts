@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { renderMarkdown, toggleChecklistLine } from "./markdown";
+import { attLinkId, renderMarkdown, toggleChecklistLine } from "./markdown";
 
 const ID = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
@@ -126,5 +126,18 @@ describe("toggleChecklistLine", () => {
   it("returns md unchanged for an index that isn't there", () => {
     expect(toggleChecklistLine("- [ ] a", 1)).toBe("- [ ] a");
     expect(toggleChecklistLine("- [ ] a", -1)).toBe("- [ ] a");
+  });
+});
+
+describe("transcript links", () => {
+  it("renders [Transcript](att:<id>) as an in-page link", async () => {
+    const ID = "01JD00000000000000000000M1";
+    const root = document.createElement("div");
+    root.innerHTML = await renderMarkdown(`[Transcript](att:${ID}) and [bad](att:../x)`);
+    const links = root.querySelectorAll("a");
+    expect(links.length).toBe(1);
+    expect(links[0].getAttribute("href")).toBe(`#att-${ID}`);
+    expect(attLinkId(links[0].getAttribute("href")!)).toBe(ID);
+    expect(attLinkId("#att-nope")).toBeNull();
   });
 });

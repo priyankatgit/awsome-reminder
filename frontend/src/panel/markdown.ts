@@ -12,6 +12,14 @@ const ULID = "[0-9A-HJKMNP-TV-Z]{26}";
 const ATT_REF = new RegExp(`^att:(${ULID})$`);
 const ATT_SRC = new RegExp(`^/att/${ULID}$`);
 const SAFE_HREF = /^(https?:\/\/|mailto:)/i;
+// A link to a text attachment (a meeting transcript), `[Transcript](att:<ULID>)`,
+// renders with this in-page href; the panel opens its Transcript section.
+const ATT_HREF = new RegExp(`^#att-${ULID}$`);
+
+/** The attachment ID of an in-page transcript link's href, or null. */
+export function attLinkId(href: string): string | null {
+  return ATT_HREF.test(href) ? href.slice(5) : null;
+}
 
 const ALLOWED_TAGS = [
   "a", "blockquote", "br", "code", "del", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "img", "input",
@@ -34,6 +42,8 @@ async function load(): Promise<Render> {
     renderer: {
       html: () => "", // raw HTML is stripped, block and inline
       link(token) {
+        const att = ATT_REF.exec(token.href);
+        if (att) return `<a href="#att-${att[1]}">${this.parser.parseInline(token.tokens)}</a>`;
         // false falls back to marked's own link renderer
         return SAFE_HREF.test(token.href) ? false : this.parser.parseInline(token.tokens);
       },
@@ -50,7 +60,7 @@ async function load(): Promise<Render> {
   const purify = createDOMPurify(window);
   purify.addHook("uponSanitizeAttribute", (node, data) => {
     const v = data.attrValue.trim();
-    if (data.attrName === "href" && !SAFE_HREF.test(v)) data.keepAttr = false;
+    if (data.attrName === "href" && !SAFE_HREF.test(v) && !ATT_HREF.test(v)) data.keepAttr = false;
     if (data.attrName === "src" && !(node.nodeName === "IMG" && ATT_SRC.test(v))) data.keepAttr = false;
     if (data.attrName === "type" && v.toLowerCase() !== "checkbox") data.keepAttr = false;
   });
