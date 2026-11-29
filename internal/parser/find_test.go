@@ -31,6 +31,7 @@ func TestFindWhen(t *testing.T) {
 		{"by Friday, if all goes well", "by Friday", "2026-11-27 09:00", false},
 		{"(next week)", "next week", "2026-11-30 09:00", false},
 		{"in 2 hours", "in 2 hours", "2026-11-25 12:00", true},
+		{"send it tonight", "tonight", "2026-11-25 20:00", true},
 		{"at 3pm today", "at 3pm today", "2026-11-25 15:00", true},
 		{"on Monday's call", "", "", false},
 	}

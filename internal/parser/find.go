@@ -12,9 +12,9 @@ type When struct {
 	Phrase string
 	// Due is the resolved time, in UTC.
 	Due time.Time
-	// HasTime reports whether the phrase fixed a time of day: a clock,
-	// an end-of-day word (EOD, COB) or a minutes/hours offset. When false the
-	// clock in Due is the config default and callers may replace it.
+	// HasTime reports whether the phrase fixed a time of day: a clock, an
+	// end-of-day word (EOD, COB), "tonight" or a minutes/hours offset. When
+	// false the clock in Due is the config default and callers may replace it.
 	HasTime bool
 }
 
@@ -41,6 +41,6 @@ func FindWhen(text string, now time.Time, cfg Config) (When, bool) {
 	start := phraseStart(toks, p)
 	phraseText := strings.Trim(strings.Join(fields[start:p.start+p.n], " "), edgePunct)
 	t, _ := resolvePhrase(p, now, cfg)
-	hasTime := p.clock != nil || (p.date != nil && p.date.kind == dkRelDur)
+	hasTime := p.clock != nil || (p.date != nil && (p.date.kind == dkRelDur || p.date.kind == dkTonight))
 	return When{Phrase: phraseText, Due: t.UTC(), HasTime: hasTime}, true
 }

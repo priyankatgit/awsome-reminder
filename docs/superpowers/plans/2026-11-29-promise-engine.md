@@ -24,17 +24,19 @@
 ## Rulings (builder calls)
 
 1. **`EOD` config.** `parser.Config` gains `EndOfDay Clock`; the zero value means 17:00, so `Parse` keeps today's "eod = 17:00". `settings.ParserConfig` is not changed here (the capture box's "eod" stays 17:00); the outlook follow-up may pass the setting.
-2. **New phrases** (all also reachable from `Parse`, which is fine: these inputs parsed as plain text before):
-   - clocks: `eod`, `cob`, `eob`, `end of day`, `end of the day`, `end of business`, `close of business`, each with an optional leading `the` → `EndOfDay`;
+2. **New phrases are recognised only by `FindWhen`** (a `prose` flag on its tokens), never by `Parse`, so quick-capture parses cannot change (for example "review this week numbers tomorrow" keeps "tomorrow"). `eod` was already in `Parse` and stays there.
+   - clocks: `cob`, `eob`, `end of day`, `end of the day`, `end of business`, `close of business`, each with an optional leading `the` → `EndOfDay`;
    - dates: `later this week`, `this week`, `end of (the) week`, `eow` → Friday of this week (bare-weekday rules); `early next week` → `NextWeekDay` + 1 day (Tuesday by default); `in a couple of days` / `in a couple days` → 2 days; `in a few days` → 3 days (also hours);
-   - `by <weekday abbrev>` now counts, like `on <abbrev>`.
-3. **`FindWhen` trims edge punctuation** (`.,;:!?()"'`) from each token before matching ("by Friday." works); `Parse` does not, so its results are unchanged.
-4. **HasTime** is true when the phrase names a clock (including EOD/COB) or a minutes/hours offset. Otherwise the due is moved to end of day on the resolved date; if that is before `SentOn` (said after end of day), the parser's time is kept.
+   - `by <weekday abbrev>` ("by Tue") counts, like `on <abbrev>`.
+3. **`FindWhen` trims edge punctuation** (`.,;:!?()[]"'`) from each token before matching ("by Friday." works); `Parse` does not.
+4. **HasTime** is true when the phrase names a clock (including EOD/COB), "tonight" (20:00, after the working day) or a minutes/hours offset. Otherwise the due is moved to end of day on the resolved date; if that is before `SentOn` (said after end of day), the parser's time is kept.
 5. **Promise parsing config:** the engine parses with `DefaultTime = NextWeekTime = EndOfDay`, so "on Monday" said on a Monday morning means today at end of day.
 6. **Time phrase search:** in the words after the commitment marker first, then the words before it ("By EOD I will…").
 7. **One item per email:** `Pick` returns the earliest-due candidate (ties: first in the email).
 8. **Confirmer errors / mismatched verdict count:** `Detect` returns the rules-only result *and* the error, so the caller can log and carry on.
 9. **Verdict when_phrase:** when non-empty and the parser resolves it, it replaces the rule phrase; otherwise the rule phrase stays.
+10. **Filler and non-commitments:** "will do", "I'll keep you posted", "I'll let you know" and "I'll be in touch" with nothing after are filler; "I'll be out / closed / travelling" (a state), "I will need/want/see…", "won't", "will not" are not commitments. A subject-less "will" or "let me" must be followed by an action verb from a fixed list. A "will" whose subject is someone else ("Sam will…", "you'll…") never counts, nor does a later "and will" in that sentence. A reporting verb with someone else as its subject before the marker ("Sam confirmed that we will…") rejects the sentence.
+11. **Conditionals:** "if" (except after check/see/confirm/know/ask… where it means "whether"), "unless", "in case", "should you", and "once/when/after/until you" reject the sentence.
 
 ## Review Focus
 
@@ -45,6 +47,10 @@
 5. Hard-wrapped plain text ("I will send the details\nby tomorrow.") keeps its time phrase.
 
 Each has a test in Task 2 or Task 3.
+
+## Results
+
+- Fixture set: 62 made-up sentences, **60/62 correct (96.8%)**. The two known misses are first-person-in-practice promises with another subject ("It will be ready by Friday.", "Our team will send the revised SOW on Monday."); the rules take only I/we commitments by design, and the model can catch these. `TestFixtures` fails if the set of misses changes, so the list stays honest.
 
 ---
 
@@ -76,7 +82,7 @@ Each has a test in Task 2 or Task 3.
 
 ### Task 2: `internal/promise` text pipeline
 
-**Files:** Create `internal/promise/strip.go`, `split.go`, `rules.go`, `what.go`, and their `_test.go`.
+**Files:** Create `internal/promise/text.go` (StripQuoted, Sentences), `rules.go` (the rule pass), `what.go`; tests in `promise_test.go`.
 
 **Interfaces:**
 - `func StripQuoted(body string) string` — cuts at the first line that is `From:`, `-----Original Message-----`, an underscore separator (`____…`), `-------- Forwarded message --------`, `Begin forwarded message:`, a `-- ` signature line, or `On … wrote:` (on one line, or across two); drops `>` lines.
@@ -90,7 +96,7 @@ Each has a test in Task 2 or Task 3.
 
 ### Task 3: Candidates, due dates, `Pick`, `Confirmer`, fixture set
 
-**Files:** Create `internal/promise/promise.go`, `promise_test.go`, `fixtures_test.go`.
+**Files:** Create `internal/promise/promise.go`, `fixtures_test.go`; extend `promise_test.go`.
 
 **Interfaces:**
 ```go
