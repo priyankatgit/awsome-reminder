@@ -1,0 +1,280 @@
+// My day (the list window's second view): the header line, the morning
+// rule and the meetings timeline. The due and waiting rows are list rows;
+// list.ts renders them with the row component, so they act like the list's.
+// Follows docs/superpowers/specs/2026-11-29-my-day-design.md.
+import type { CalendarState, Meeting, MyDay, MyDayCounts } from "./api";
+import { el } from "./dom";
+import { icons } from "./icons";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+/** The view the list window shows. */
+export type ListMode = "list" | "myday";
+
+/** The focus ID that opens the list on My day (internal/app MyDayFocus). */
+export const MY_DAY_FOCUS = "myday";
+
+/** My day opens by itself before this hour on working days. */
+const MORNING_UNTIL_HOUR = 12;
+
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** "4 meetings · 3 due · 2 waiting · 1 promise", the zero counts left out; "Nothing due today" when all are zero. */
+export function headerLine(c: MyDayCounts): string {
+  const parts: string[] = [];
+  if (c.meetings > 0) parts.push(plural(c.meetings, "meeting", "meetings"));
+  if (c.due > 0) parts.push(`${c.due} due`);
+  if (c.waiting > 0) parts.push(`${c.waiting} waiting`);
+  if (c.promises > 0) parts.push(plural(c.promises, "promise", "promises"));
+  return parts.length ? parts.join(" · ") : "Nothing due today";
+}
+
+/** Whether the list window opens on My day: a working day, before noon. */
+export function shouldOpenMyDay(now: Date, workDays: string[]): boolean {
+  return now.getHours() < MORNING_UNTIL_HOUR && workDays.includes(WEEKDAYS[now.getDay()]);
+}
+
+function pad(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+/** "09:30". */
+export function clock(d: Date): string {
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** "13:30–16:00". */
+export function clockRange(a: Date, b: Date): string {
+  return `${clock(a)}–${clock(b)}`;
+}
+
+/** "15m", "1h", "1h 30m". */
+export function durationLabel(ms: number): string {
+  const min = Math.max(1, Math.round(ms / MINUTE));
+  if (min < 60) return `${min}m`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m ? `${h}h ${m}m` : `${h}h`;
+}
+
+const dateLabel = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
+
+/** "Mon 30 Nov". */
+export function dayLabel(d: Date): string {
+  return dateLabel.format(d).replace(",", "");
+}
+
+/** A meeting placed on the rail: top and height are fractions of it. */
+export interface Block {
+  meeting: Meeting;
+  top: number;
+  height: number;
+  /** Side-by-side position among the meetings it overlaps. */
+  lane: number;
+  lanes: number;
+}
+
+const ms = (iso: string) => new Date(iso).getTime();
+
+/**
+ * Places the timed meetings on a rail from start to end, clipped to it.
+ * Meetings that overlap (directly or through a chain) share a cluster and
+ * sit side by side: each takes the first lane free at its start, and every
+ * meeting of a cluster is as wide as the cluster's lane count allows.
+ */
+export function layoutMeetings(meetings: Meeting[], start: Date, end: Date): Block[] {
+  const s = start.getTime();
+  const span = end.getTime() - s;
+  if (span <= 0) return [];
+  const timed = meetings
+    .filter((m) => !m.allDay && ms(m.end) > s && ms(m.start) < end.getTime())
+    .sort((a, b) => ms(a.start) - ms(b.start) || ms(a.end) - ms(b.end));
+  const out: Block[] = [];
+  let cluster: Block[] = [];
+  let laneEnds: number[] = [];
+  let clusterEnd = -Infinity;
+  const close = () => {
+    for (const b of cluster) b.lanes = laneEnds.length;
+    cluster = [];
+    laneEnds = [];
+  };
+  for (const m of timed) {
+    const a = Math.max(ms(m.start), s);
+    const b = Math.min(ms(m.end), end.getTime());
+    if (a >= clusterEnd) close();
+    let lane = laneEnds.findIndex((e) => e <= a);
+    if (lane < 0) {
+      lane = laneEnds.length;
+      laneEnds.push(b);
+    } else {
+      laneEnds[lane] = b;
+    }
+    clusterEnd = Math.max(clusterEnd, b);
+    const block: Block = { meeting: m, top: (a - s) / span, height: (b - a) / span, lane, lanes: 1 };
+    cluster.push(block);
+    out.push(block);
+  }
+  close();
+  return out;
+}
+
+/** Where now sits on the rail (0..1), or null outside it. */
+export function nowFraction(now: Date, start: Date, end: Date): number | null {
+  const span = end.getTime() - start.getTime();
+  const at = now.getTime() - start.getTime();
+  if (span <= 0 || at < 0 || at > span) return null;
+  return at / span;
+}
+
+/** The meeting in progress or next: the first timed one not yet ended. */
+export function nextMeeting(meetings: Meeting[], now: Date): Meeting | null {
+  const t = now.getTime();
+  return (
+    meetings
+      .filter((m) => !m.allDay && ms(m.end) > t)
+      .sort((a, b) => ms(a.start) - ms(b.start))[0] ?? null
+  );
+}
+
+/** A line shown when the calendar can't show (all of) today's meetings. */
+export interface CalendarNote {
+  text: string;
+  sub?: string;
+  /** Offer a Settings link (the calendar is switched off). */
+  settings?: boolean;
+}
+
+/** What the timeline says about the calendar (ruling 2 of the plan); null when the meetings speak for themselves. */
+export function calendarNote(state: CalendarState, hasMeetings: boolean): CalendarNote | null {
+  switch (state) {
+    case "ok":
+      return hasMeetings ? null : { text: "No meetings today" };
+    case "outlookClosed":
+      return hasMeetings
+        ? { text: "Saved earlier today", sub: "Open classic Outlook to see changes." }
+        : { text: "Open classic Outlook to see your meetings" };
+    case "off":
+      return { text: "Calendar is off", settings: true };
+    default:
+      return { text: "Calendar is off", sub: "Your Outlook meetings will show here." };
+  }
+}
+
+/** Whether a meeting has a link Join can open (OpenURL allows http and https). */
+export function joinable(m: Meeting, now: Date): boolean {
+  return /^https?:\/\//i.test(m.joinUrl ?? "") && ms(m.end) > now.getTime();
+}
+
+export interface TimelineActions {
+  join: (m: Meeting) => void;
+  settings: () => void;
+}
+
+function setVar(node: HTMLElement, name: string, value: number): void {
+  node.style.setProperty(name, String(value));
+}
+
+/** Draws the timeline column: the calendar note, all-day events and the rail with meetings, free gaps and the now-line. */
+export function renderTimeline(box: HTMLElement, day: MyDay, now: Date, act: TimelineActions): void {
+  const parts: HTMLElement[] = [el("h2", "myday-col-head", "Today")];
+  const timed = day.meetings.filter((m) => !m.allDay);
+  const note = calendarNote(day.calendar, day.meetings.length > 0);
+  if (note) {
+    const n = el("div", "myday-note");
+    n.setAttribute("role", "status");
+    const icon = el("span", "myday-note-icon");
+    icon.innerHTML = icons.calendarDay;
+    icon.setAttribute("aria-hidden", "true");
+    const body = el("div", "myday-note-body");
+    body.append(el("p", "myday-note-text", note.text));
+    if (note.sub) body.append(el("p", "myday-note-sub", note.sub));
+    if (note.settings) {
+      const link = el("button", "btn btn-ghost myday-note-btn", "Settings");
+      link.type = "button";
+      link.addEventListener("click", act.settings);
+      body.append(link);
+    }
+    n.append(icon, body);
+    parts.push(n);
+  }
+  for (const m of day.meetings.filter((x) => x.allDay)) {
+    const a = el("div", "myday-allday");
+    a.append(el("span", "myday-allday-label", "All day"), el("span", "myday-allday-text", m.subject));
+    parts.push(a);
+  }
+  if (timed.length) parts.push(rail(day, timed, now, act));
+  box.replaceChildren(...parts);
+}
+
+function rail(day: MyDay, timed: Meeting[], now: Date, act: TimelineActions): HTMLElement {
+  const start = new Date(day.dayStart);
+  const end = new Date(day.dayEnd);
+  const span = end.getTime() - start.getTime();
+  const r = el("div", "myday-rail");
+  setVar(r, "--hours", span / HOUR);
+  const frac = (t: number) => (t - start.getTime()) / span;
+
+  for (let t = start.getTime(); t <= end.getTime(); t += HOUR) {
+    const h = el("span", "myday-hour", clock(new Date(t)));
+    h.setAttribute("aria-hidden", "true");
+    setVar(h, "--top", frac(t));
+    r.append(h);
+  }
+  for (const g of day.gaps) {
+    const a = Math.max(ms(g.start), start.getTime());
+    const b = Math.min(ms(g.end), end.getTime());
+    if (b <= a) continue;
+    const gap = el("div", "myday-gap", `Free ${clockRange(new Date(ms(g.start)), new Date(ms(g.end)))}`);
+    gap.classList.toggle("is-past", ms(g.end) <= now.getTime());
+    setVar(gap, "--top", frac(a));
+    setVar(gap, "--height", (b - a) / span);
+    r.append(gap);
+  }
+  const next = nextMeeting(timed, now);
+  const list = el("ul", "myday-meetings");
+  list.setAttribute("aria-label", "Meetings");
+  for (const b of layoutMeetings(timed, start, end)) {
+    const m = b.meeting;
+    const s = new Date(m.start);
+    const e = new Date(m.end);
+    const li = el("li", "myday-meeting");
+    li.dataset.key = m.key;
+    li.classList.toggle("is-past", e.getTime() <= now.getTime());
+    li.classList.toggle("is-next", m === next);
+    setVar(li, "--top", b.top);
+    setVar(li, "--height", b.height);
+    setVar(li, "--lane", b.lane);
+    setVar(li, "--lanes", b.lanes);
+    const t = el("time", "myday-meeting-time", clock(s));
+    t.dateTime = s.toISOString();
+    const subject = el("span", "myday-meeting-subject", m.subject || "(no subject)");
+    subject.title = [m.subject, m.location].filter(Boolean).join(" · ");
+    li.append(t, subject, el("span", "myday-meeting-dur", durationLabel(e.getTime() - s.getTime())));
+    if (m === next) li.append(el("span", "sr-only", " (next)"));
+    if (joinable(m, now)) {
+      const join = el("button", "btn myday-join");
+      join.type = "button";
+      join.innerHTML = icons.video;
+      join.append(el("span", undefined, "Join"));
+      join.setAttribute("aria-label", `Join ${m.subject || "meeting"}`);
+      join.classList.add(m === next ? "btn-primary" : "btn-ghost");
+      join.addEventListener("click", () => act.join(m));
+      li.append(join);
+    }
+    list.append(li);
+  }
+  r.append(list);
+  const at = nowFraction(now, start, end);
+  if (at !== null) {
+    const line = el("div", "myday-now");
+    setVar(line, "--top", at);
+    line.append(el("span", "myday-now-label", `now ${clock(now)}`));
+    r.append(line);
+  }
+  return r;
+}

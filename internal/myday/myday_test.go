@@ -154,7 +154,8 @@ func TestBounds(t *testing.T) {
 	}{
 		{"none", nil, at(9, 0), at(18, 0)},
 		{"rounded out", []Meeting{meeting("a", 8, 15, 8, 45), meeting("b", 16, 10, 17, 0)}, at(7, 0), at(18, 0)},
-		{"exact hours", []Meeting{meeting("a", 10, 0, 11, 0)}, at(9, 0), at(12, 0)},
+		{"covers the working day", []Meeting{meeting("a", 10, 0, 11, 0)}, at(9, 0), at(18, 0)},
+		{"late meeting", []Meeting{meeting("a", 18, 0, 19, 0)}, at(9, 0), at(20, 0)},
 		{"clamped to today", []Meeting{meeting("a", 0, 30, 1, 0), meeting("b", 23, 0, 24+1, 0)}, at(0, 0), at(24, 0)},
 		{"all-day only", []Meeting{{Key: "x", Start: at(0, 0), End: at(24, 0), AllDay: true}}, at(9, 0), at(18, 0)},
 	}

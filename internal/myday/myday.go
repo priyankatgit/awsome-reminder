@@ -47,9 +47,9 @@ type Day struct {
 	// (default time to end of day); none without meetings.
 	Gaps   []Gap  `json:"gaps"`
 	Counts Counts `json:"counts"`
-	// DayStart and DayEnd bound the timeline: whole hours from an hour
-	// before the first timed meeting to an hour after the last, within
-	// today; 09:00 to 18:00 without meetings.
+	// DayStart and DayEnd bound the timeline: whole hours covering the
+	// working day and from an hour before the first timed meeting to an hour
+	// after the last, within today; 09:00 to 18:00 without meetings.
 	DayStart time.Time `json:"dayStart"`
 	DayEnd   time.Time `json:"dayEnd"`
 }
@@ -128,29 +128,32 @@ func Build(in Input) Day {
 	sort.SliceStable(timed, func(i, j int) bool { return timed[i].Start.Before(timed[j].Start) })
 	d.Counts.Meetings = len(timed)
 
-	d.DayStart, d.DayEnd = bounds(timed, midnight, tomorrow)
+	workStart := clockOn(midnight, in.Settings.DefaultTime, 9, 0)
+	workEnd := clockOn(midnight, in.Settings.EndOfDay, 17, 30)
+	d.DayStart, d.DayEnd = bounds(timed, workStart, workEnd, midnight, tomorrow)
 	if len(timed) > 0 {
-		start := clockOn(midnight, in.Settings.DefaultTime, 9, 0)
-		end := clockOn(midnight, in.Settings.EndOfDay, 17, 30)
-		d.Gaps = gaps(timed, start, end)
+		d.Gaps = gaps(timed, workStart, workEnd)
 	}
 	return d
 }
 
 // bounds is the timeline's span (see Day.DayStart). timed is sorted by start.
-func bounds(timed []Meeting, midnight, tomorrow time.Time) (time.Time, time.Time) {
+func bounds(timed []Meeting, workStart, workEnd, midnight, tomorrow time.Time) (time.Time, time.Time) {
 	if len(timed) == 0 {
 		return midnight.Add(9 * time.Hour), midnight.Add(18 * time.Hour)
 	}
-	first := timed[0].Start
-	last := timed[0].End
+	first := timed[0].Start.Add(-time.Hour)
+	if workStart.Before(first) {
+		first = workStart
+	}
+	last := workEnd
 	for _, m := range timed {
-		if m.End.After(last) {
-			last = m.End
+		if e := m.End.Add(time.Hour); e.After(last) {
+			last = e
 		}
 	}
-	start := floorHour(first.Add(-time.Hour))
-	end := ceilHour(last.Add(time.Hour))
+	start := floorHour(first)
+	end := ceilHour(last)
 	if start.Before(midnight) {
 		start = midnight
 	}
