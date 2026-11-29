@@ -67,6 +67,9 @@ type Settings struct {
 	// Mail is the client email watch (Outlook): per-device switches and
 	// shared rules. Only MailService changes it (core.SaveMailSettings).
 	Mail Mail `json:"mail"`
+	// Calendar is the Outlook calendar (My day's meetings, heads-up alerts,
+	// the morning brief). Only CalendarService changes it.
+	Calendar Calendar `json:"calendar"`
 }
 
 // Shared is the subset of Settings that syncs between devices: the reminder
@@ -83,13 +86,14 @@ type Shared struct {
 	PushReplies, PushHideText              bool
 	PushGrace                              time.Duration
 	Mail                                   MailShared
+	Calendar                               CalendarShared
 }
 
 // Shared returns the synced fields.
 func (s Settings) Shared() Shared {
 	return Shared{append([]time.Duration(nil), s.LeadTimes...), s.DefaultTime, s.NextWeekDay, s.NextWeekTime,
 		slices.Clone(s.WorkDays), s.EndOfDay, s.EndOfDaySweep,
-		s.PushEnabled, s.PushServer, s.PushTopic, s.PushReplies, s.PushHideText, s.PushGrace, s.Mail.Shared()}
+		s.PushEnabled, s.PushServer, s.PushTopic, s.PushReplies, s.PushHideText, s.PushGrace, s.Mail.Shared(), s.Calendar.Shared()}
 }
 
 // WithShared returns s with only the shared fields replaced by p.
@@ -100,6 +104,7 @@ func (s Settings) WithShared(p Shared) Settings {
 	s.PushEnabled, s.PushServer, s.PushTopic, s.PushReplies, s.PushHideText, s.PushGrace =
 		p.PushEnabled, p.PushServer, p.PushTopic, p.PushReplies, p.PushHideText, p.PushGrace
 	s.Mail = s.Mail.WithShared(p.Mail)
+	s.Calendar = s.Calendar.WithShared(p.Calendar)
 	return s
 }
 
@@ -118,7 +123,7 @@ func (p Shared) Equal(q Shared) bool {
 		slices.Equal(canonDays(p.WorkDays), canonDays(q.WorkDays)) && p.EndOfDay == q.EndOfDay && p.EndOfDaySweep == q.EndOfDaySweep &&
 		p.PushEnabled == q.PushEnabled && p.PushServer == q.PushServer && p.PushTopic == q.PushTopic &&
 		p.PushReplies == q.PushReplies && p.PushHideText == q.PushHideText && p.PushGrace == q.PushGrace &&
-		p.Mail.Equal(q.Mail)
+		p.Mail.Equal(q.Mail) && p.Calendar == q.Calendar
 }
 
 // wire mirrors Settings with lead times as duration strings.
@@ -151,6 +156,8 @@ type wire struct {
 	SharedUpdatedBy string `json:"sharedUpdatedBy"`
 	// Nil for settings saved before the client email watch: the defaults.
 	Mail *mailWire `json:"mail"`
+	// Nil for settings saved before the calendar: the defaults.
+	Calendar *calendarWire `json:"calendar"`
 }
 
 // MarshalJSON encodes LeadTimes as duration strings such as "1h0m0s".
@@ -158,7 +165,7 @@ func (s Settings) MarshalJSON() ([]byte, error) {
 	grace := s.PushGrace.String()
 	w := wire{s.Hotkey, make([]string, len(s.LeadTimes)), s.DefaultTime, s.NextWeekDay, s.NextWeekTime, s.ExportPath, s.Autostart, &s.ShowPendingCount,
 		&s.ReplyHotkey, slices.Clone(s.WorkDays), &s.EndOfDay, &s.EndOfDaySweep,
-		s.PushEnabled, &s.PushServer, s.PushTopic, &s.PushReplies, s.PushHideText, &grace, nil, s.SharedUpdatedBy, s.Mail.toWire()}
+		s.PushEnabled, &s.PushServer, s.PushTopic, &s.PushReplies, s.PushHideText, &grace, nil, s.SharedUpdatedBy, s.Mail.toWire(), s.Calendar.toWire()}
 	if w.WorkDays == nil {
 		w.WorkDays = []string{}
 	}
@@ -224,7 +231,7 @@ func (s *Settings) UnmarshalJSON(b []byte) error {
 	}
 	*s = Settings{w.Hotkey, leads, w.DefaultTime, w.NextWeekDay, w.NextWeekTime, w.ExportPath, w.Autostart, show,
 		reply, days, eod, sweep,
-		w.PushEnabled, server, w.PushTopic, replies, w.PushHideText, grace, at, w.SharedUpdatedBy, w.Mail.toMail()}
+		w.PushEnabled, server, w.PushTopic, replies, w.PushHideText, grace, at, w.SharedUpdatedBy, w.Mail.toMail(), w.Calendar.toCalendar()}
 	return nil
 }
 
@@ -250,6 +257,7 @@ func Defaults(goos string) Settings {
 		PushServer:       DefaultPushServer,
 		PushGrace:        2 * time.Minute,
 		Mail:             DefaultMail(),
+		Calendar:         DefaultCalendar(),
 	}
 }
 
@@ -354,6 +362,9 @@ func (s Settings) Validate() error {
 		return err
 	}
 	if err := s.Mail.Validate(); err != nil {
+		return err
+	}
+	if err := s.Calendar.Validate(); err != nil {
 		return err
 	}
 	rc, err := hotkey.ParseCombo(s.ReplyHotkey)

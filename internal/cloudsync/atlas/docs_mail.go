@@ -1,6 +1,8 @@
 package atlas
 
 import (
+	"time"
+
 	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"awesome-reminder/internal/settings"
@@ -69,4 +71,16 @@ func rMailProjects(r bson.Raw) []settings.MailProject {
 		out = append(out, settings.MailProject{Key: rStr(d, "key"), Tag: rStr(d, "tag")})
 	}
 	return out
+}
+
+// rCalendar reads the calendar settings; HeadsUp -1 when the document has
+// none (from a device that predates them).
+func rCalendar(r bson.Raw) settings.CalendarShared {
+	if _, ok := r.Lookup("cal_heads_up_ms").AsInt64OK(); !ok {
+		return settings.CalendarShared{HeadsUp: -1}
+	}
+	return settings.CalendarShared{
+		HeadsUp: time.Duration(rInt(r, "cal_heads_up_ms")) * time.Millisecond, SkipSolo: rBool(r, "cal_skip_solo"),
+		MorningBrief: rBool(r, "cal_morning_brief"), MyDayMorning: rBool(r, "cal_my_day_morning"),
+	}
 }

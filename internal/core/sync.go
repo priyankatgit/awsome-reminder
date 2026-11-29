@@ -243,6 +243,11 @@ func (c *Core) ApplyRemoteShared(p settings.Shared, at time.Time, by string) (bo
 		if p.Mail.Grace == 0 {
 			p.Mail = local.Mail.Shared()
 		}
+		// And for the calendar settings: a negative heads-up marks a document
+		// without them.
+		if p.Calendar.HeadsUp < 0 {
+			p.Calendar = local.Calendar.Shared()
+		}
 		next := local.WithShared(p)
 		if next.Mail.Validate() != nil {
 			// Its message can quote a rule's value (a client address): not logged.

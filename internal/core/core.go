@@ -613,6 +613,7 @@ func (c *Core) SaveSettings(s settings.Settings) (note string, err error) {
 		// copy is never saved, so the form can't revert a change made in
 		// the email section while it was open.
 		s.Mail = old.Mail
+		s.Calendar = old.Calendar // likewise CalendarService's
 		if err := s.Validate(); err != nil {
 			return err
 		}

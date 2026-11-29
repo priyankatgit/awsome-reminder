@@ -28,6 +28,7 @@ func TestDefaults(t *testing.T) {
 		PushServer:       "https://ntfy.sh",
 		PushGrace:        2 * time.Minute,
 		Mail:             DefaultMail(),
+		Calendar:         DefaultCalendar(),
 	}
 	if got := Defaults("windows"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v want %+v", got, want)
