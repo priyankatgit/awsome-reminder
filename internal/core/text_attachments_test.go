@@ -136,7 +136,7 @@ func TestSweepRemovesMarkdownFile(t *testing.T) {
 func TestAddMeetingTaskKeepsTextVerbatim(t *testing.T) {
 	e := newEnv(t)
 	due := time.Date(2026, 12, 1, 18, 0, 0, 0, ny)
-	it, err := e.c.AddMeetingTask("Meeting: Teams call (Mon 1 Dec, 11:30)", []string{"meeting"}, &due, "_Transcribing… 0%_")
+	it, err := e.c.AddMeetingTask("", "Meeting: Teams call (Mon 1 Dec, 11:30)", []string{"meeting"}, &due, "_Transcribing… 0%_")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,11 +145,28 @@ func TestAddMeetingTaskKeepsTextVerbatim(t *testing.T) {
 		got.DueAt == nil || !got.DueAt.Equal(due) || got.Kind != model.KindReminder || got.Description != "_Transcribing… 0%_" {
 		t.Fatalf("item %+v", got)
 	}
-	if _, err := e.c.AddMeetingTask("  ", nil, nil, ""); !errors.Is(err, ErrEmpty) {
+	if _, err := e.c.AddMeetingTask("", "  ", nil, nil, ""); !errors.Is(err, ErrEmpty) {
 		t.Fatalf("empty: %v", err)
 	}
-	td, _ := e.c.AddMeetingTask("x", nil, nil, "")
+	td, _ := e.c.AddMeetingTask("", "x", nil, nil, "")
 	if td.Kind != model.KindTodo || !reflect.DeepEqual(td.Tags, []string{"inbox"}) {
 		t.Fatalf("todo %+v", td)
+	}
+}
+
+func TestAddMeetingTaskIsIdempotentByID(t *testing.T) {
+	e := newEnv(t)
+	const id = "01JD00000000000000000000S1"
+	a, err := e.c.AddMeetingTask(id, "Meeting: Teams call (Tue 1 Dec, 11:30)", []string{"meeting"}, nil, "_Transcribing… 0%_")
+	if err != nil || a.ID != id {
+		t.Fatalf("%+v %v", a, err)
+	}
+	e.c.SetDescription(id, "edited")
+	b, err := e.c.AddMeetingTask(id, "Meeting: other", nil, nil, "")
+	if err != nil || b.Text != a.Text || b.Description != "edited" {
+		t.Fatalf("second add changed it: %+v %v", b, err)
+	}
+	if _, err := e.c.AddMeetingTask("s1", "x", nil, nil, ""); err == nil {
+		t.Fatal("a non-ULID id was accepted")
 	}
 }

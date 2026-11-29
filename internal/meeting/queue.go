@@ -20,6 +20,7 @@ const (
 	JobRecording    = "recording" // capture running (or the app died during it)
 	JobQueued       = "queued"
 	JobTranscribing = "transcribing"
+	JobFiled        = "filed" // transcript attached and description written; only the audio is left
 )
 
 // Job is one recorded meeting on its way to a task. It lives in
@@ -32,6 +33,9 @@ type Job struct {
 	End     time.Time `json:"end"`
 	State   string    `json:"state"`
 	ItemID  string    `json:"itemId"` // the meeting task, once filed
+	// TranscriptID is the attached transcript.md, once attached (so a retry
+	// never attaches it twice).
+	TranscriptID string `json:"transcriptId"`
 	Me      []string  `json:"me"`     // segment files, in order
 	Others  []string  `json:"others"`
 	// Done holds the pieces of each transcribed segment (by file name),
@@ -58,11 +62,12 @@ type Transcriber interface {
 
 // Items is what the queue needs from the list (core, in the app).
 type Items interface {
-	// AddMeetingTask files a new task (text not parsed) and returns its ID.
-	AddMeetingTask(text string, tags []string, due *time.Time, description string) (string, error)
+	// AddMeetingTask files a task (text not parsed) with the given ID and
+	// returns it; an item with that ID already there is kept as it is.
+	AddMeetingTask(id, text string, tags []string, due *time.Time, description string) (string, error)
 	// Description returns an item's description; ok is false once it is
-	// deleted (or gone).
-	Description(id string) (md string, ok bool)
+	// deleted (or gone). err is a failure to read it (try again later).
+	Description(id string) (md string, ok bool, err error)
 	SetDescription(id, md string) error
 	// AddTranscript attaches transcript.md and returns the attachment ID.
 	AddTranscript(id string, md []byte) (string, error)
@@ -287,13 +292,17 @@ func (q *Queue) process(ctx context.Context, j Job) error {
 	if j.Fails == nil {
 		j.Fails = map[string]int{}
 	}
+	if j.State == JobFiled {
+		return q.finish(j) // only the audio was left (a crash or a locked file)
+	}
 	j.State = JobTranscribing
 	title := TaskText(j.Subject, j.Start.In(time.Local))
 	q.setStatus(func(s *QueueStatus) { s.Current, s.Progress, s.Paused = j.ID, j.Progress, "" })
 
-	// The task first, so the user sees the meeting at once.
+	// The task first, so the user sees the meeting at once. It takes the
+	// job's ID, so a crash before job.json records it cannot make a second.
 	if j.ItemID == "" {
-		id, err := q.c.Items.AddMeetingTask(title, []string{Tag}, q.c.Due(j.End), ProgressDescription(0))
+		id, err := q.c.Items.AddMeetingTask(j.ID, title, []string{Tag}, q.c.Due(j.End), ProgressDescription(0))
 		if err != nil {
 			log.Printf("meeting: file task: %v", err)
 			return err
@@ -303,7 +312,16 @@ func (q *Queue) process(ctx context.Context, j Job) error {
 			return err
 		}
 	}
-	itemGone := func() bool { _, ok := q.c.Items.Description(j.ItemID); return !ok }
+	// gone reports a deleted task; a failure to read it is returned (the
+	// job is retried, never dropped for a passing store error).
+	gone := func() (bool, error) {
+		_, ok, err := q.c.Items.Description(j.ItemID)
+		if err != nil {
+			log.Printf("meeting: read task: %v", err)
+		}
+		return !ok && err == nil, err
+	}
+	itemGone := false
 
 	segs := append(append([]string(nil), j.Me...), j.Others...)
 	lens := make([]time.Duration, len(segs))
@@ -319,7 +337,11 @@ func (q *Queue) process(ctx context.Context, j Job) error {
 			before += lens[i]
 			continue
 		}
-		if itemGone() {
+		g, err := gone()
+		if err != nil {
+			return err
+		}
+		if itemGone = g; itemGone {
 			break
 		}
 		pieces, err := q.c.Transcriber.TranscribeLong(ctx, filepath.Join(q.SessionDir(j.ID), f), func(d, _ time.Duration) {
@@ -367,12 +389,17 @@ func (q *Queue) process(ctx context.Context, j Job) error {
 		}
 	}
 
-	if !itemGone() {
-		if err := q.file(ctx, j, title); err != nil {
+	if !itemGone {
+		g, err := gone()
+		if err != nil {
 			return err
 		}
-	} else {
+		itemGone = g
+	}
+	if itemGone {
 		log.Printf("meeting: task deleted before its transcript was ready; dropping the recording")
+	} else if err := q.file(ctx, &j, title); err != nil {
+		return err
 	}
 	return q.finish(j)
 }
@@ -389,14 +416,19 @@ func pieces(j Job, files []string) []voice.Piece {
 	return out
 }
 
-// file attaches the transcript and writes the final description.
-func (q *Queue) file(ctx context.Context, j Job, title string) error {
-	lines := Merge(j.Start.In(time.Local), pieces(j, j.Me), pieces(j, j.Others))
-	attID := ""
-	if len(lines) > 0 {
+// file attaches the transcript (once: its ID is saved at once) and writes
+// the final description, then marks the job filed.
+func (q *Queue) file(ctx context.Context, j *Job, title string) error {
+	lines := Merge(j.Start.In(time.Local), pieces(*j, j.Me), pieces(*j, j.Others))
+	attID := j.TranscriptID
+	if len(lines) > 0 && attID == "" {
 		var err error
 		if attID, err = q.c.Items.AddTranscript(j.ItemID, []byte(TranscriptMarkdown(title, lines))); err != nil {
 			log.Printf("meeting: attach transcript: %v", err)
+			return err
+		}
+		j.TranscriptID = attID
+		if err := q.SaveJob(*j); err != nil {
 			return err
 		}
 	}
@@ -408,10 +440,17 @@ func (q *Queue) file(ctx context.Context, j Job, title string) error {
 			log.Printf("meeting: outcomes: %v", err)
 		}
 	}
-	cur, _ := q.c.Items.Description(j.ItemID)
+	cur, _, err := q.c.Items.Description(j.ItemID)
+	if err != nil {
+		return err
+	}
 	if err := q.c.Items.SetDescription(j.ItemID, replaceStatus(cur, desc)); err != nil {
 		log.Printf("meeting: final description: %v", err)
 		return err
+	}
+	j.State = JobFiled
+	if err := q.SaveJob(*j); err != nil {
+		log.Printf("meeting: save job: %v", err)
 	}
 	log.Printf("meeting: filed a %v meeting with %d transcript line(s)", j.End.Sub(j.Start).Round(time.Minute), len(lines))
 	return nil
@@ -420,8 +459,8 @@ func (q *Queue) file(ctx context.Context, j Job, title string) error {
 // progress updates the task's status line, unless the user has replaced
 // the description since (then their text is left alone until the end).
 func (q *Queue) progress(itemID, line string) {
-	cur, ok := q.c.Items.Description(itemID)
-	if !ok || !isStatus(cur) {
+	cur, ok, err := q.c.Items.Description(itemID)
+	if err != nil || !ok || !isStatus(cur) {
 		return
 	}
 	if err := q.c.Items.SetDescription(itemID, line); err != nil {
@@ -437,15 +476,25 @@ func isStatus(md string) bool {
 
 // replaceStatus puts final in place of the status line; text the user
 // wrote meanwhile is kept below it.
+// Lines of ours at the top of a description (a status line, or an earlier
+// final block) are replaced, never stacked.
 func replaceStatus(cur, final string) string {
-	cur = strings.TrimSpace(cur)
-	if first, rest, _ := strings.Cut(cur, "\n"); strings.HasPrefix(first, "_Transcribing…") {
-		cur = strings.TrimSpace(rest)
+	lines := strings.Split(strings.TrimSpace(cur), "\n")
+	i := 0
+	for i < len(lines) {
+		l := strings.TrimSpace(lines[i])
+		if l == "" || strings.HasPrefix(l, "_Transcribing…") || strings.HasPrefix(l, "_Transcribed ·") ||
+			strings.HasPrefix(l, "_No speech was transcribed") || strings.HasPrefix(l, "[Transcript](att:") || l == AINote {
+			i++
+			continue
+		}
+		break
 	}
-	if cur == "" {
+	rest := strings.TrimSpace(strings.Join(lines[i:], "\n"))
+	if rest == "" {
 		return final
 	}
-	return final + "\n\n" + cur
+	return final + "\n\n" + rest
 }
 
 // finish deletes the job's audio, or keeps it for 7 days.
@@ -453,11 +502,13 @@ func (q *Queue) finish(j Job) error {
 	dir := q.SessionDir(j.ID)
 	if q.c.Config != nil && q.c.Config().KeepAudio {
 		dst := filepath.Join(q.keptDir(), j.ID)
-		os.Remove(filepath.Join(dir, jobFile))
 		if err := os.MkdirAll(q.keptDir(), 0o755); err == nil {
+			// Move first: a crash before the rename leaves a job that is
+			// finished again; one after leaves kept audio the sweep knows.
 			if err := os.Rename(dir, dst); err == nil {
 				b, _ := json.Marshal(map[string]time.Time{"at": q.c.Now()})
 				_ = os.WriteFile(filepath.Join(dst, keptFile), b, 0o644)
+				os.Remove(filepath.Join(dst, jobFile))
 				return nil
 			}
 		}
@@ -469,8 +520,26 @@ func (q *Queue) finish(j Job) error {
 	return nil
 }
 
-// sweepKept deletes kept audio older than 7 days.
+// orphanAge: a session folder without job.json this old is left over from
+// a crash (a recording writes its job.json before any audio).
+const orphanAge = 10 * time.Minute
+
+// sweepKept deletes kept audio older than 7 days, and session folders that
+// have no job.json (so no audio lingers that nothing would ever delete).
 func (q *Queue) sweepKept() {
+	if ents, err := os.ReadDir(q.sessionsDir()); err == nil {
+		for _, e := range ents {
+			dir := filepath.Join(q.sessionsDir(), e.Name())
+			if _, err := os.Stat(filepath.Join(dir, jobFile)); !errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if st, err := os.Stat(dir); err == nil && q.c.Now().Sub(st.ModTime()) > orphanAge {
+				if err := os.RemoveAll(dir); err != nil {
+					log.Printf("meeting: delete orphaned audio: %v", err)
+				}
+			}
+		}
+	}
 	ents, _ := os.ReadDir(q.keptDir())
 	for _, e := range ents {
 		dir := filepath.Join(q.keptDir(), e.Name())

@@ -23,6 +23,8 @@ type fakeItems struct {
 	desc    map[string]string
 	deleted map[string]bool
 	atts    map[string]string // item -> transcript
+	attN    int
+	readErr error // Description fails with it
 	descLog []string
 }
 
@@ -30,19 +32,24 @@ func newFakeItems() *fakeItems {
 	return &fakeItems{texts: map[string]string{}, tags: map[string][]string{}, desc: map[string]string{}, deleted: map[string]bool{}, atts: map[string]string{}}
 }
 
-func (f *fakeItems) AddMeetingTask(text string, tags []string, _ *time.Time, d string) (string, error) {
+func (f *fakeItems) AddMeetingTask(id, text string, tags []string, _ *time.Time, d string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if _, ok := f.texts[id]; ok {
+		return id, nil
+	}
 	f.n++
-	id := fmt.Sprintf("item%d", f.n)
 	f.texts[id], f.tags[id], f.desc[id] = text, tags, d
 	return id, nil
 }
-func (f *fakeItems) Description(id string) (string, bool) {
+func (f *fakeItems) Description(id string) (string, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.readErr != nil {
+		return "", false, f.readErr
+	}
 	d, ok := f.desc[id]
-	return d, ok && !f.deleted[id]
+	return d, ok && !f.deleted[id], nil
 }
 func (f *fakeItems) SetDescription(id, md string) error {
 	f.mu.Lock()
@@ -55,6 +62,7 @@ func (f *fakeItems) AddTranscript(id string, md []byte) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.atts[id] = string(md)
+	f.attN++
 	return "ATT" + id, nil
 }
 
@@ -139,14 +147,14 @@ func TestQueueFilesTaskAndDeletesAudio(t *testing.T) {
 		t.Fatal(err)
 	}
 	runUntil(t, q, func() bool { _, err := os.Stat(q.SessionDir("s1")); return os.IsNotExist(err) })
-	if items.texts["item1"] != "Meeting: Teams call (Tue 1 Dec, 11:30)" || items.tags["item1"][0] != "meeting" {
-		t.Fatalf("task %q %v", items.texts["item1"], items.tags["item1"])
+	if items.texts["s1"] != "Meeting: Teams call (Tue 1 Dec, 11:30)" || items.tags["s1"][0] != "meeting" {
+		t.Fatalf("task %q %v", items.texts["s1"], items.tags["s1"])
 	}
 	want := "# Meeting: Teams call (Tue 1 Dec, 11:30)\n\n[11:31] Others: Can you send it?\n\n[11:32] Me: I'll send it.\n"
-	if items.atts["item1"] != want {
-		t.Fatalf("transcript %q", items.atts["item1"])
+	if items.atts["s1"] != want {
+		t.Fatalf("transcript %q", items.atts["s1"])
 	}
-	if d := items.desc["item1"]; d != FinalDescription("ATTitem1", 42*time.Minute, 2, true) {
+	if d := items.desc["s1"]; d != FinalDescription("ATTs1", 42*time.Minute, 2, true) {
 		t.Fatalf("description %q", d)
 	}
 }
@@ -183,8 +191,8 @@ func TestQueueResumesAfterRestart(t *testing.T) {
 	if len(w.calls) != 1 || w.calls[0] != "others-000.wav" {
 		t.Fatalf("calls after restart %v", w.calls)
 	}
-	if items.n != 1 || !strings.Contains(items.atts["item1"], "Me: a") || !strings.Contains(items.atts["item1"], "Others: b") {
-		t.Fatalf("items %d, transcript %q", items.n, items.atts["item1"])
+	if items.n != 1 || !strings.Contains(items.atts["s1"], "Me: a") || !strings.Contains(items.atts["s1"], "Others: b") {
+		t.Fatalf("items %d, transcript %q", items.n, items.atts["s1"])
 	}
 }
 
@@ -193,7 +201,7 @@ func TestQueueItemDeletedStillCleansUp(t *testing.T) {
 	w := &fakeWhisper{pieces: map[string][]voice.Piece{"me-000.wav": {{Text: "a"}}}}
 	w.onCall = func(string) {
 		items.mu.Lock()
-		items.deleted["item1"] = true // the user deletes the task meanwhile
+		items.deleted["s1"] = true // the user deletes the task meanwhile
 		items.mu.Unlock()
 	}
 	q := newTestQueue(t, w, items, Config{})
@@ -210,7 +218,7 @@ func TestQueueKeepAudioMovesAndSweeps7Days(t *testing.T) {
 	q.Add(recordJob(t, q, "s1", start, Rate))
 	kept := filepath.Join(q.keptDir(), "s1", "me-000.wav")
 	runUntil(t, q, func() bool { _, err := os.Stat(kept); return err == nil })
-	if d := items.desc["item1"]; !strings.HasPrefix(d, "_No speech was transcribed") {
+	if d := items.desc["s1"]; !strings.HasPrefix(d, "_No speech was transcribed") {
 		t.Fatalf("description %q", d)
 	}
 	q.c.Now = func() time.Time { return time.Now().Add(8 * 24 * time.Hour) }
@@ -228,11 +236,11 @@ func TestQueueRecordingAtCrashIsQueued(t *testing.T) {
 	j.State, j.Me, j.Others, j.End = JobRecording, nil, nil, time.Time{}
 	q.SaveJob(j) // the app died while this was recording
 	runUntil(t, q, func() bool { _, err := os.Stat(q.SessionDir("s1")); return os.IsNotExist(err) })
-	if !strings.Contains(items.atts["item1"], "Others: hello") {
-		t.Fatalf("transcript %q", items.atts["item1"])
+	if !strings.Contains(items.atts["s1"], "Others: hello") {
+		t.Fatalf("transcript %q", items.atts["s1"])
 	}
-	if !strings.Contains(items.desc["item1"], "under a minute") {
-		t.Fatalf("length from the files: %q", items.desc["item1"])
+	if !strings.Contains(items.desc["s1"], "under a minute") {
+		t.Fatalf("length from the files: %q", items.desc["s1"])
 	}
 }
 
@@ -241,8 +249,8 @@ func TestQueuePausesWhileVoiceNotReady(t *testing.T) {
 	w := &fakeWhisper{err: fmt.Errorf("%w (absent)", voice.ErrNotReady)}
 	q := newTestQueue(t, w, items, Config{})
 	q.Add(recordJob(t, q, "s1", start, Rate))
-	runUntil(t, q, func() bool { d, _ := items.Description("item1"); return strings.Contains(d, "paused") })
-	if d := items.desc["item1"]; d != PausedDescription(0, "set up Voice in Settings to transcribe") {
+	runUntil(t, q, func() bool { d, _, _ := items.Description("s1"); return strings.Contains(d, "paused") })
+	if d := items.desc["s1"]; d != PausedDescription(0, "set up Voice in Settings to transcribe") {
 		t.Fatalf("%q", d)
 	}
 	if _, err := os.Stat(q.SessionDir("s1")); err != nil {
@@ -259,5 +267,75 @@ func TestReplaceStatusKeepsUserText(t *testing.T) {
 	}
 	if !isStatus("_Transcribing… 5%_") || isStatus("_Transcribing… 5%_\nmine") {
 		t.Fatal("isStatus")
+	}
+}
+
+func TestQueueStoreErrorKeepsAudio(t *testing.T) {
+	items := newFakeItems()
+	w := &fakeWhisper{pieces: map[string][]voice.Piece{"me-000.wav": {{Text: "a"}}}}
+	q := newTestQueue(t, w, items, Config{})
+	q.Add(recordJob(t, q, "s1", start, Rate))
+	items.readErr = errors.New("database is locked") // a passing store failure
+	runUntil(t, q, func() bool { return items.n == 1 })
+	time.Sleep(100 * time.Millisecond) // a few retries
+	if _, err := os.Stat(filepath.Join(q.SessionDir("s1"), "me-000.wav")); err != nil {
+		t.Fatal("a store error dropped the recording")
+	}
+	items.mu.Lock()
+	items.readErr = nil
+	items.mu.Unlock()
+	runUntil(t, q, func() bool { _, err := os.Stat(q.SessionDir("s1")); return os.IsNotExist(err) })
+	if items.attN != 1 || !strings.Contains(items.atts["s1"], "Me: a") {
+		t.Fatalf("%d transcript(s): %q", items.attN, items.atts["s1"])
+	}
+}
+
+func TestQueueFilesOnceAfterACrash(t *testing.T) {
+	items := newFakeItems()
+	w := &fakeWhisper{pieces: map[string][]voice.Piece{"me-000.wav": {{Text: "a"}}}}
+	q := newTestQueue(t, w, items, Config{})
+	j := recordJob(t, q, "s1", start, Rate)
+	// The app died after filing but before deleting the audio.
+	j.State, j.ItemID, j.TranscriptID = JobFiled, "s1", "ATTs1"
+	j.Done = map[string][]voice.Piece{"me-000.wav": {{Text: "a"}}, "others-000.wav": {}}
+	items.texts["s1"], items.desc["s1"] = "t", FinalDescription("ATTs1", time.Minute, 1, true)
+	q.SaveJob(j)
+	runUntil(t, q, func() bool { _, err := os.Stat(q.SessionDir("s1")); return os.IsNotExist(err) })
+	if items.attN != 0 || len(w.calls) != 0 || items.desc["s1"] != FinalDescription("ATTs1", time.Minute, 1, true) {
+		t.Fatalf("refiled: %d attachment(s), %d call(s), %q", items.attN, len(w.calls), items.desc["s1"])
+	}
+	// A crash between attaching and the description: the same attachment.
+	j2 := recordJob(t, q, "s2", start, Rate)
+	j2.ItemID, j2.TranscriptID, j2.State = "s2", "ATTold", JobTranscribing
+	j2.Done = map[string][]voice.Piece{"me-000.wav": {{Text: "a"}}, "others-000.wav": {}}
+	items.texts["s2"], items.desc["s2"] = "t", ProgressDescription(95)
+	q.SaveJob(j2)
+	runUntil(t, q, func() bool { _, err := os.Stat(q.SessionDir("s2")); return os.IsNotExist(err) })
+	if items.attN != 0 || !strings.Contains(items.desc["s2"], "att:ATTold") {
+		t.Fatalf("%d new attachment(s), %q", items.attN, items.desc["s2"])
+	}
+}
+
+func TestReplaceStatusNeverStacks(t *testing.T) {
+	first := FinalDescription("A", time.Minute, 2, true)
+	again := replaceStatus(first+"\n\nmy notes", FinalDescription("A", time.Minute, 2, true))
+	if again != first+"\n\nmy notes" {
+		t.Fatalf("%q", again)
+	}
+}
+
+func TestSweepRemovesOrphanedSessions(t *testing.T) {
+	q := newTestQueue(t, &fakeWhisper{}, newFakeItems(), Config{})
+	dir := q.SessionDir("orphan")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "me-000.wav"), wavHeaderBytes(0), 0o644)
+	q.sweepKept()
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatal("a fresh folder (a recording starting) was removed")
+	}
+	q.c.Now = func() time.Time { return time.Now().Add(time.Hour) }
+	q.sweepKept()
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("orphaned audio left behind")
 	}
 }

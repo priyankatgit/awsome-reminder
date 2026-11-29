@@ -64,15 +64,15 @@ func TestMeetingItemsDescription(t *testing.T) {
 	defer st.Close()
 	c := core.New(st, time.Now, time.Local)
 	items := meetingItems{c}
-	id, err := items.AddMeetingTask("Meeting: Teams call (Tue 1 Dec, 11:30)", []string{"meeting"}, nil, "_Transcribing… 0%_")
+	id, err := items.AddMeetingTask("01JD00000000000000000000S1", "Meeting: Teams call (Tue 1 Dec, 11:30)", []string{"meeting"}, nil, "_Transcribing… 0%_")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d, ok := items.Description(id); !ok || d != "_Transcribing… 0%_" {
-		t.Fatalf("%q %v", d, ok)
+	if d, ok, err := items.Description(id); !ok || err != nil || d != "_Transcribing… 0%_" {
+		t.Fatalf("%q %v %v", d, ok, err)
 	}
 	c.Delete(id)
-	if _, ok := items.Description(id); ok {
+	if _, ok, err := items.Description(id); ok || err != nil {
 		t.Fatal("a deleted task still counts")
 	}
 }

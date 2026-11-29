@@ -77,17 +77,22 @@ func (u meetingUI) Changed(st meeting.Status) {
 // meetingItems is the queue's view of the list.
 type meetingItems struct{ c *core.Core }
 
-func (m meetingItems) AddMeetingTask(text string, tags []string, due *time.Time, desc string) (string, error) {
-	it, err := m.c.AddMeetingTask(text, tags, due, desc)
+func (m meetingItems) AddMeetingTask(id, text string, tags []string, due *time.Time, desc string) (string, error) {
+	it, err := m.c.AddMeetingTask(id, text, tags, due, desc)
 	return it.ID, err
 }
 
-func (m meetingItems) Description(id string) (string, bool) {
+func (m meetingItems) Description(id string) (string, bool, error) {
 	it, err := m.c.Item(id)
-	if err != nil || it.Status == model.StatusDeleted {
-		return "", false
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return "", false, nil
+	case err != nil:
+		return "", false, err
+	case it.Status == model.StatusDeleted:
+		return "", false, nil
 	}
-	return it.Description, true
+	return it.Description, true, nil
 }
 
 func (m meetingItems) SetDescription(id, md string) error {
