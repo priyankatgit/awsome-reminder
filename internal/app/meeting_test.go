@@ -6,6 +6,7 @@ import (
 
 	"awesome-reminder/internal/core"
 	"awesome-reminder/internal/meeting"
+	"awesome-reminder/internal/myday"
 	"awesome-reminder/internal/store"
 )
 
@@ -73,5 +74,26 @@ func TestMeetingItemsDescription(t *testing.T) {
 	c.Delete(id)
 	if _, ok := items.Description(id); ok {
 		t.Fatal("a deleted task still counts")
+	}
+}
+
+func TestCurrentMeeting(t *testing.T) {
+	now := time.Date(2026, 12, 1, 11, 32, 0, 0, time.Local)
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 1, h, m, 0, 0, time.Local) }
+	ms := []myday.Meeting{
+		{Subject: "All day", Start: at(0, 0), End: at(23, 59), AllDay: true},
+		{Subject: "Earlier", Start: at(10, 0), End: at(11, 0)},
+		{Subject: "Room booking", Start: at(11, 0), End: at(12, 0)},
+		{Subject: "Standup", Start: at(11, 30), End: at(11, 45), JoinURL: "https://teams.microsoft.com/l/meetup-join/x"},
+		{Subject: "Later", Start: at(14, 0), End: at(15, 0)},
+	}
+	if m, ok := currentMeeting(ms, now); !ok || m.Subject != "Standup" {
+		t.Fatalf("%+v %v", m, ok)
+	}
+	if m, ok := currentMeeting(ms[:3], now); !ok || m.Subject != "Room booking" {
+		t.Fatalf("%+v %v", m, ok)
+	}
+	if _, ok := currentMeeting(ms[4:], now); ok {
+		t.Fatal("a meeting 2 h away matched")
 	}
 }

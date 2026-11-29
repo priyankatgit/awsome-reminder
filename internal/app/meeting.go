@@ -16,6 +16,7 @@ import (
 	"awesome-reminder/internal/core"
 	"awesome-reminder/internal/meeting"
 	"awesome-reminder/internal/model"
+	"awesome-reminder/internal/myday"
 	"awesome-reminder/internal/store"
 )
 
@@ -129,10 +130,10 @@ func meetingDue(c *core.Core) func(end time.Time) *time.Time {
 // MeetingService is the frontend's meeting notes backend (Settings ›
 // Meetings, the meeting cards, the Transcript section).
 type MeetingService struct {
-	dir   string
-	core  *core.Core
-	rec   *meeting.Recorder
-	queue *meeting.Queue
+	dir    string
+	core   *core.Core
+	rec    *meeting.Recorder
+	queue  *meeting.Queue
 	runner *meetingRunner
 
 	mu  sync.Mutex
@@ -259,9 +260,10 @@ func registerMeeting(app *application.App, c *core.Core, svc *Service, transcrib
 	})
 	ms.rec = meeting.NewRecorder(meeting.RecorderConfig{
 		Probe: meeting.NewProbe(), Capturer: meeting.NewCapturer(), Queue: ms.queue,
-		UI:      meetingUI{svc: svc, emit: emit, changed: changed},
-		Config:  ms.Config,
-		SetMode: ms.setMode,
+		UI:       meetingUI{svc: svc, emit: emit, changed: changed},
+		Config:   ms.Config,
+		SetMode:  ms.setMode,
+		Calendar: meetingCalendar(svc),
 	})
 	ms.runner = &meetingRunner{svc: ms}
 	app.RegisterService(application.NewService(ms))
@@ -274,4 +276,36 @@ func (r *meetingRunner) tooltip() string {
 		return ""
 	}
 	return meetingTooltip
+}
+
+// currentMeeting picks the calendar meeting a call happening at now belongs
+// to: not all-day, started by now (or within 10 minutes: people join
+// early) and not yet over; a Teams meeting wins, then the latest start.
+func currentMeeting(ms []myday.Meeting, now time.Time) (myday.Meeting, bool) {
+	var best myday.Meeting
+	found := false
+	for _, m := range ms {
+		if m.AllDay || m.Start.After(now.Add(10*time.Minute)) || !m.End.After(now) {
+			continue
+		}
+		teams := strings.Contains(strings.ToLower(m.JoinURL), "teams")
+		bestTeams := strings.Contains(strings.ToLower(best.JoinURL), "teams")
+		if !found || (teams && !bestTeams) || (teams == bestTeams && m.Start.After(best.Start)) {
+			best, found = m, true
+		}
+	}
+	return best, found
+}
+
+// meetingCalendar is the recorder's calendar: My day's source (nil until a
+// calendar reader is set up, then the subject defaults to "Teams call").
+func meetingCalendar(s *Service) meeting.CalendarInfo {
+	return func(now time.Time) (string, time.Time, bool) {
+		if s.d.Meetings == nil {
+			return "", time.Time{}, false
+		}
+		cal := s.meetings(now.Add(-6*time.Hour), now.Add(time.Hour))
+		m, ok := currentMeeting(cal.Meetings, now)
+		return m.Subject, m.End, ok
+	}
 }
