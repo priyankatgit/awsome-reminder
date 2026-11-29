@@ -66,6 +66,7 @@ var migrations = []string{
 	ALTER TABLE items ADD COLUMN mail_conversation TEXT NOT NULL DEFAULT '';
 	ALTER TABLE items ADD COLUMN mail_from TEXT NOT NULL DEFAULT '';
 	ALTER TABLE items ADD COLUMN mail_by_category INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE items ADD COLUMN mail_found_by TEXT NOT NULL DEFAULT '';
 	CREATE INDEX items_mail_key ON items(mail_key);`,
 }
 

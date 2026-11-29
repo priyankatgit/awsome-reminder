@@ -32,6 +32,9 @@ func MailItemID(key string) string {
 	return u.String()
 }
 
+// DeviceID is this installation's stable ID (who found an email).
+func (c *Core) DeviceID() string { return c.st.DeviceID() }
+
 // KnownMail reports whether any item, in any status, exists for the email
 // key (by key, or by its stable ID from another computer).
 func (c *Core) KnownMail(key string) (bool, error) {
@@ -119,7 +122,7 @@ func (c *Core) CreateMail(m mailwatch.Capture, quiet bool) (model.Item, bool, er
 			TZ: c.loc.String(), Status: model.StatusOpen, CreatedAt: recv, Description: desc,
 			Reply: true, OwedTo: name, Source: MailSource,
 			MailKey: key, MailEntryID: m.Header.EntryID, MailConversation: m.Header.ConversationID, MailFrom: from,
-			MailByCategory: m.ByCategoryOnly,
+			MailByCategory: m.ByCategoryOnly, MailFoundBy: c.st.DeviceID(),
 		}
 		if quiet {
 			st, err := c.settings()

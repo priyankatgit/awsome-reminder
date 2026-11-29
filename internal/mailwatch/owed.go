@@ -78,6 +78,9 @@ func (c Config) excludedBy(sender, name, subject, headers string) *settings.Mail
 // details resolve it. excludedBy is the rule that rejected the outside
 // source, if one did.
 func (c Config) Prefilter(h Header) (byCategory, outside bool, excludedBy *settings.MailRule) {
+	if h.FlagComplete {
+		return false, false, nil
+	}
 	byCategory = c.CategoryOn && hasCategory(h.Categories, c.Category)
 	if !c.OutsideOn {
 		return byCategory, false, nil
@@ -114,6 +117,9 @@ func (c Config) Decide(h Header, d Details, sentAfter func(conv string, after ti
 		sender = strings.ToLower(strings.TrimSpace(h.SenderAddr))
 	}
 	var v Verdict
+	if h.FlagComplete {
+		return v // dealt with in Outlook already
+	}
 	byCat := c.CategoryOn && hasCategory(h.Categories, c.Category)
 	outside := false
 	if c.OutsideOn && sender != "" && !c.company(sender) && !c.isMe(sender) {

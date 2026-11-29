@@ -54,7 +54,7 @@ func itemSet(it model.Item) bson.D {
 		{Key: "source", Value: it.Source}, {Key: "reply_outcome", Value: it.ReplyOutcome},
 		{Key: "mail_key", Value: it.MailKey}, {Key: "mail_entry_id", Value: it.MailEntryID},
 		{Key: "mail_conversation", Value: it.MailConversation}, {Key: "mail_from", Value: it.MailFrom},
-		{Key: "mail_by_category", Value: it.MailByCategory},
+		{Key: "mail_by_category", Value: it.MailByCategory}, {Key: "mail_found_by", Value: it.MailFoundBy},
 	}
 }
 
@@ -186,7 +186,7 @@ func decodeItem(r bson.Raw) model.Item {
 		Priority: rStr(r, "priority"), Description: rStr(r, "description"),
 		Reply: rBool(r, "reply"), OwedTo: rStr(r, "owed_to"), Source: rStr(r, "source"), ReplyOutcome: rStr(r, "reply_outcome"),
 		MailKey: rStr(r, "mail_key"), MailEntryID: rStr(r, "mail_entry_id"), MailConversation: rStr(r, "mail_conversation"),
-		MailFrom: rStr(r, "mail_from"), MailByCategory: rBool(r, "mail_by_category"),
+		MailFrom: rStr(r, "mail_from"), MailByCategory: rBool(r, "mail_by_category"), MailFoundBy: rStr(r, "mail_found_by"),
 	}
 }
 

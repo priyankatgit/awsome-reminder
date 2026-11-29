@@ -71,6 +71,7 @@ type State struct {
 	Folder       Folder
 	FlagComplete bool
 	Categories   []string
+	Replied      bool // last verb Reply or Reply All
 }
 
 // Capture is what core needs to store a reply owed for an email.

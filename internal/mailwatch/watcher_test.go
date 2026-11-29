@@ -27,8 +27,9 @@ type fakeOutlook struct {
 	details map[string]mailwatch.Details // by EntryID
 	sent    map[string]time.Time
 	states  map[string]mailwatch.State // by EntryID; missing = in the Inbox
-	polls   int
-	opened  int
+	polls    int
+	opened   int
+	stateErr error
 }
 
 func newOutlook() *fakeOutlook {
@@ -63,6 +64,9 @@ func (f *fakeOutlook) Details(id string) (mailwatch.Details, error) {
 }
 func (f *fakeOutlook) Sent(time.Time) (map[string]time.Time, error) { return f.sent, nil }
 func (f *fakeOutlook) State(id string) (mailwatch.State, error) {
+	if f.stateErr != nil {
+		return mailwatch.State{}, f.stateErr
+	}
 	if s, ok := f.states[id]; ok {
 		return s, nil
 	}
@@ -106,7 +110,7 @@ func newEnv(t *testing.T) *env {
 	e.setMail(func(m *settings.Mail) { m.CategoryOn, m.OutsideOn = true, true })
 	e.w = mailwatch.New(mailwatch.Deps{
 		Reader: e.o, Items: e.c, Settings: e.c.Settings, GetMeta: e.c.SyncMeta, SetMeta: e.c.SetSyncMeta,
-		Now: func() time.Time { return e.now }, Loc: time.UTC,
+		Now: func() time.Time { return e.now }, Loc: time.UTC, DeviceID: st.DeviceID(),
 		OnSummary: func(n, over int) { e.summary = append(e.summary, [2]int{n, over}) },
 		OnClosed:  func(id string) { e.closedID = append(e.closedID, id) },
 	})
@@ -428,6 +432,82 @@ func TestLogsNoPII(t *testing.T) {
 	for _, bad := range []string{"ana", "client-a", "Falcon", "shopname", "receipt", "Ana Diaz", "mycompany"} {
 		if strings.Contains(strings.ToLower(out), strings.ToLower(bad)) {
 			t.Fatalf("log leaks %q: %s", bad, out)
+		}
+	}
+}
+
+// moveOut takes the email out of this poll's Inbox rows (as if older than
+// the 7-day window or moved), so closing must ask Outlook.
+func (e *env) moveOut(h mailwatch.Header, st mailwatch.State) {
+	e.o.states[h.EntryID] = st
+}
+
+func TestOtherDevicesItemNotClosedHere(t *testing.T) {
+	e := newEnv(t)
+	h := e.o.add(1, "ana@client-a.com", "Question", e.now.Add(-26*time.Hour))
+	remote := model.Item{ID: core.MailItemID(h.Key()), Kind: model.KindTodo, Text: "Reply to Ana Diaz: Question", Tags: []string{"inbox"},
+		TZ: "UTC", Status: model.StatusOpen, CreatedAt: h.Received, UpdatedAt: e.now, UpdatedBy: "other", Reply: true,
+		MailKey: h.Key(), MailEntryID: "EID-ON-THE-OTHER-COMPUTER", MailFoundBy: "other-device"}
+	if _, err := e.c.ApplyRemoteItems([]model.Item{remote}); err != nil {
+		t.Fatal(err)
+	}
+	e.o.inbox = nil // this computer's Outlook doesn't have it (another mailbox)
+	e.poll()
+	if it := e.item(h); it.Status != model.StatusOpen {
+		t.Fatalf("another computer's item was closed here: %+v", it)
+	}
+}
+
+func TestStateErrorKeepsOpen(t *testing.T) {
+	e := newEnv(t)
+	h := e.o.add(1, "ana@client-a.com", "Question", e.now.Add(-26*time.Hour))
+	e.poll()
+	e.moveOut(h, mailwatch.State{Found: true, Folder: mailwatch.FolderOther})
+	e.o.stateErr = fmt.Errorf("GetItemFromID failed (0x80040115)")
+	e.poll()
+	if e.item(h).Status != model.StatusOpen {
+		t.Fatal("an Outlook error is not a deletion")
+	}
+}
+
+func TestReplyAfterWindowCloses(t *testing.T) {
+	e := newEnv(t)
+	h := e.o.add(1, "ana@client-a.com", "Question", e.now.Add(-26*time.Hour))
+	e.poll()
+	e.moveOut(h, mailwatch.State{Found: true, Folder: mailwatch.FolderOther, Replied: true})
+	e.poll()
+	if it := e.item(h); it.Status != model.StatusDone || it.ReplyOutcome != model.ReplyReplied {
+		t.Fatalf("got %+v", it)
+	}
+}
+
+func TestFlaggedCompleteNeverCreated(t *testing.T) {
+	e := newEnv(t)
+	h := e.o.add(1, "ana@client-a.com", "Question", e.now.Add(-26*time.Hour))
+	e.o.inbox[0].FlagComplete = true
+	e.poll()
+	if _, err := e.c.Item(core.MailItemID(h.Key())); err == nil {
+		t.Fatal("an email already completed in Outlook is not owed")
+	}
+}
+
+func TestLeftoverOverCapStaysQuiet(t *testing.T) {
+	e := newEnv(t)
+	for i := range 52 {
+		e.o.add(i, "ana@client-a.com", "Question", e.now.Add(-time.Duration(26*60+i)*time.Minute))
+	}
+	e.poll()
+	if len(e.open()) != 50 {
+		t.Fatalf("open = %d", len(e.open()))
+	}
+	e.now = e.now.Add(5 * time.Minute)
+	e.poll()
+	if len(e.open()) != 52 || len(e.summary) != 2 || e.summary[1] != [2]int{2, 0} {
+		t.Fatalf("open %d summary %v", len(e.open()), e.summary)
+	}
+	for _, it := range e.open() {
+		if it.SnoozeUntil != nil {
+			t.Fatal("leftovers are added quietly")
 		}
 	}
 }

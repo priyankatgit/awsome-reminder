@@ -37,6 +37,9 @@ const (
 const (
 	metaLastPoll = "mail.last_poll"
 	metaSources  = "mail.sources"
+	// metaLeftover is "1" after a poll that left emails over the cap: the
+	// next poll adds them quietly too.
+	metaLeftover = "mail.leftover"
 )
 
 // Conn is one attached Outlook session. Its methods run on the reader's COM
@@ -106,6 +109,9 @@ type Deps struct {
 	SetMeta  func(key, value string) error
 	Now      func() time.Time
 	Loc      *time.Location
+	// DeviceID is this computer's: only the computer whose Outlook found an
+	// email asks Outlook where it went (another mailbox would not know it).
+	DeviceID string
 	// OnSummary shows the one summary card of a quiet poll: n items added,
 	// over more not added.
 	OnSummary func(n, over int)
@@ -435,6 +441,9 @@ func (w *Watcher) pass(ctx context.Context, c Conn, st settings.Settings) (pollR
 	}
 	r.quiet = backlog || len(cands) > burstLimit
 	for _, cd := range cands {
+		if err := ctx.Err(); err != nil {
+			return r, err // a cancelled poll writes nothing more
+		}
 		tag, _ := st.Mail.ProjectFor(senderOf(cd))
 		_, created, err := w.d.Items.CreateMail(Capture{Header: cd.h, Details: cd.d, ByCategoryOnly: cd.v.ByCategoryOnly, Tag: tag}, r.quiet)
 		if err != nil {
@@ -444,7 +453,17 @@ func (w *Watcher) pass(ctx context.Context, c Conn, st settings.Settings) (pollR
 			r.created++
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return r, err
+	}
 	if err := w.d.SetMeta(metaLastPoll, strconv.FormatInt(now.UnixMilli(), 10)); err != nil {
+		return r, err
+	}
+	left := "0"
+	if r.over > 0 {
+		left = "1"
+	}
+	if err := w.d.SetMeta(metaLeftover, left); err != nil {
 		return r, err
 	}
 	if err := w.d.SetMeta(metaSources, sources(st)); err != nil {
@@ -497,12 +516,18 @@ func (w *Watcher) closing(c Conn, cfg Config, it model.Item, byKey map[string]He
 		}
 		return "", nil
 	}
-	if it.MailEntryID == "" {
-		return "", nil // found on another computer, not in this Inbox: nothing to judge by
+	if it.MailEntryID == "" || it.MailFoundBy != w.d.DeviceID {
+		return "", nil // found on another computer, not in this Inbox: nothing to judge by here
 	}
 	s, err := c.State(it.MailEntryID)
-	if err != nil {
+	if errors.Is(err, ErrBlocked) {
 		return "", err
+	}
+	if err != nil {
+		return "", nil // Outlook could not say (offline, busy): keep it open, ask again next poll
+	}
+	if s.Replied {
+		return model.ReplyReplied, nil
 	}
 	switch {
 	case !s.Found, s.Folder == FolderDeleted, s.Folder == FolderArchive, s.FlagComplete:
@@ -549,6 +574,11 @@ func (w *Watcher) backlog(st settings.Settings, cfg Config, now time.Time) (bool
 	prev, _, err := w.d.GetMeta(metaSources)
 	if err != nil {
 		return false, err
+	}
+	if left, _, err := w.d.GetMeta(metaLeftover); err != nil {
+		return false, err
+	} else if left == "1" {
+		return true, nil
 	}
 	if (st.Mail.CategoryOn && !strings.Contains(prev, "c")) || (st.Mail.OutsideOn && !strings.Contains(prev, "o")) {
 		return true, nil

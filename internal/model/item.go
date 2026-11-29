@@ -67,6 +67,7 @@ type Item struct {
 	MailConversation string `json:"mailConversation"` // Outlook ConversationID
 	MailFrom         string `json:"mailFrom"`         // sender address, lowercase
 	MailByCategory   bool   `json:"mailByCategory"`   // only the Outlook category made it a client email
+	MailFoundBy      string `json:"mailFoundBy"`      // device ID of the computer whose Outlook found it
 }
 
 // Reply outcomes. The empty string means the reply is still owed.

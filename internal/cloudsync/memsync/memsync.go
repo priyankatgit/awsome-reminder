@@ -231,7 +231,7 @@ func (s *Syncer) PushItem(ctx context.Context, it model.Item) error {
 		"priority": it.Priority, "description": it.Description,
 		"reply": it.Reply, "owed_to": it.OwedTo, "source": it.Source, "reply_outcome": it.ReplyOutcome,
 		"mail_key": it.MailKey, "mail_entry_id": it.MailEntryID, "mail_conversation": it.MailConversation,
-		"mail_from": it.MailFrom, "mail_by_category": it.MailByCategory,
+		"mail_from": it.MailFrom, "mail_by_category": it.MailByCategory, "mail_found_by": it.MailFoundBy,
 	})
 	return nil
 }
@@ -380,7 +380,7 @@ func decodeItem(d doc) model.Item {
 		Priority: str(d, "priority"), Description: str(d, "description"),
 		Reply: boolean(d, "reply"), OwedTo: str(d, "owed_to"), Source: str(d, "source"), ReplyOutcome: str(d, "reply_outcome"),
 		MailKey: str(d, "mail_key"), MailEntryID: str(d, "mail_entry_id"), MailConversation: str(d, "mail_conversation"),
-		MailFrom: str(d, "mail_from"), MailByCategory: boolean(d, "mail_by_category"),
+		MailFrom: str(d, "mail_from"), MailByCategory: boolean(d, "mail_by_category"), MailFoundBy: str(d, "mail_found_by"),
 	}
 }
 

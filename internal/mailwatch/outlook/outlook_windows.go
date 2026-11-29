@@ -188,11 +188,11 @@ func (r *Reader) Display(ctx context.Context, entryID string) error {
 		}
 		// The click came from our window, so we may hand the foreground on.
 		procAllowSetForegroundWin.Call(asfwAny)
-		if _, err := oleutil.CallMethod(mail, "Display", false); err != nil {
+		if err := call(mail, "Display", false); err != nil {
 			return classify("Display", err)
 		}
 		if insp, err := ss.s.obj(mail, false, "GetInspector"); err == nil {
-			oleutil.CallMethod(insp, "Activate")
+			_ = call(insp, "Activate")
 		}
 		return nil
 	})
@@ -233,15 +233,21 @@ func (ss *Session) Me() ([]string, error) {
 // PropertyAccessor: local data, no address book lookup (GetExchangeUser
 // stalled Outlook for seconds per recipient in the dry run).
 func propString(s *scope, d *ole.IDispatch, prop string) string {
+	return asString(propValue(s, d, prop))
+}
+
+// propValue reads any MAPI property through the PropertyAccessor; nil when
+// it is missing.
+func propValue(s *scope, d *ole.IDispatch, prop string) any {
 	pa, err := s.obj(d, false, "PropertyAccessor")
 	if err != nil {
-		return ""
+		return nil
 	}
 	v, err := value(pa, true, "GetProperty", prop)
 	if err != nil {
-		return ""
+		return nil
 	}
-	return asString(v)
+	return v
 }
 
 // table opens a folder's Table restricted to the last 7 days (a
@@ -262,7 +268,7 @@ func (ss *Session) table(folderID int, dateProp, sortProp string, cols []string)
 		if tbl, err = ss.s.obj(folder, true, "GetTable", "", int32(olUserItems)); err != nil {
 			return nil, false, classify("GetTable", err)
 		}
-		if _, err := oleutil.CallMethod(tbl, "Sort", sortProp, true); err != nil {
+		if err := call(tbl, "Sort", sortProp, true); err != nil {
 			return nil, false, classify("Table.Sort", err)
 		}
 		sorted = true
@@ -271,11 +277,11 @@ func (ss *Session) table(folderID int, dateProp, sortProp string, cols []string)
 	if err != nil {
 		return nil, false, classify("Table.Columns", err)
 	}
-	if _, err := oleutil.CallMethod(columns, "RemoveAll"); err != nil {
+	if err := call(columns, "RemoveAll"); err != nil {
 		return nil, false, classify("Columns.RemoveAll", err)
 	}
 	for _, c := range cols {
-		if _, err := oleutil.CallMethod(columns, "Add", c); err != nil {
+		if err := call(columns, "Add", c); err != nil { // the returned Column is released at once
 			return nil, false, classify("Columns.Add", err)
 		}
 	}
@@ -455,16 +461,18 @@ func (ss *Session) State(entryID string) (mailwatch.State, error) {
 	defer s.release()
 	mail, err := s.obj(ss.ns, true, "GetItemFromID", entryID)
 	if err != nil {
-		if c := classify("GetItemFromID", err); errors.Is(c, mailwatch.ErrBlocked) || errors.Is(c, errBusy) {
-			return mailwatch.State{}, c
+		switch hresult(err) {
+		case hrNotFound, hrInvalidEntryID, hrInvalidArg:
+			return mailwatch.State{Found: false}, nil // deleted for good, or moved out of reach
 		}
-		return mailwatch.State{Found: false}, nil // deleted for good, or moved out of reach
+		return mailwatch.State{}, classify("GetItemFromID", err) // offline, busy, blocked: not an answer
 	}
 	st := mailwatch.State{Found: true, Folder: mailwatch.FolderOther}
 	flag, _ := num(mail, "FlagStatus")
 	st.FlagComplete = flag == olFlagComplete
 	cats, _ := str(mail, "Categories")
 	st.Categories = mailwatch.SplitCategories(cats)
+	st.Replied = verbReplied(asInt(propValue(&s, mail, propLastVerb)))
 	parent, err := s.obj(mail, false, "Parent")
 	if err != nil {
 		return st, nil

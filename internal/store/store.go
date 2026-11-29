@@ -170,8 +170,8 @@ func putItem(db execer, it model.Item) error {
 	created, updated := it.CreatedAt.UnixMilli(), it.UpdatedAt.UnixMilli()
 	_, err = db.Exec(`INSERT INTO items
 		(id,kind,text,tags_json,due_at,tz,rrule,lead_times_json,status,done_at,snooze_until,created_at,updated_at,updated_by,priority,description,reply,owed_to,source,reply_outcome,
-		 mail_key,mail_entry_id,mail_conversation,mail_from,mail_by_category)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		 mail_key,mail_entry_id,mail_conversation,mail_from,mail_by_category,mail_found_by)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		kind=excluded.kind,text=excluded.text,tags_json=excluded.tags_json,due_at=excluded.due_at,
 		tz=excluded.tz,rrule=excluded.rrule,lead_times_json=excluded.lead_times_json,status=excluded.status,
@@ -180,16 +180,16 @@ func putItem(db execer, it model.Item) error {
 		priority=excluded.priority,description=excluded.description,
 		reply=excluded.reply,owed_to=excluded.owed_to,source=excluded.source,reply_outcome=excluded.reply_outcome,
 		mail_key=excluded.mail_key,mail_entry_id=excluded.mail_entry_id,mail_conversation=excluded.mail_conversation,
-		mail_from=excluded.mail_from,mail_by_category=excluded.mail_by_category`,
+		mail_from=excluded.mail_from,mail_by_category=excluded.mail_by_category,mail_found_by=excluded.mail_found_by`,
 		it.ID, string(it.Kind), it.Text, string(tagsJSON), toMs(it.DueAt), it.TZ, it.RRule, leads,
 		string(it.Status), toMs(it.DoneAt), toMs(it.SnoozeUntil), created, updated, it.UpdatedBy, it.Priority, it.Description,
 		it.Reply, it.OwedTo, it.Source, it.ReplyOutcome,
-		it.MailKey, it.MailEntryID, it.MailConversation, it.MailFrom, it.MailByCategory)
+		it.MailKey, it.MailEntryID, it.MailConversation, it.MailFrom, it.MailByCategory, it.MailFoundBy)
 	return err
 }
 
 const itemCols = `id,kind,text,tags_json,due_at,tz,rrule,lead_times_json,status,done_at,snooze_until,created_at,updated_at,updated_by,priority,description,reply,owed_to,source,reply_outcome,` +
-	`mail_key,mail_entry_id,mail_conversation,mail_from,mail_by_category`
+	`mail_key,mail_entry_id,mail_conversation,mail_from,mail_by_category,mail_found_by`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -205,7 +205,7 @@ func scanItem(r scanner) (model.Item, error) {
 	if err := r.Scan(&it.ID, &kind, &it.Text, &tagsJSON, &due, &it.TZ, &it.RRule, &leads,
 		&status, &done, &snooze, &created, &updated, &it.UpdatedBy, &it.Priority, &it.Description,
 		&it.Reply, &it.OwedTo, &it.Source, &it.ReplyOutcome,
-		&it.MailKey, &it.MailEntryID, &it.MailConversation, &it.MailFrom, &it.MailByCategory); err != nil {
+		&it.MailKey, &it.MailEntryID, &it.MailConversation, &it.MailFrom, &it.MailByCategory, &it.MailFoundBy); err != nil {
 		return model.Item{}, err
 	}
 	it.Kind, it.Status = model.Kind(kind), model.Status(status)

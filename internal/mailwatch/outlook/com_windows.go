@@ -23,6 +23,9 @@ const (
 	hrCallRejected   = 0x80010001 // RPC_E_CALL_REJECTED: Outlook is busy (a dialog is open)
 	hrRetryLater     = 0x8001010A // RPC_E_SERVERCALL_RETRYLATER
 	hrDispException  = 0x80020009 // DISP_E_EXCEPTION: the real code is in EXCEPINFO
+	hrNotFound       = 0x8004010F // MAPI_E_NOT_FOUND: the item is gone
+	hrInvalidEntryID = 0x80040107 // MAPI_E_INVALID_ENTRYID
+	hrInvalidArg     = 0x80070057 // E_INVALIDARG: a malformed EntryID
 	hrSFalse         = 0x00000001 // S_FALSE: COM was already initialised on this thread
 	hrChangedMode    = 0x80010106 // RPC_E_CHANGED_MODE
 	olFolderInbox    = 6
@@ -123,6 +126,16 @@ func value(d *ole.IDispatch, call bool, name string, args ...any) (any, error) {
 		return v.ToArray().ToValueArray(), nil
 	}
 	return v.Value(), nil
+}
+
+// call runs a method for its effect, releasing whatever it returns (a
+// Columns.Add Column, for one).
+func call(d *ole.IDispatch, name string, args ...any) error {
+	v, err := oleutil.CallMethod(d, name, args...)
+	if err != nil {
+		return err
+	}
+	return v.Clear() // VariantClear releases a returned object too
 }
 
 // obj calls a getter (or method) returning an object, kept in s.

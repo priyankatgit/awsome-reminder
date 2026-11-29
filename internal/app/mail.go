@@ -45,7 +45,7 @@ func newMailService(c *core.Core, svc *Service, r mailwatch.Reader, emit func(st
 	m := &MailService{c: c, svc: svc}
 	m.w = mailwatch.New(mailwatch.Deps{
 		Reader: r, Items: c, Settings: c.Settings, GetMeta: c.SyncMeta, SetMeta: c.SetSyncMeta,
-		Now: c.Now, Loc: time.Local,
+		Now: c.Now, Loc: time.Local, DeviceID: c.DeviceID(),
 		// Off the watcher's goroutine, like showAlerts.
 		OnSummary: func(n, over int) { go svc.showMailSummary(n, over) },
 		OnClosed:  func(id string) { go svc.dropItemAlerts(id) },
