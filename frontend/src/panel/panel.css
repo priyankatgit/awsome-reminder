@@ -734,6 +734,10 @@ html[data-vt] .panel {
   padding-top: var(--space-3);
 }
 
+.panel-transcript[hidden] {
+  display: none;
+}
+
 .panel-transcript-summary {
   display: flex;
   align-items: baseline;

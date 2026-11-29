@@ -3930,3 +3930,8 @@ html[data-backdrop="solid"] .alert-app {
     transition: none;
   }
 }
+
+/* Settings › Meetings: elements toggled with [hidden] (".btn" sets display). */
+.settings-meetings [hidden] {
+  display: none;
+}
