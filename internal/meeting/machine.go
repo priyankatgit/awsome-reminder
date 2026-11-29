@@ -24,6 +24,11 @@ const (
 	MaxRecording = 3 * time.Hour
 	// CalendarGrace: a recording stops this long after its calendar meeting ends.
 	CalendarGrace = 15 * time.Minute
+	// MicGoneAfter: a declined or stopped meeting is over when Teams has not
+	// used the microphone for this long (it lets go of it between calls,
+	// while its audio session may stay up), so a back-to-back call is asked
+	// about again.
+	MicGoneAfter = 30 * time.Second
 )
 
 // Answers to the ask card.
@@ -71,6 +76,7 @@ type Machine struct {
 	session    string
 	started    time.Time // when the recording started
 	lastRender time.Time // when Teams last played audio
+	lastMic    time.Time // when Teams last used the microphone
 	calEnd     time.Time // the calendar meeting's end (zero: unknown)
 	newID      func() string
 }
@@ -110,13 +116,16 @@ func (m *Machine) Tick(now time.Time, s Signals, c Config) Effect {
 	if s.Render {
 		m.lastRender = now
 	}
+	if s.Mic {
+		m.lastMic = now
+	}
 	gone := now.Sub(m.lastRender) >= GoneAfter
 	switch m.state {
 	case StateIdle:
 		if !s.Render || !s.Mic {
 			return Effect{}
 		}
-		m.session, m.lastRender, m.calEnd = m.newID(), now, time.Time{}
+		m.session, m.lastRender, m.lastMic, m.calEnd = m.newID(), now, now, time.Time{}
 		if c.Mode == ModeAlways {
 			m.state, m.started = StateRecording, now
 			return Effect{Start: true, Session: m.session}
@@ -148,7 +157,7 @@ func (m *Machine) Tick(now time.Time, s Signals, c Config) Effect {
 		}
 		return Effect{Stop: true, Session: id, Reason: reason}
 	case StateHolding:
-		if gone {
+		if gone || now.Sub(m.lastMic) >= MicGoneAfter {
 			m.reset()
 		}
 	}

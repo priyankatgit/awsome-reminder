@@ -215,10 +215,11 @@ func (m *Manager) dictationStart() func() {
 	m.mu.Lock()
 	m.dictBusy++
 	e := m.eng
-	m.mu.Unlock()
+	// Under mu, like TranscribeLong's lowering: whichever runs second wins.
 	if p, ok := e.(lowPriority); ok {
 		p.SetLowPriority(false)
 	}
+	m.mu.Unlock()
 	return func() {
 		m.mu.Lock()
 		m.dictBusy--
@@ -284,19 +285,32 @@ func (m *Manager) TranscribeLong(ctx context.Context, wavPath string, onProgress
 	prev := ""
 	start := time.Now()
 	for _, ch := range chunks {
-		if err := m.waitDictationQuiet(ctx); err != nil {
-			return nil, err
+		var (
+			e      Engine
+			prompt string
+		)
+		for {
+			if err := m.waitDictationQuiet(ctx); err != nil {
+				return nil, err
+			}
+			var err error
+			if e, err = m.engine(); err != nil {
+				return nil, err
+			}
+			// Lower the priority under mu, so a dictation starting now
+			// either is seen here (and waited for) or raises it again after.
+			m.mu.Lock()
+			if m.dictBusy > 0 {
+				m.mu.Unlock()
+				continue
+			}
+			if p, ok := e.(lowPriority); ok {
+				p.SetLowPriority(true)
+			}
+			prompt = BuildPrompt(m.cfg.Words, prev)
+			m.mu.Unlock()
+			break
 		}
-		e, err := m.engine()
-		if err != nil {
-			return nil, err
-		}
-		if p, ok := e.(lowPriority); ok {
-			p.SetLowPriority(true)
-		}
-		m.mu.Lock()
-		prompt := BuildPrompt(m.cfg.Words, prev)
-		m.mu.Unlock()
 		raw, err := e.Transcribe(ctx, EncodeWAV(pcm[ch.Start:ch.End]), prompt)
 		if err != nil {
 			return nil, err

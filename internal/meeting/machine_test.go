@@ -162,3 +162,20 @@ func TestMachineAskWithdrawnWhenMeetingEnds(t *testing.T) {
 		t.Fatalf("disable %+v", e)
 	}
 }
+
+func TestMachineBackToBackCallIsAskedAgain(t *testing.T) {
+	m := newTestMachine()
+	m.Tick(at(0), live, on)
+	m.Answer(at(1), "s1", AnswerSkip)
+	// The first call ends: Teams lets go of the mic, its audio session stays.
+	if e := m.Tick(at(10), Signals{Render: true}, on); e != (Effect{}) {
+		t.Fatalf("%+v", e)
+	}
+	m.Tick(at(41), Signals{Render: true}, on)
+	if st, _ := m.State(); st != StateIdle {
+		t.Fatalf("still %v after 30 s without the mic", st)
+	}
+	if e := m.Tick(at(45), live, on); !e.Ask || e.Session != "s2" {
+		t.Fatalf("the next call: %+v", e)
+	}
+}
