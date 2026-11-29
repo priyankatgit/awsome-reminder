@@ -238,6 +238,11 @@ func (c *Core) ApplyRemoteShared(p settings.Shared, at time.Time, by string) (bo
 		if len(p.WorkDays) == 0 {
 			p.WorkDays = local.WorkDays
 		}
+		// And for the client email watch: no grace marks a document from a
+		// device that predates it.
+		if p.Mail.Grace == 0 {
+			p.Mail = local.Mail.Shared()
+		}
 		next := local.WithShared(p)
 		if err := next.Validate(); err != nil {
 			log.Printf("sync: ignoring remote settings: %v", err)
