@@ -27,7 +27,7 @@ const SourceOutlook = "Outlook"
 // AIService is the local AI backend for Settings › AI, My day and the
 // details panel. Everything runs on this computer.
 type AIService struct {
-	m    *ai.Manager // also the promise rules' Confirmer (wired in app.go)
+	m    *ai.Manager // also a promise.Confirmer, for when the Sent Items reader calls promise.Detect
 	item func(id string) (model.Item, error)
 }
 

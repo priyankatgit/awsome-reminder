@@ -27,7 +27,7 @@ type Status struct {
 	Done     int64  `json:"done"`     // bytes downloaded so far
 	Total    int64  `json:"total"`    // bytes this install downloads
 	Download int64  `json:"download"` // bytes still to download (absent)
-	Error    string `json:"error"`    // last install or engine error, "" if none
+	Error    string `json:"error"`    // last install error, "" if none
 	Hint     string `json:"hint"`     // why it is unsupported
 	Model    string `json:"model"`    // the model's label
 	// Disk is the bytes the AI files take once installed (or will take).
@@ -80,6 +80,7 @@ type Manager struct {
 	lastErr    string
 	lastEmit   time.Time
 	eng        Engine
+	removing   bool // Remove is deleting the files: no engine, no install
 	cfg        settingsFile
 }
 
@@ -199,6 +200,10 @@ func (m *Manager) Install() error {
 	if m.installing {
 		m.mu.Unlock()
 		return nil
+	}
+	if m.removing {
+		m.mu.Unlock()
+		return errors.New("ai: the AI files are being removed")
 	}
 	st := m.statusLocked()
 	if st.State != "absent" {
@@ -342,10 +347,24 @@ func (m *Manager) Remove() error {
 		m.mu.Unlock()
 		return errors.New("ai: a download is running; cancel it first")
 	}
+	if m.removing {
+		m.mu.Unlock()
+		return nil
+	}
+	// While removing, engine() refuses, so no request can start a new
+	// engine over files being deleted; Close is final for the old one, so a
+	// request waiting on it fails instead of restarting it.
+	m.removing = true
 	e := m.eng
 	m.eng = nil
 	m.lastErr = ""
 	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		m.removing = false
+		m.mu.Unlock()
+		m.emit(true)
+	}()
 	if e != nil {
 		e.Close()
 	}
@@ -356,7 +375,6 @@ func (m *Manager) Remove() error {
 		}
 	}
 	errs = append(errs, os.RemoveAll(m.modelsDir()))
-	m.emit(true)
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("ai: remove the AI files: %w", err)
 	}
@@ -400,7 +418,7 @@ func (m *Manager) saveSwitch(set func(*settingsFile)) error {
 func (m *Manager) engine() (Engine, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.statusLocked().State != "ready" {
+	if m.removing || m.statusLocked().State != "ready" {
 		return nil, ErrUnavailable
 	}
 	if m.eng == nil {

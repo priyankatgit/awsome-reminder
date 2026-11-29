@@ -71,6 +71,10 @@ var ErrRuntimeMissing = errors.New("ai: the AI engine is missing a system librar
 // errYielded means a reply was aborted because a dictation started.
 var errYielded = errors.New("ai: yielded to dictation")
 
+// ErrClosed means the engine was stopped for good (Remove, or the app
+// quitting).
+var ErrClosed = errors.New("ai: the AI engine was stopped")
+
 // Threads is the engine's thread count: half the logical cores minus one,
 // at least one, so the user's own work keeps most of the machine.
 func Threads(ncpu int) int { return max(ncpu/2-1, 1) }
@@ -85,6 +89,7 @@ type ServerEngine struct {
 	busy    int // callers between acquire and release
 	idle    *time.Timer
 	idleGen int
+	closed  bool // Close was called: no new process starts
 }
 
 type serverProc struct {
@@ -230,7 +235,14 @@ func (s *ServerEngine) awaitHealthy(p *serverProc) {
 // acquire returns a ready process, starting one if needed. Every
 // successful acquire must be paired with release.
 func (s *ServerEngine) acquire(ctx context.Context) (*serverProc, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err // never start a load nobody waits for
+	}
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil, ErrClosed
+	}
 	s.busy++
 	s.stopIdleLocked()
 	if s.proc != nil && s.proc.exited() {
@@ -248,15 +260,31 @@ func (s *ServerEngine) acquire(ctx context.Context) (*serverProc, error) {
 	p := s.proc
 	s.mu.Unlock()
 
-	select {
-	case <-p.ready:
-		return p, nil
-	case <-p.done:
-		s.release(p)
-		return nil, p.failure()
-	case <-ctx.Done():
-		s.release(p)
-		return nil, ctx.Err()
+	// Loading the model is heavy too: a dictation that starts meanwhile
+	// stops the load (Chat starts it again afterwards).
+	t := time.NewTicker(busyPoll)
+	defer t.Stop()
+	for {
+		select {
+		case <-p.ready:
+			return p, nil
+		case <-p.done:
+			s.release(p)
+			return nil, p.failure()
+		case <-ctx.Done():
+			s.release(p)
+			return nil, ctx.Err()
+		case <-t.C:
+			if s.c.Busy() {
+				s.mu.Lock()
+				if s.proc == p && s.busy == 1 {
+					s.killLocked()
+				}
+				s.mu.Unlock()
+				s.release(p)
+				return nil, errYielded
+			}
+		}
 	}
 }
 
@@ -458,10 +486,11 @@ func (s *ServerEngine) Running() bool {
 	return s.proc != nil && !s.proc.exited()
 }
 
-// Close stops the server now. The engine can start again later.
+// Close stops the server for good: later requests fail with ErrClosed.
 func (s *ServerEngine) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.closed = true
 	s.stopIdleLocked()
 	s.killLocked()
 }

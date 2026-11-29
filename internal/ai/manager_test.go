@@ -276,19 +276,11 @@ func TestRemovesStaleFiles(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(r.dir, "models", "old.gguf"), []byte("x"), 0o644)
 	_ = r.m.Install()
 	r.waitState(t, "ready")
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(old); os.IsNotExist(err) {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	gone := func(p string) func() bool {
+		return func() bool { _, err := os.Stat(p); return os.IsNotExist(err) }
 	}
-	if _, err := os.Stat(old); !os.IsNotExist(err) {
-		t.Error("old engine kept")
-	}
-	if _, err := os.Stat(filepath.Join(r.dir, "models", "old.gguf")); !os.IsNotExist(err) {
-		t.Error("old model kept")
-	}
+	waitFor(t, "the old engine to go", gone(old))
+	waitFor(t, "the old model to go", gone(filepath.Join(r.dir, "models", "old.gguf")))
 }
 
 func TestEngineFile(t *testing.T) {

@@ -51,6 +51,11 @@ func fakeServer() {
 	if f := os.Getenv("FAKE_PIDFILE"); f != "" {
 		bump(f, fmt.Sprint(os.Getpid()))
 	}
+	if ms := os.Getenv("FAKE_LOAD_MS"); ms != "" {
+		var n int
+		fmt.Sscan(ms, &n)
+		time.Sleep(time.Duration(n) * time.Millisecond)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
@@ -87,21 +92,40 @@ func fakeServer() {
 type fake struct {
 	cfg     EngineConfig
 	pidfile string
+	count   string // one line per chat request the server saw
 	busy    atomic.Bool
 }
 
 func newFake(t *testing.T, mode string, env ...string) *fake {
 	t.Helper()
 	dir := t.TempDir()
-	f := &fake{pidfile: filepath.Join(dir, "pids")}
+	f := &fake{pidfile: filepath.Join(dir, "pids"), count: filepath.Join(dir, "count")}
 	f.cfg = EngineConfig{
 		Bin:     os.Args[0],
 		Model:   "model.gguf",
 		Threads: 3,
-		Env:     append([]string{"FAKE_LLAMA=" + mode, "FAKE_PIDFILE=" + f.pidfile, "FAKE_COUNT=" + filepath.Join(dir, "count")}, env...),
+		Env:     append([]string{"FAKE_LLAMA=" + mode, "FAKE_PIDFILE=" + f.pidfile, "FAKE_COUNT=" + f.count}, env...),
 		Busy:    f.busy.Load,
 	}
 	return f
+}
+
+// waitFor polls cond every 10 ms for up to 20 s (a slow, busy machine).
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Errorf("timed out waiting for %s", what)
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func lines(file string) int {
+	b, _ := os.ReadFile(file)
+	return len(strings.Fields(string(b)))
 }
 
 func (f *fake) pids() []string {
@@ -182,12 +206,13 @@ func TestDictationAbortsAndRetries(t *testing.T) {
 	e := NewServerEngine(f.cfg)
 	defer e.Close()
 	go func() {
-		time.Sleep(600 * time.Millisecond)
+		// A dictation starts once the server is working on the first reply,
+		// and ends a moment later.
+		waitFor(t, "the first request", func() bool { return lines(f.count) >= 1 })
 		f.busy.Store(true)
-		time.Sleep(700 * time.Millisecond)
+		time.Sleep(400 * time.Millisecond)
 		f.busy.Store(false)
 	}()
-	start := time.Now()
 	out, err := e.Chat(context.Background(), ChatRequest{User: "x"})
 	if err != nil {
 		t.Fatal(err)
@@ -195,8 +220,56 @@ func TestDictationAbortsAndRetries(t *testing.T) {
 	if out != "reply 2" {
 		t.Fatalf("reply = %q, want the retried second reply", out)
 	}
-	if d := time.Since(start); d > 4*time.Second {
-		t.Fatalf("took %v: the slow first reply was not aborted", d)
+}
+
+func TestDictationStopsModelLoad(t *testing.T) {
+	f := newFake(t, "server", "FAKE_LOAD_MS=30000")
+	e := NewServerEngine(f.cfg)
+	defer e.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		waitFor(t, "the first load", func() bool { return len(f.pids()) >= 1 })
+		f.busy.Store(true)
+		waitFor(t, "the load to stop", func() bool { return !e.Running() })
+		f.busy.Store(false)
+		waitFor(t, "a second load after the dictation", func() bool { return len(f.pids()) >= 2 })
+		cancel()
+	}()
+	if _, err := e.Chat(ctx, ChatRequest{User: "x"}); err != context.Canceled {
+		t.Fatalf("err = %v", err)
+	}
+	if n := len(f.pids()); n != 2 {
+		t.Fatalf("%d loads, want the stopped one and its restart", n)
+	}
+}
+
+func TestEngineCloseIsFinal(t *testing.T) {
+	f := newFake(t, "server")
+	e := NewServerEngine(f.cfg)
+	if _, err := e.Chat(context.Background(), ChatRequest{User: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	e.Close()
+	if _, err := e.Chat(context.Background(), ChatRequest{User: "x"}); err != ErrClosed {
+		t.Fatalf("after Close: %v, want ErrClosed", err)
+	}
+	if e.Running() || len(f.pids()) != 1 {
+		t.Fatal("Close must not let a request start the engine again")
+	}
+}
+
+func TestCancelledRequestStartsNothing(t *testing.T) {
+	f := newFake(t, "server")
+	e := NewServerEngine(f.cfg)
+	defer e.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := e.Chat(ctx, ChatRequest{User: "x"}); err != context.Canceled {
+		t.Fatalf("err = %v", err)
+	}
+	if len(f.pids()) != 0 {
+		t.Fatal("a cancelled request started the engine")
 	}
 }
 
