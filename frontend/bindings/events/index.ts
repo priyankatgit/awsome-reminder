@@ -14,6 +14,11 @@ import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 export const AlertsShow = "alerts:show";
 
 /**
+ * Name of the custom event "calendar:status".
+ */
+export const CalendarStatus = "calendar:status";
+
+/**
  * Name of the custom event "capture:open".
  */
 export const CaptureOpen = "capture:open";

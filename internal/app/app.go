@@ -114,7 +114,8 @@ func Run(opts Options) error {
 		tray   *application.SystemTray
 		svc    *Service
 		badges *badgeWiring
-		mail   *MailService // the client email watch (Outlook)
+		mail   *MailService     // the client email watch (Outlook)
+		cal    *CalendarService // the Outlook calendar (My day, heads-ups)
 		// Second-instance requests can arrive before win is assigned below;
 		// they are held until ApplicationStarted.
 		launches launchQueue
@@ -226,6 +227,9 @@ func Run(opts Options) error {
 		if mail != nil {
 			mail.wait() // a poll in flight writes to the store
 		}
+		if cal != nil {
+			cal.wait()
+		}
 	}()
 
 	win = newWindows(app)
@@ -272,7 +276,11 @@ func Run(opts Options) error {
 	vs := registerVoice(app, win, lay.Voice())
 	// Reads classic Outlook only while a source is switched on and Outlook
 	// is already running; never starts it.
-	mail = newMailService(c, svc, outlook.New(), func(name string, data any) { emit(name, data) })
+	ol := outlook.New() // the one COM thread, shared by the mail watch and the calendar
+	mail = newMailService(c, svc, ol, func(name string, data any) { emit(name, data) })
+	cal = newCalendarService(c, svc, ol, func(name string, data any) { emit(name, data) })
+	svc.d.Meetings = cal.w // My day's meetings
+	app.RegisterService(application.NewService(cal))
 	app.RegisterService(application.NewService(mail))
 	win.onAlertsClosed = svc.alertsClosed
 	// A settings window closed while recording a hotkey must not leave the
@@ -332,6 +340,7 @@ func Run(opts Options) error {
 		syncCtl.Start(ctx)
 		pushCtl.start(ctx)
 		mail.start(ctx)
+		cal.start(ctx)
 		// Bring the export up to date with the database at startup (it may
 		// be missing, or older than changes made by an earlier run).
 		exp.Trigger()

@@ -70,6 +70,22 @@ export interface AlertCard {
      * a sweep: who replies are owed to; never nil
      */
     "people": string[] | null;
+
+    /**
+     * A meeting heads-up (kind "meeting"): DueAt is the start.
+     * the online-meeting link, or ""
+     */
+    "joinUrl": string;
+
+    /**
+     * the meeting's location, or ""
+     */
+    "location": string;
+
+    /**
+     * opens the appointment in Outlook
+     */
+    "entryId": string;
 }
 
 /**

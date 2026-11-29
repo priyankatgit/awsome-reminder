@@ -338,3 +338,10 @@ func (c *Core) SaveCalendarSettings(fn func(*settings.Calendar)) (settings.Calen
 	}
 	return out, nil
 }
+
+// WasNotified reports whether an alert with this key already fired (the
+// meeting heads-ups use the same log as the scheduler).
+func (c *Core) WasNotified(key string) (bool, error) { return c.st.WasNotified(key) }
+
+// MarkNotified records that an alert fired.
+func (c *Core) MarkNotified(key string, at time.Time) error { return c.st.MarkNotified(key, at) }

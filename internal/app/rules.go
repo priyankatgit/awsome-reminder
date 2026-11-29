@@ -12,7 +12,7 @@ import (
 // appRules are the scheduler rules from the current settings, local time.
 // The scheduler and phone push both use them: a push's sequence ID is paired
 // with the alert card of the same occurrence, so the two must agree. The
-// morning brief is always on: its switch comes with the Calendar tab.
+// morning brief follows Settings › Calendar.
 func appRules(c *core.Core) scheduler.Rules {
 	s, err := c.Settings()
 	if err != nil {
@@ -20,6 +20,6 @@ func appRules(c *core.Core) scheduler.Rules {
 		s.LeadTimes = nil // as before: no default leads while settings can't be read
 	}
 	r := core.SchedulerRules(s, time.Local)
-	r.Brief = true
+	r.Brief = s.Calendar.MorningBrief
 	return r
 }

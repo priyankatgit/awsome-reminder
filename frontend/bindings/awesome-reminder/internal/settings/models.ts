@@ -6,6 +6,35 @@
 import * as time$0 from "../../../time/models.js";
 
 /**
+ * Calendar is the Outlook calendar configuration (My day's meetings and
+ * their heads-up alerts). On is per device, since Outlook is; the rest is
+ * shared.
+ */
+export interface Calendar {
+    "on": boolean;
+
+    /**
+     * nanoseconds before a meeting starts; 0 = no heads-up
+     */
+    "headsUp": time$0.Duration;
+
+    /**
+     * no heads-up for appointments with no one else invited
+     */
+    "skipSolo": boolean;
+
+    /**
+     * the "Your day" card at the default time on working days
+     */
+    "morningBrief": boolean;
+
+    /**
+     * the list opens on My day before noon on working days
+     */
+    "myDayMorning": boolean;
+}
+
+/**
  * Mail is the client email watch configuration. The two switches are per
  * device (Outlook is per device); the rest is shared.
  */

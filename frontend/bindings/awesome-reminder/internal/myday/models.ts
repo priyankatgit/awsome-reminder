@@ -139,4 +139,15 @@ export interface Meeting {
      */
     "joinUrl": string;
     "allDay": boolean;
+
+    /**
+     * Solo: an appointment with no one else invited (no heads-up when
+     * Settings › Calendar skips them).
+     */
+    "solo": boolean;
+
+    /**
+     * EntryID opens the appointment in Outlook.
+     */
+    "entryId": string;
 }
