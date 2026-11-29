@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -13,7 +14,7 @@ import (
 
 // PromptVersion changes whenever a prompt or schema below changes, so a
 // measurement in the plan can be matched to the prompts it used.
-const PromptVersion = 1
+const PromptVersion = 2
 
 // ErrUnavailable means local AI is not installed, or its switch for this
 // use is off; callers fall back (promise rules) or hide the feature.
@@ -40,19 +41,28 @@ type Verdict struct {
 	WhenPhrase string `json:"when_phrase"` // verbatim time words, "" if none
 }
 
-const confirmSystem = `You check sentences from an email that the user wrote and sent.
-Decide whether the user promised to do something later for the recipient: send, share, check, look into, update, confirm, follow up or get back to them.
-These are NOT promises: questions; requests or instructions to the recipient; offers that depend on a condition ("if you need anything, I can..."); polite closings such as "let me know", "happy to help", "will do", "will keep you posted"; things already done ("I have sent", "please find attached"); and promises made by someone else.
-Reply in JSON:
-- is_promise: true or false;
-- what: the promised action as a short command of at most 12 words, such as "send the access details" (empty when not a promise);
-- when_phrase: the time words exactly as written, such as "by EOD", "tomorrow", "next week" (empty when there are none).`
+const confirmSystem = `You read sentences from an email that the user wrote and sent, and say what kind of statement they make.
+Kinds:
+- "my promise": the user (I / we) commits to do something for the recipient later: send, share, check, look into, update, confirm, fix, follow up, revert, get back to them. Example: "I'll check with the team and revert by EOD."
+- "question or request": it asks the recipient to do something, or asks permission. Examples: "Could you send the report?", "Will you share it by Friday?", "Shall I send the invite?"
+- "conditional offer": it depends on the recipient first. Examples: "If you need the logs, I can share them.", "Once you approve, we will start."
+- "someone else": a person or team other than the user will act. Examples: "The vendor will get back to you.", "Our support team will reach out."
+- "status or absence": where the user will be, or a schedule. Examples: "I'll be out of office next week.", "I'll be in the call at 3 pm.", "We are closed on Monday."
+- "already done": "I have attached the files.", "We fixed it this morning."
+- "polite closing": "Let me know.", "Happy to help.", "Will do.", "I'll keep you posted."
+Pick the kind of the strongest statement: if any sentence is "my promise", the kind is "my promise".
+Then:
+- what: for "my promise", the promised action as a short command of at most 12 words, such as "send the access details"; otherwise empty;
+- when_phrase: the time words exactly as written, such as "by EOD", "tomorrow", "next week"; empty when there are none or it is not a promise.`
+
+// confirmKinds are the kinds the model picks from; the first is a promise.
+var confirmKinds = []string{"my promise", "question or request", "conditional offer", "someone else", "status or absence", "already done", "polite closing"}
 
 var confirmSchema = json.RawMessage(`{"type":"object","properties":{` +
-	`"is_promise":{"type":"boolean"},` +
+	`"kind":{"type":"string","enum":["my promise","question or request","conditional offer","someone else","status or absence","already done","polite closing"]},` +
 	`"what":{"type":"string","maxLength":120},` +
 	`"when_phrase":{"type":"string","maxLength":60}},` +
-	`"required":["is_promise","what","when_phrase"],"additionalProperties":false}`)
+	`"required":["kind","what","when_phrase"],"additionalProperties":false}`)
 
 const deliversSystem = `The user promised someone to do something. Below is a later email the user sent to the same person.
 Decide whether this email delivers what was promised (it sends, answers or completes it). Reply in JSON: delivers: true or false.`
@@ -61,7 +71,7 @@ var deliversSchema = json.RawMessage(`{"type":"object","properties":{"delivers":
 
 const daySystem = `You write a short brief of the user's day from the list you are given.
 Use only the facts in the list. Never add names, times, places, meetings or tasks that are not in it, and never guess what a meeting is about.
-Write 3 to 5 plain sentences, at most 120 words in all, speaking to the user ("You have..."). Cover the meetings and the busiest stretch, what is overdue or due today, the promises due, and who is waiting on a reply.
+Write 3 to 5 plain sentences, at most 120 words in all, speaking to the user in the second person: "You have...", never "I have". Cover the meetings and the busiest stretch, what is overdue or due today, the promises due (marked "promise"), and who is waiting on a reply. Keep each task's own words; do not merge two tasks into one.
 No greeting, no list, no headings, no markdown.`
 
 const emailSystem = `Summarize the email below for the user in 2 to 4 short bullet points: what the sender wants, what the user promised, and any deadline or date.
@@ -121,10 +131,16 @@ func (m *Manager) Confirm(ctx context.Context, subject string, candidates []stri
 	if err != nil {
 		return Verdict{}, err
 	}
-	var v Verdict
-	if err := json.Unmarshal([]byte(out), &v); err != nil {
+	var raw struct {
+		Kind       string `json:"kind"`
+		What       string `json:"what"`
+		WhenPhrase string `json:"when_phrase"`
+	}
+	if err := json.Unmarshal([]byte(out), &raw); err != nil || !slices.Contains(confirmKinds, raw.Kind) {
 		return Verdict{}, errors.New("ai: the model's promise check was not valid JSON")
 	}
+	// Picking a kind is more reliable for a small model than a bare yes/no.
+	v := Verdict{IsPromise: raw.Kind == confirmKinds[0], What: raw.What, WhenPhrase: raw.WhenPhrase}
 	v.What = capWords(oneLine(v.What, 200), MaxWhatWords)
 	v.WhenPhrase = oneLine(v.WhenPhrase, 60)
 	if !v.IsPromise {

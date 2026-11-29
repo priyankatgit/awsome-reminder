@@ -17,7 +17,7 @@ func readyRig(t *testing.T, reply func(ChatRequest) (string, error)) *rig {
 
 func TestConfirm(t *testing.T) {
 	r := readyRig(t, func(ChatRequest) (string, error) {
-		return `{"is_promise":true,"what":"send the revised quote","when_phrase":"by EOD"}`, nil
+		return `{"kind":"my promise","what":"send the revised quote","when_phrase":"by EOD"}`, nil
 	})
 	cands := []string{"I'll send the revised quote by EOD.", "a", "b", "c", "d", "e", "  "}
 	v, err := r.m.Confirm(context.Background(), "Quote for the pilot", cands)
@@ -37,15 +37,17 @@ func TestConfirm(t *testing.T) {
 }
 
 func TestConfirmRejectsBadJSON(t *testing.T) {
-	r := readyRig(t, func(ChatRequest) (string, error) { return `{"is_promise": tru`, nil })
-	if _, err := r.m.Confirm(context.Background(), "s", []string{"I'll check."}); err == nil {
-		t.Fatal("want an error for malformed JSON")
+	for _, reply := range []string{`{"kind": "my prom`, `{"kind":"maybe","what":"","when_phrase":""}`} {
+		r := readyRig(t, func(ChatRequest) (string, error) { return reply, nil })
+		if _, err := r.m.Confirm(context.Background(), "s", []string{"I'll check."}); err == nil {
+			t.Fatalf("want an error for %s", reply)
+		}
 	}
 }
 
 func TestConfirmTrimsWhat(t *testing.T) {
 	r := readyRig(t, func(ChatRequest) (string, error) {
-		return `{"is_promise":true,"what":"send one two three four five six seven eight nine ten eleven twelve thirteen","when_phrase":"  next   week "}`, nil
+		return `{"kind":"my promise","what":"send one two three four five six seven eight nine ten eleven twelve thirteen","when_phrase":"  next   week "}`, nil
 	})
 	v, err := r.m.Confirm(context.Background(), "s", []string{"I'll send it next week."})
 	if err != nil {
@@ -61,7 +63,7 @@ func TestConfirmTrimsWhat(t *testing.T) {
 
 func TestConfirmNotPromiseClears(t *testing.T) {
 	r := readyRig(t, func(ChatRequest) (string, error) {
-		return `{"is_promise":false,"what":"let me know","when_phrase":"x"}`, nil
+		return `{"kind":"polite closing","what":"let me know","when_phrase":"x"}`, nil
 	})
 	v, err := r.m.Confirm(context.Background(), "s", []string{"Let me know."})
 	if err != nil || v != (Verdict{}) {
@@ -76,7 +78,7 @@ func TestConfirmNotPromiseClears(t *testing.T) {
 }
 
 func TestSwitchesGate(t *testing.T) {
-	r := readyRig(t, func(ChatRequest) (string, error) { return `{"is_promise":false,"what":"","when_phrase":"","delivers":true,"bullets":["a"]}`, nil })
+	r := readyRig(t, func(ChatRequest) (string, error) { return `{"kind":"polite closing","what":"","when_phrase":"","delivers":true,"bullets":["a"]}`, nil })
 	_ = r.m.SetCheckPromises(false)
 	if _, err := r.m.Confirm(context.Background(), "s", []string{"I'll check."}); err != ErrUnavailable {
 		t.Errorf("Confirm with the switch off: %v", err)

@@ -54,16 +54,18 @@ type ModelSpec struct {
 // Model is the model the app installs; see the plan's Measurements
 // (docs/superpowers/plans/2026-11-29-local-ai.md) for why this one.
 var Model = ModelSpec{
-	ID:    "qwen2.5-1.5b-instruct-q4_k_m",
-	Label: "Qwen2.5 1.5B Instruct",
-	File:  "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+	ID:    "llama-3.2-3b-instruct-q4_k_m",
+	Label: "Llama 3.2 3B Instruct",
+	File:  "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
 	Asset: voice.Asset{
 		Name:   "AI model",
-		URL:    "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-		SHA256: "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
-		Size:   1117320736,
+		URL:    "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/5ab33fa94d1d04e903623ae72c95d1696f09f9e8/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+		SHA256: "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff",
+		Size:   2019377696,
 	},
-	Memory: 1600 << 20,
+	// Peak working set measured on the user's laptop: 3 916 MB (4096-token
+	// context, one slot).
+	Memory: 3_900_000_000,
 }
 
 // EngineFile reports whether an archive entry is part of the engine we run:
