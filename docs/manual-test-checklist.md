@@ -263,3 +263,16 @@ The design is in [my-day-design](superpowers/specs/2026-11-29-my-day-design.md);
 | MD3 | Layout | At the default 900 px the timeline sits on the left (about 40%); narrower than 900 px everything stacks. | |
 | MD4 | Morning | On a working day before 12:00, open the list from the tray: it opens on My day. After 12:00, or from an alert's **Open**, it opens on the list. | |
 | MD5 | Morning brief | With something due or waiting, at the default time (09:00) on a working day a card "Your day: 3 due, 2 waiting" shows with **Open My day**, which opens the list on My day. Start the app later the same morning: the card comes then (once). Nothing due or waiting: no card. | |
+
+## Calendar (My day meetings, heads-up)
+
+These need the user's own classic Outlook calendar. The plan is [my-day-calendar](superpowers/plans/2026-11-29-my-day-calendar.md). Dry run (read-only, counts only): `$env:AR_OUTLOOK_DRYRUN=1; go test ./internal/mailwatch/outlook -run TestDryRunCalendar -v`. On 29 Nov Outlook was closed: the date format for Restrict is the user's own (`29-11-2026 12:00 AM`), and Outlook was not started.
+
+| # | Check | How | Windows 11 |
+|---|---|---|---|
+| CA1 | Meetings in My day | Settings › Calendar › Show my Outlook meetings on. My day's timeline lists today's meetings, a recurring one included, at the right times; declined and cancelled ones are missing; the next one has Join. | |
+| CA2 | Dry run | Run the calendar dry run with Outlook open: the counts match the day (today, solo, all-day, with a join link), in well under a second. | |
+| CA3 | Heads-up | 5 minutes before a meeting a card says "starts in 5 min · <location>" with Join and Open in Outlook; it shows once, and Join opens Teams. A focus block with no one invited gets no card (unless "Skip" is off). | |
+| CA4 | Reschedule | Move a meeting in Outlook to later the same day: one card at the new time, none at the old one. | |
+| CA5 | Outlook closed | Close Outlook: My day says "Open classic Outlook to see your meetings" and keeps today's earlier copy; Settings says "Waiting for Outlook (classic) to open"; Outlook does not start. | dry run with Outlook closed ✓ |
+| CA6 | Day switches | Morning brief off: no "Your day" card. Open My day in the morning off: the list opens on the list before noon. | |
