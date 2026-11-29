@@ -70,6 +70,7 @@ export function whenLabel(c: AlertCard, now: Date): { text: string; state: WhenS
     return { text: `waiting ${ageLabel(new Date(c.waitingSince), now)} · ${personLabel(c.person)}`, state: "nudge" };
   }
   if (c.kind === "sweep") return { text: "end of day", state: "sweep" };
+  if (c.kind === "mail") return { text: "from Outlook", state: "sweep" };
   if (c.kind === "brief") return { text: "your day", state: "brief" };
   if (c.kind === "meeting-ask") return { text: `meeting · ${timeLabel(new Date(c.dueAt), now)}`, state: "meeting" };
   if (c.kind === "meeting-live") return { text: `● recording · ${spanLabel(now.getTime() - new Date(c.dueAt).getTime())}`, state: "meeting" };
@@ -155,7 +156,7 @@ export function mountAlert(root: HTMLElement): void {
     const head = el("div", "alert-head");
     const bell = el("span", "alert-bell");
     const isMeeting = card.kind === "meeting-ask" || card.kind === "meeting-live";
-    bell.innerHTML = isMeeting ? icons.video : card.kind === "brief" ? icons.calendarDay : card.kind ? icons.reply : icons.bell;
+    bell.innerHTML = isMeeting ? icons.video : card.kind === "mail" ? icons.mail : card.kind === "brief" ? icons.calendarDay : card.kind ? icons.reply : icons.bell;
     const when = el("span", "alert-when");
     when.id = `${id}-when`;
     const close = el("button", "icon-btn alert-close");
@@ -215,6 +216,19 @@ export function mountAlert(root: HTMLElement): void {
     node.append(error, actions, snoozeRow);
 
     const v: CardView = { card, node, when, error, snoozeBtn, snoozeRow, leaving: false };
+    if (card.kind === "mail") {
+      // The client email summary: the replies were added quietly; Open list
+      // shows them (the Waiting section).
+      const openList = el("button", "btn btn-primary alert-btn");
+      openList.type = "button";
+      openList.append(el("span", undefined, "Open list"));
+      actions.replaceChildren(openList);
+      snoozeRow.remove();
+      openList.addEventListener("click", () => {
+        void api.openList("").catch(() => undefined);
+        void act(v, () => api.dismissAlert(card.key), false);
+      });
+    }
     if (card.kind === "sweep") {
       // Not about one item: Open list shows the Waiting section, Tomorrow
       // snoozes every reply (Go then drops this card and the nudges).

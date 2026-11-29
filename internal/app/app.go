@@ -22,6 +22,7 @@ import (
 	"awesome-reminder/internal/export"
 	"awesome-reminder/internal/grab"
 	"awesome-reminder/internal/hotkey"
+	"awesome-reminder/internal/mailwatch/outlook"
 	"awesome-reminder/internal/paths"
 	"awesome-reminder/internal/push"
 	"awesome-reminder/internal/scheduler"
@@ -114,6 +115,7 @@ func Run(opts Options) error {
 		tray   *application.SystemTray
 		svc    *Service
 		badges *badgeWiring
+		mail   *MailService // the client email watch (Outlook)
 		// Second-instance requests can arrive before win is assigned below;
 		// they are held until ApplicationStarted.
 		launches launchQueue
@@ -223,6 +225,9 @@ func Run(opts Options) error {
 		meet.wait()    // stops (and queues) a recording, joins a transcription
 		syncCtl.Stop() // joins the opener and the engine's cycle in flight
 		badges.Stop()  // joins a refresh in flight, closes the taskbar window
+		if mail != nil {
+			mail.wait() // a poll in flight writes to the store
+		}
 	}()
 
 	win = newWindows(app)
@@ -267,6 +272,10 @@ func Run(opts Options) error {
 	// before each plan (ruling R15); the scheduler wakes at the next one.
 	sched.SetBeforePlan(svc.advanceRecurring)
 	vs := registerVoice(app, win, lay.Voice())
+	// Reads classic Outlook only while a source is switched on and Outlook
+	// is already running; never starts it.
+	mail = newMailService(c, svc, outlook.New(), func(name string, data any) { emit(name, data) })
+	app.RegisterService(application.NewService(mail))
 	meet = registerMeeting(app, c, svc, vs.m, lay.Meeting(), func() { badges.StatusChanged() })
 	win.onAlertsClosed = svc.alertsClosed
 	// A settings window closed while recording a hotkey must not leave the
@@ -326,6 +335,7 @@ func Run(opts Options) error {
 		sched.Start(ctx)
 		syncCtl.Start(ctx)
 		pushCtl.start(ctx)
+		mail.start(ctx)
 		meet.start(ctx)
 		// Bring the export up to date with the database at startup (it may
 		// be missing, or older than changes made by an earlier run).

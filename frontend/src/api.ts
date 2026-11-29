@@ -2,8 +2,10 @@
 // import generated paths directly.
 import { Dialogs, Events, System, Window } from "@wailsio/runtime";
 import "../bindings/events/index.js"; // registers typed event data
-import { Service, SetupService, VoiceService , MeetingService } from "../bindings/awesome-reminder/internal/app/index.js";
+import { MailService, MeetingService, Service, SetupService, VoiceService } from "../bindings/awesome-reminder/internal/app/index.js";
 import type { Config as MeetingConfig, Status as GenMeetingStatus } from "../bindings/awesome-reminder/internal/meeting/models.js";
+import type { Excluded as MailExcluded, Status as GenMailStatus } from "../bindings/awesome-reminder/internal/mailwatch/models.js";
+import type { Mail as GenMailSettings, MailProject, MailRule } from "../bindings/awesome-reminder/internal/settings/models.js";
 import type { ModelInfo as VoiceModel, Status as VoiceStatus, WakeStatus } from "../bindings/awesome-reminder/internal/voice/models.js";
 import type { Detail, PersonGroup, Preview, TagGroup, View } from "../bindings/awesome-reminder/internal/core/models.js";
 import type { Attachment, Item } from "../bindings/awesome-reminder/internal/model/models.js";
@@ -37,8 +39,49 @@ function pcmBase64(pcm: Int16Array): string {
   return btoa(bin);
 }
 
-/** Alert card kinds (internal/scheduler Kind*): "" a normal alert, "nudge" an owed reply, "sweep" the end-of-day sweep, "brief" the morning brief, "meeting-ask" / "meeting-live" a meeting card (internal/app/meeting.go). */
-export type AlertKind = "" | "nudge" | "sweep" | "brief" | "meeting-ask" | "meeting-live";
+/**
+ * Alert card kinds (internal/scheduler Kind*): "" a normal alert, "nudge" an owed reply, "sweep" the end-of-day sweep,
+ * "brief" the morning brief, "mail" the client email summary ("5 client emails are waiting on you", internal/app/mail.go),
+ * "meeting-ask" / "meeting-live" a meeting card (internal/app/meeting.go).
+ */
+export type AlertKind = "" | "nudge" | "sweep" | "brief" | "mail" | "meeting-ask" | "meeting-live";
+
+export type { MailExcluded, MailProject, MailRule };
+
+/** Client email watch settings (internal/settings Mail); lists never null, grace in nanoseconds. */
+export type MailSettings = Omit<GenMailSettings, "companyDomains" | "rules" | "projects" | "grace"> & {
+  companyDomains: string[];
+  rules: MailRule[];
+  projects: MailProject[];
+  grace: number;
+};
+
+/** Watcher states (internal/mailwatch State*). */
+export type MailState = "off" | "waiting" | "watching" | "blocked" | "error" | "unsupported";
+
+/** Client email watch status (internal/mailwatch Status); lists and maps never null. */
+export type MailStatus = Omit<GenMailStatus, "state" | "excluded" | "ruleCounts" | "unmapped"> & {
+  state: MailState;
+  excluded: MailExcluded[];
+  ruleCounts: Record<string, number>;
+  unmapped: string[];
+};
+
+export function mailSettings(m: GenMailSettings): MailSettings {
+  return {
+    ...m,
+    grace: Number(m.grace),
+    companyDomains: m.companyDomains ?? [],
+    rules: m.rules ?? [],
+    projects: m.projects ?? [],
+  };
+}
+
+export function mailStatus(s: GenMailStatus): MailStatus {
+  const counts: Record<string, number> = {};
+  for (const [k, v] of Object.entries(s.ruleCounts ?? {})) counts[k] = v ?? 0;
+  return { ...s, state: s.state as MailState, excluded: s.excluded ?? [], ruleCounts: counts, unmapped: s.unmapped ?? [] };
+}
 
 export type { Gap, Meeting, MyDayCounts };
 
@@ -308,6 +351,23 @@ export const api = {
     /** A transcript attachment's Markdown. */
     transcript: (attId: string): Promise<string> => MeetingService.Transcript(attId),
   },
+  /** Client email watch, classic Outlook (internal/app/mail.go). */
+  mail: {
+    supported: (): Promise<boolean> => MailService.Supported(),
+    status: async (): Promise<MailStatus> => mailStatus(await MailService.Status()),
+    settings: async (): Promise<MailSettings> => mailSettings(await MailService.Settings()),
+    /** Saves the whole block (normalized and validated by Go); resolves to what was saved. */
+    saveSettings: async (m: MailSettings): Promise<MailSettings> =>
+      mailSettings(await MailService.SaveSettings(m as unknown as GenMailSettings)),
+    restoreDefaultRules: async (): Promise<MailSettings> => mailSettings(await MailService.RestoreDefaultRules()),
+    setProject: (key: string, tag: string): Promise<void> => MailService.SetProject(key, tag),
+    /** Set project…: maps the item's sender (domain, or address at a public mail domain) to tag. */
+    setItemProject: (id: string, tag: string): Promise<void> => MailService.SetItemProject(id, tag),
+    /** Adds a sender rule for the item's sender and closes it as No reply needed. */
+    excludeSender: (id: string): Promise<void> => MailService.ExcludeSender(id),
+    /** Shows the item's email in Outlook (the only thing that brings Outlook forward). */
+    openInOutlook: (id: string): Promise<void> => MailService.OpenInOutlook(id),
+  },
 };
 
 /** Event names emitted by Go (internal/app/events.go). */
@@ -329,6 +389,8 @@ export const events = {
   syncStatus: "sync:status",
   /** push.Status, whenever it changes. */
   pushStatus: "push:status",
+  /** mailwatch.Status, whenever it changes. */
+  mailStatus: "mail:status",
   /** MeetingStatus, whenever the recorder or the transcription queue changes. */
   meetingStatus: "meeting:status",
   setupProgress: "setup:progress",

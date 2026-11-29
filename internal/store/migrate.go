@@ -60,6 +60,14 @@ var migrations = []string{
 	// v5: phone push log (what is scheduled on the ntfy server)
 	`CREATE TABLE push_log (seq TEXT PRIMARY KEY, server TEXT NOT NULL, topic TEXT NOT NULL,
 		deliver_at INTEGER NOT NULL, hash TEXT NOT NULL, state TEXT NOT NULL, sent_at INTEGER NOT NULL);`,
+	// v6: client email watch (Outlook) fields
+	`ALTER TABLE items ADD COLUMN mail_key TEXT NOT NULL DEFAULT '';
+	ALTER TABLE items ADD COLUMN mail_entry_id TEXT NOT NULL DEFAULT '';
+	ALTER TABLE items ADD COLUMN mail_conversation TEXT NOT NULL DEFAULT '';
+	ALTER TABLE items ADD COLUMN mail_from TEXT NOT NULL DEFAULT '';
+	ALTER TABLE items ADD COLUMN mail_by_category INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE items ADD COLUMN mail_found_by TEXT NOT NULL DEFAULT '';
+	CREATE INDEX items_mail_key ON items(mail_key);`,
 }
 
 func migrate(db *sql.DB) error {

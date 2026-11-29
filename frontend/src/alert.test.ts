@@ -165,6 +165,28 @@ describe("sweep card", () => {
   });
 });
 
+describe("client email summary card", () => {
+  beforeEach(() => vi.clearAllMocks());
+  const summary = () => card({ key: "mail|1", itemId: "", text: "5 client emails are waiting on you", kind: "mail" });
+
+  it("says how many and offers only Open list", async () => {
+    const root = await mount([summary()]);
+    expect(root.querySelector(".alert-text")!.textContent).toBe("5 client emails are waiting on you");
+    expect(root.querySelector(".alert-when")!.textContent).toBe("from Outlook");
+    expect(buttons(root.querySelector(".alert-card")!).map((b) => b.textContent)).toEqual(["Open list"]);
+  });
+
+  it("Open list opens the list and dismisses the card", async () => {
+    const root = await mount([summary()]);
+    buttons(root.querySelector(".alert-card")!).find((b) => b.textContent === "Open list")!.click();
+    await tick();
+    await tick();
+    expect(api.openList).toHaveBeenCalledWith("");
+    expect(api.dismissAlert).toHaveBeenCalledWith("mail|1");
+    expect(api.done).not.toHaveBeenCalled();
+  });
+});
+
 describe("morning brief card", () => {
   beforeEach(() => vi.clearAllMocks());
 

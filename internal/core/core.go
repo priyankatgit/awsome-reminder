@@ -605,16 +605,23 @@ func (c *Core) SaveSettings(s settings.Settings) (note string, err error) {
 	if s.PushEnabled && s.PushTopic == "" {
 		s.PushTopic = settings.NewPushTopic()
 	}
-	if err := s.Validate(); err != nil {
-		return "", err
-	}
 	err = c.write(func() error {
 		// The stamp is the store's, not the caller's.
 		old, err := c.st.LoadSettings(runtime.GOOS)
 		if err != nil {
 			return err
 		}
-		stale := model.Newer(old.SharedUpdatedAt, old.SharedUpdatedBy, s.SharedUpdatedAt, s.SharedUpdatedBy)
+		// The client email block belongs to SaveMailSettings: a draft's
+		// copy is never saved, so the form can't revert a change made in
+		// the email section while it was open.
+		s.Mail = old.Mail
+		if err := s.Validate(); err != nil {
+			return err
+		}
+		// A stamp moved on only by the email section's own saves is not
+		// another computer's change.
+		stale := model.Newer(old.SharedUpdatedAt, old.SharedUpdatedBy, s.SharedUpdatedAt, s.SharedUpdatedBy) &&
+			!c.ownMailChange(old.SharedUpdatedAt, old.SharedUpdatedBy, s.SharedUpdatedAt, s.SharedUpdatedBy)
 		s.SharedUpdatedAt, s.SharedUpdatedBy = old.SharedUpdatedAt, old.SharedUpdatedBy
 		if s.Shared().Equal(old.Shared()) {
 			return c.st.SaveSettings(s)

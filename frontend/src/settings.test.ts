@@ -58,6 +58,7 @@ vi.mock("./push-settings", () => ({
   },
 }));
 vi.mock("./data-folder-settings", () => ({ mountDataFolderSection: () => {} }));
+vi.mock("./email-settings", () => ({ mountEmailSection: () => {} }));
 import { mountSettings } from "./settings";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));

@@ -64,6 +64,9 @@ type Settings struct {
 	// device id; missing means zero and "".
 	SharedUpdatedAt time.Time `json:"sharedUpdatedAt"`
 	SharedUpdatedBy string    `json:"sharedUpdatedBy"`
+	// Mail is the client email watch (Outlook): per-device switches and
+	// shared rules. Only MailService changes it (core.SaveMailSettings).
+	Mail Mail `json:"mail"`
 }
 
 // Shared is the subset of Settings that syncs between devices: the reminder
@@ -79,13 +82,14 @@ type Shared struct {
 	PushServer, PushTopic                  string
 	PushReplies, PushHideText              bool
 	PushGrace                              time.Duration
+	Mail                                   MailShared
 }
 
 // Shared returns the synced fields.
 func (s Settings) Shared() Shared {
 	return Shared{append([]time.Duration(nil), s.LeadTimes...), s.DefaultTime, s.NextWeekDay, s.NextWeekTime,
 		slices.Clone(s.WorkDays), s.EndOfDay, s.EndOfDaySweep,
-		s.PushEnabled, s.PushServer, s.PushTopic, s.PushReplies, s.PushHideText, s.PushGrace}
+		s.PushEnabled, s.PushServer, s.PushTopic, s.PushReplies, s.PushHideText, s.PushGrace, s.Mail.Shared()}
 }
 
 // WithShared returns s with only the shared fields replaced by p.
@@ -95,6 +99,7 @@ func (s Settings) WithShared(p Shared) Settings {
 	s.WorkDays, s.EndOfDay, s.EndOfDaySweep = slices.Clone(p.WorkDays), p.EndOfDay, p.EndOfDaySweep
 	s.PushEnabled, s.PushServer, s.PushTopic, s.PushReplies, s.PushHideText, s.PushGrace =
 		p.PushEnabled, p.PushServer, p.PushTopic, p.PushReplies, p.PushHideText, p.PushGrace
+	s.Mail = s.Mail.WithShared(p.Mail)
 	return s
 }
 
@@ -112,7 +117,8 @@ func (p Shared) Equal(q Shared) bool {
 	return p.DefaultTime == q.DefaultTime && p.NextWeekDay == q.NextWeekDay && p.NextWeekTime == q.NextWeekTime &&
 		slices.Equal(canonDays(p.WorkDays), canonDays(q.WorkDays)) && p.EndOfDay == q.EndOfDay && p.EndOfDaySweep == q.EndOfDaySweep &&
 		p.PushEnabled == q.PushEnabled && p.PushServer == q.PushServer && p.PushTopic == q.PushTopic &&
-		p.PushReplies == q.PushReplies && p.PushHideText == q.PushHideText && p.PushGrace == q.PushGrace
+		p.PushReplies == q.PushReplies && p.PushHideText == q.PushHideText && p.PushGrace == q.PushGrace &&
+		p.Mail.Equal(q.Mail)
 }
 
 // wire mirrors Settings with lead times as duration strings.
@@ -143,6 +149,8 @@ type wire struct {
 	// Unix ms; a pointer so a missing field decodes to the zero time.
 	SharedUpdatedAt *int64 `json:"sharedUpdatedAt"`
 	SharedUpdatedBy string `json:"sharedUpdatedBy"`
+	// Nil for settings saved before the client email watch: the defaults.
+	Mail *mailWire `json:"mail"`
 }
 
 // MarshalJSON encodes LeadTimes as duration strings such as "1h0m0s".
@@ -150,7 +158,7 @@ func (s Settings) MarshalJSON() ([]byte, error) {
 	grace := s.PushGrace.String()
 	w := wire{s.Hotkey, make([]string, len(s.LeadTimes)), s.DefaultTime, s.NextWeekDay, s.NextWeekTime, s.ExportPath, s.Autostart, &s.ShowPendingCount,
 		&s.ReplyHotkey, slices.Clone(s.WorkDays), &s.EndOfDay, &s.EndOfDaySweep,
-		s.PushEnabled, &s.PushServer, s.PushTopic, &s.PushReplies, s.PushHideText, &grace, nil, s.SharedUpdatedBy}
+		s.PushEnabled, &s.PushServer, s.PushTopic, &s.PushReplies, s.PushHideText, &grace, nil, s.SharedUpdatedBy, s.Mail.toWire()}
 	if w.WorkDays == nil {
 		w.WorkDays = []string{}
 	}
@@ -216,7 +224,7 @@ func (s *Settings) UnmarshalJSON(b []byte) error {
 	}
 	*s = Settings{w.Hotkey, leads, w.DefaultTime, w.NextWeekDay, w.NextWeekTime, w.ExportPath, w.Autostart, show,
 		reply, days, eod, sweep,
-		w.PushEnabled, server, w.PushTopic, replies, w.PushHideText, grace, at, w.SharedUpdatedBy}
+		w.PushEnabled, server, w.PushTopic, replies, w.PushHideText, grace, at, w.SharedUpdatedBy, w.Mail.toMail()}
 	return nil
 }
 
@@ -241,6 +249,7 @@ func Defaults(goos string) Settings {
 		EndOfDaySweep:    true,
 		PushServer:       DefaultPushServer,
 		PushGrace:        2 * time.Minute,
+		Mail:             DefaultMail(),
 	}
 }
 
@@ -342,6 +351,9 @@ func (s Settings) Validate() error {
 		seen[d] = true
 	}
 	if err := s.validatePush(); err != nil {
+		return err
+	}
+	if err := s.Mail.Validate(); err != nil {
 		return err
 	}
 	rc, err := hotkey.ParseCombo(s.ReplyHotkey)

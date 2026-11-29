@@ -3569,6 +3569,79 @@ html[data-backdrop="solid"] .alert-app {
   }
 }
 
+/* Client email watch (Outlook): Settings › Replies & email, the row's mail
+   icon and the details panel's Outlook actions. */
+.email-sub-field {
+  padding-left: var(--space-4);
+  border-left: var(--hairline) solid var(--border);
+}
+.email-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-2) 0;
+  padding: 0;
+  list-style: none;
+}
+.email-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  font-size: var(--text-small);
+}
+.email-row-label {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.email-badge,
+.email-count {
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+}
+.email-badge {
+  padding: 0 var(--space-2);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-pill);
+}
+.email-empty {
+  color: var(--fg-muted);
+}
+.email-add .input:not(select) {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.email-tag {
+  width: 10rem;
+}
+.email-project .field-error {
+  flex-basis: 100%;
+}
+.row-mail {
+  display: inline-flex;
+  margin-right: var(--space-1);
+  color: var(--fg-muted);
+}
+.row-mail .icon {
+  width: var(--icon-size-inline);
+  height: var(--icon-size-inline);
+}
+.panel-mail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.panel-mail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.panel-mail-project .field-row {
+  gap: var(--space-2);
+}
+
 /* ---------- My day (list window, Ctrl+D) ----------
    Two columns from 900 px (the timeline about 40%), stacked below. The due
    and waiting rows are ordinary list rows. Colours are existing pairs only. */
