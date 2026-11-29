@@ -1446,6 +1446,7 @@ export function mountList(root: HTMLElement): void {
       // no backend
     }
     let workDays: string[] = [];
+    let myDayMorning = true;
     try {
       const st = await api.getSettings();
       if (st?.hotkey) {
@@ -1453,10 +1454,11 @@ export function mountList(root: HTMLElement): void {
         renderEmpty();
       }
       workDays = st?.workDays ?? [];
+      myDayMorning = st?.calendar?.myDayMorning !== false; // Settings › Calendar
     } catch {
       // defaults
     }
-    if (focus === MY_DAY_FOCUS || (focus === "" && shouldOpenMyDay(new Date(), workDays))) setMode("myday");
+    if (focus === MY_DAY_FOCUS || (focus === "" && myDayMorning && shouldOpenMyDay(new Date(), workDays))) setMode("myday");
     else if (focus) focusAfterLoad = focus;
     await refresh();
   }

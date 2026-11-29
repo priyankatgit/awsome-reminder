@@ -163,6 +163,8 @@ export function installDemo(): void {
       location: join ? "Teams" : "Room 4",
       joinUrl: join ? `https://meet.example.com/${key}` : "",
       allDay: false,
+      solo: false,
+      entryId: "",
     });
     const noCal = new URLSearchParams(location.search).get("demo") === "nocal";
     const meetings = noCal
@@ -495,6 +497,9 @@ function installAlertDemo(): void {
   document.documentElement.dataset.demo = "";
   const now = Date.now();
   const card = (key: string, text: string, tags: string[], dueInMin: number, extra: Partial<AlertCard> = {}): AlertCard => ({
+    joinUrl: "",
+    location: "",
+    entryId: "",
     key,
     itemId: key,
     text,

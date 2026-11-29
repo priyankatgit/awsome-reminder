@@ -13,7 +13,7 @@ const at = (h: number, m = 0) => new Date(2026, 10, 30, h, m);
 const WORK = ["monday", "tuesday", "wednesday", "thursday", "friday"];
 
 function meeting(key: string, start: Date, end: Date, extra: Partial<Meeting> = {}): Meeting {
-  return { key, subject: `Meeting ${key}`, start: start.toISOString(), end: end.toISOString(), location: "", joinUrl: "", allDay: false, ...extra };
+  return { key, subject: `Meeting ${key}`, start: start.toISOString(), end: end.toISOString(), location: "", joinUrl: "", allDay: false, solo: false, entryId: "", ...extra };
 }
 
 function day(extra: Partial<MyDay> = {}): MyDay {

@@ -21,6 +21,12 @@ export const SETTINGS_TABS: TabDef[] = [
     blurb: "When reminders are due and alert, and which days and hours you work.",
   },
   {
+    id: "calendar",
+    label: "Calendar",
+    icon: icons.calendarDay,
+    blurb: "Your Outlook meetings in My day, a heads-up before each one, and how your day starts.",
+  },
+  {
     id: "replies",
     label: "Replies & email",
     icon: icons.reply,

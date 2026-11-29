@@ -2,7 +2,9 @@
 // import generated paths directly.
 import { Dialogs, Events, System, Window } from "@wailsio/runtime";
 import "../bindings/events/index.js"; // registers typed event data
-import { MailService, Service, SetupService, VoiceService } from "../bindings/awesome-reminder/internal/app/index.js";
+import { CalendarService, MailService, Service, SetupService, VoiceService } from "../bindings/awesome-reminder/internal/app/index.js";
+import type { Status as GenCalendarStatus } from "../bindings/awesome-reminder/internal/meetwatch/models.js";
+import type { Calendar as GenCalendarSettings } from "../bindings/awesome-reminder/internal/settings/models.js";
 import type { Excluded as MailExcluded, Status as GenMailStatus } from "../bindings/awesome-reminder/internal/mailwatch/models.js";
 import type { Mail as GenMailSettings, MailProject, MailRule } from "../bindings/awesome-reminder/internal/settings/models.js";
 import type { ModelInfo as VoiceModel, Status as VoiceStatus, WakeStatus } from "../bindings/awesome-reminder/internal/voice/models.js";
@@ -41,7 +43,24 @@ function pcmBase64(pcm: Int16Array): string {
  * Alert card kinds (internal/scheduler Kind*): "" a normal alert, "nudge" an owed reply, "sweep" the end-of-day sweep,
  * "brief" the morning brief, "mail" the client email summary ("5 client emails are waiting on you", internal/app/mail.go).
  */
-export type AlertKind = "" | "nudge" | "sweep" | "brief" | "mail";
+export type AlertKind = "" | "nudge" | "sweep" | "brief" | "mail" | "meeting";
+
+/** Settings › Calendar (internal/settings Calendar); headsUp in nanoseconds, 0 = off. */
+export type CalendarSettings = Omit<GenCalendarSettings, "headsUp"> & { headsUp: number };
+
+/** Calendar watcher states (internal/meetwatch State*). */
+export type CalendarWatchState = "off" | "waiting" | "watching" | "error" | "unsupported";
+
+/** The calendar watcher's status (internal/meetwatch Status). */
+export type CalendarStatus = Omit<GenCalendarStatus, "state"> & { state: CalendarWatchState };
+
+function calendarSettings(c: GenCalendarSettings): CalendarSettings {
+  return { ...c, headsUp: Number(c.headsUp) };
+}
+
+export function calendarStatus(s: GenCalendarStatus): CalendarStatus {
+  return { ...s, state: s.state as CalendarWatchState };
+}
 
 export type { MailExcluded, MailProject, MailRule };
 
@@ -155,6 +174,8 @@ export type SnoozePreset = "10m" | "1h" | "tomorrow";
 
 /** Settings as sent by Go (lead times are Go duration strings). */
 export interface Settings {
+  /** Settings › Calendar; saved by CalendarService, passed back unchanged by the form. */
+  calendar?: { myDayMorning?: boolean };
   hotkey: string;
   leadTimes: string[];
   defaultTime: string; // "HH:MM"
@@ -329,6 +350,16 @@ export const api = {
     /** Saves a fresh secret topic; resolves to the saved settings. */
     newTopic: async (): Promise<Settings> => (await Service.PushNewTopic()) as unknown as Settings,
   },
+  /** Settings › Calendar and meeting heads-ups (internal/app/calendar.go). */
+  calendar: {
+    supported: (): Promise<boolean> => CalendarService.Supported(),
+    status: async (): Promise<CalendarStatus> => calendarStatus(await CalendarService.Status()),
+    settings: async (): Promise<CalendarSettings> => calendarSettings(await CalendarService.Settings()),
+    saveSettings: async (c: CalendarSettings): Promise<CalendarSettings> =>
+      calendarSettings(await CalendarService.SaveSettings(c as unknown as GenCalendarSettings)),
+    /** Shows a meeting in Outlook (the heads-up's Open in Outlook). */
+    openMeeting: (entryId: string): Promise<void> => CalendarService.OpenMeeting(entryId),
+  },
   /** Client email watch, classic Outlook (internal/app/mail.go). */
   mail: {
     supported: (): Promise<boolean> => MailService.Supported(),
@@ -369,6 +400,8 @@ export const events = {
   pushStatus: "push:status",
   /** mailwatch.Status, whenever it changes. */
   mailStatus: "mail:status",
+  /** meetwatch.Status, whenever it changes. */
+  calendarStatus: "calendar:status",
   setupProgress: "setup:progress",
   setupDone: "setup:done",
 } as const;

@@ -10,7 +10,7 @@ const h = vi.hoisted(() => {
     disconnect(): void {}
   };
   Element.prototype.scrollIntoView = function () {};
-  return { view: null as unknown, day: null as unknown, focus: "" };
+  return { view: null as unknown, day: null as unknown, focus: "", calendar: undefined as { myDayMorning: boolean } | undefined };
 });
 
 const api = vi.hoisted(() => ({
@@ -20,7 +20,7 @@ const api = vi.hoisted(() => ({
   reopen: vi.fn(async (_id: string) => {}),
   snooze: vi.fn(async (_id: string, _preset: string) => {}),
   openURL: vi.fn(async (_url: string) => {}),
-  getSettings: async () => ({ hotkey: "Ctrl+Shift+Space", workDays: ["monday", "tuesday", "wednesday", "thursday", "friday"] }),
+  getSettings: async () => ({ hotkey: "Ctrl+Shift+Space", workDays: ["monday", "tuesday", "wednesday", "thursday", "friday"], calendar: h.calendar }),
   takePendingFocus: vi.fn(async () => {
     const f = h.focus;
     h.focus = "";
@@ -84,6 +84,8 @@ function myDay(extra: Partial<MyDay> = {}): MyDay {
     meetings: [
       {
         key: "m1",
+        solo: false,
+        entryId: "",
         subject: "Sprint scrum",
         start: at(11, 30).toISOString(),
         end: at(12).toISOString(),
@@ -175,6 +177,14 @@ describe("My day in the list window", () => {
     const root = await mount();
     expect(pressed(root)).toBe("true");
     expect(keys(root)).toEqual(["myday-due", "myday-waiting"]);
+  });
+
+  it("stays on the list in the morning when Settings › Calendar says so", async () => {
+    vi.setSystemTime(at(10));
+    h.calendar = { myDayMorning: false };
+    const root = await mount();
+    h.calendar = undefined;
+    expect(pressed(root)).toBe("false");
   });
 
   it("opens on the list on a morning when opened for an item", async () => {

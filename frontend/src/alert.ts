@@ -59,6 +59,14 @@ function cardText(c: AlertCard): string {
  * "end of day". It is recomputed every tick, so it stays true while the card
  * waits.
  */
+/** A meeting heads-up's time line: "starts in 5 min · Room 4", "starting now · Teams". */
+export function meetingWhen(c: AlertCard, now: Date): string {
+  const diff = new Date(c.dueAt).getTime() - now.getTime();
+  const when = diff >= MINUTE / 2 ? `starts in ${spanLabel(diff)}` : diff > -MINUTE ? "starting now" : "started";
+  const where = (c.location ?? "").trim() || (c.joinUrl ? "online" : "");
+  return where ? `${when} · ${where}` : when;
+}
+
 export function whenLabel(c: AlertCard, now: Date): { text: string; state: WhenState } {
   if (c.kind === "nudge") {
     return { text: `waiting ${ageLabel(new Date(c.waitingSince), now)} · ${personLabel(c.person)}`, state: "nudge" };
@@ -66,6 +74,7 @@ export function whenLabel(c: AlertCard, now: Date): { text: string; state: WhenS
   if (c.kind === "sweep") return { text: "end of day", state: "sweep" };
   if (c.kind === "mail") return { text: "from Outlook", state: "sweep" };
   if (c.kind === "brief") return { text: "your day", state: "brief" };
+  if (c.kind === "meeting") return { text: meetingWhen(c, now), state: "soon" };
   const due = new Date(c.dueAt);
   const at = timeLabel(due, now);
   const diff = due.getTime() - now.getTime();
@@ -147,7 +156,14 @@ export function mountAlert(root: HTMLElement): void {
 
     const head = el("div", "alert-head");
     const bell = el("span", "alert-bell");
-    bell.innerHTML = card.kind === "mail" ? icons.mail : card.kind === "brief" ? icons.calendarDay : card.kind ? icons.reply : icons.bell;
+    bell.innerHTML =
+      card.kind === "mail"
+        ? icons.mail
+        : card.kind === "brief" || card.kind === "meeting"
+          ? icons.calendarDay
+          : card.kind
+            ? icons.reply
+            : icons.bell;
     const when = el("span", "alert-when");
     when.id = `${id}-when`;
     const close = el("button", "icon-btn alert-close");
@@ -219,6 +235,37 @@ export function mountAlert(root: HTMLElement): void {
         void api.openList("").catch(() => undefined);
         void act(v, () => api.dismissAlert(card.key), false);
       });
+    }
+    if (card.kind === "meeting") {
+      // A meeting heads-up: Join (when there is a link), Open in Outlook;
+      // the close button dismisses it.
+      const buttons: HTMLButtonElement[] = [];
+      if (card.joinUrl) {
+        const join = el("button", "btn btn-primary alert-btn");
+        join.type = "button";
+        join.innerHTML = icons.external;
+        join.append(el("span", undefined, "Join"));
+        join.addEventListener("click", () => {
+          void api.openURL(card.joinUrl).catch(() => undefined);
+          void act(v, () => api.dismissAlert(card.key), false);
+        });
+        buttons.push(join);
+      }
+      const open = el("button", `btn ${card.joinUrl ? "btn-ghost" : "btn-primary"} alert-btn`);
+      open.type = "button";
+      open.append(el("span", undefined, "Open in Outlook"));
+      open.addEventListener("click", async () => {
+        try {
+          await api.calendar.openMeeting(card.entryId);
+          void act(v, () => api.dismissAlert(card.key), false);
+        } catch (err) {
+          v.error.textContent = errorText(err);
+          v.error.hidden = false;
+        }
+      });
+      buttons.push(open);
+      actions.replaceChildren(...buttons);
+      snoozeRow.remove();
     }
     if (card.kind === "sweep") {
       // Not about one item: Open list shows the Waiting section, Tomorrow
