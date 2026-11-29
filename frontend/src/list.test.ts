@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
   done: vi.fn(async (_id: string) => {}),
   reopen: vi.fn(async (_id: string) => {}),
   dropReply: vi.fn(async (_id: string) => {}),
+  mail: { excludeSender: vi.fn(async (_id: string) => {}) },
   deleteItem: vi.fn(async (_id: string) => {}),
   snooze: vi.fn(async (_id: string, _preset: string) => {}),
   getSettings: async () => ({ hotkey: "Ctrl+Shift+Space" }),
@@ -168,6 +169,19 @@ describe("Waiting on you", () => {
     expect(drop).toBeTruthy();
     drop.click();
     expect(api.dropReply).toHaveBeenCalledWith("r1");
+  });
+
+  it("a reply found in Outlook shows the mail icon and offers Exclude this sender", async () => {
+    const r = reply("r1", "Ana Diaz", "Outlook", 30, { mailKey: "<a@client-a.com>", mailFrom: "ana@client-a.com" } as Partial<Item>);
+    const root = await mount(view({ waiting: [{ person: "Ana Diaz", items: [r] }] }));
+    const [row] = rowsOf(root, "r1");
+    expect(row.querySelector(".row-mail svg")).toBeTruthy();
+    row.querySelector<HTMLElement>(".row-more")!.click();
+    await tick();
+    const items = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+    expect(items.map((i) => i.textContent)).toContain("Exclude this sender");
+    items.find((i) => i.textContent === "Exclude this sender")!.click();
+    expect(api.mail.excludeSender).toHaveBeenCalledWith("r1");
   });
 
   it("the row menu offers snooze for an undated reply, but not for a plain to-do", async () => {
