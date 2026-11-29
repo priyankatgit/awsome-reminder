@@ -3862,6 +3862,22 @@ html[data-backdrop="solid"] .alert-app {
   font-size: var(--text-small);
 }
 
+/* Meetings side by side: the subject keeps the room, Join shows its icon
+   (its aria-label still names the meeting). */
+.myday-meeting.is-split {
+  gap: var(--space-1);
+  padding: var(--space-1);
+}
+
+.myday-meeting.is-split .myday-meeting-dur,
+.myday-meeting.is-split .myday-join span {
+  display: none;
+}
+
+.myday-meeting.is-split .myday-join {
+  padding: 0 var(--space-1);
+}
+
 /* The now-line, a dot at the rail's edge and its label on the right. */
 .myday-now {
   position: absolute;

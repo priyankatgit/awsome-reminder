@@ -246,6 +246,7 @@ function rail(day: MyDay, timed: Meeting[], now: Date, act: TimelineActions): HT
     li.dataset.key = m.key;
     li.classList.toggle("is-past", e.getTime() <= now.getTime());
     li.classList.toggle("is-next", m === next);
+    li.classList.toggle("is-split", b.lanes > 1); // side by side: time, subject and a bare Join icon
     setVar(li, "--top", b.top);
     setVar(li, "--height", b.height);
     setVar(li, "--lane", b.lane);
