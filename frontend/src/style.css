@@ -3377,3 +3377,182 @@ kbd {
 html[data-backdrop="solid"] .alert-app {
   background-image: var(--aurora-haze);
 }
+
+/* ---------- Settings tabs (settings-tabs.ts; 2026-11-29-settings-tabs-design.md) ---------- */
+
+.settings-app.settings-tabs {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.settings-tabs .settings-rail {
+  grid-row: 1;
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-5) var(--space-3);
+  border-right: var(--hairline) solid var(--border);
+  overflow-y: auto;
+}
+
+.settings-tabs .settings-scroll {
+  grid-row: 1;
+  grid-column: 2;
+}
+
+.settings-tabs .settings-foot {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+
+.settings-tab {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-hover) var(--ease-enter), color var(--dur-hover) var(--ease-enter);
+}
+
+.settings-tab:hover {
+  background: var(--muted);
+  color: var(--fg);
+}
+
+.settings-tab[aria-selected="true"] {
+  background: var(--muted);
+  color: var(--accent-text);
+  font-weight: var(--weight-medium);
+}
+
+/* A tab with a field that couldn't be saved. */
+.settings-tab.has-error::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-radius: var(--radius-pill);
+  background: var(--danger);
+  flex: none;
+}
+
+.settings-tab:focus-visible {
+  outline: var(--ring-width) solid var(--ring);
+  outline-offset: var(--ring-offset);
+}
+
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.settings-panel[hidden] {
+  display: none;
+}
+
+.settings-panel:focus {
+  outline: none;
+}
+
+.settings-panel-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.settings-panel-title {
+  margin: 0;
+  font-size: inherit;
+  font-weight: var(--weight-medium);
+  color: var(--fg);
+}
+
+.settings-panel-blurb {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+}
+
+/* A tab that is just one section: the panel title replaces the section's own. */
+.settings-panel .settings-sync {
+  margin: 0;
+  padding: 0;
+  max-width: none;
+}
+
+.settings-panel:is([data-tab="voice"], [data-tab="push"], [data-tab="sync"], [data-tab="data"]) > .settings-sync {
+  border-top: 0;
+}
+
+.settings-panel:is([data-tab="voice"], [data-tab="push"], [data-tab="sync"], [data-tab="data"]) > .settings-sync > .sync-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.settings-panel .settings-sync:not([hidden]) {
+  padding-top: var(--space-1);
+}
+
+.settings-panel .settings-sync[hidden] {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .settings-app.settings-tabs {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .settings-tabs .settings-rail {
+    grid-row: 1;
+    flex-direction: row;
+    justify-content: space-between;
+    padding: var(--space-2) var(--space-3);
+    border-right: 0;
+    border-bottom: var(--hairline) solid var(--border);
+    overflow-x: auto;
+  }
+
+  .settings-tabs .settings-scroll {
+    grid-row: 2;
+    grid-column: 1;
+  }
+
+  .settings-tabs .settings-foot {
+    grid-row: 3;
+  }
+
+  .settings-tab {
+    width: auto;
+    justify-content: center;
+  }
+
+  .settings-tab-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-tab {
+    transition: none;
+  }
+}

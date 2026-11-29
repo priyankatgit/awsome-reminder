@@ -10,6 +10,7 @@ import { mountDataFolderSection } from "./data-folder-settings";
 import { mountSyncSection } from "./sync-settings";
 import { mountVoiceSection } from "./voice-settings";
 import { mountAppearanceSection } from "./appearance-settings";
+import { SETTINGS_TABS, mountTabs } from "./settings-tabs";
 
 const SEC = 1;
 const MIN = 60 * SEC;
@@ -234,6 +235,26 @@ function same(a: Draft, b: Draft): boolean {
   return JSON.stringify({ ...a, exportPath: a.exportPath.trim() }) === JSON.stringify({ ...b, exportPath: b.exportPath.trim() });
 }
 
+function cloneDraft(d: Draft): Draft {
+  return { ...d, leads: [...d.leads], workDays: [...d.workDays] };
+}
+
+/**
+ * The draft to keep after a save of sent: the stored result (base), except
+ * the fields the live draft has that differ from what was sent: edits made
+ * during the save and bad fields held back. Those stay as the user has them.
+ */
+function mergeAfterSave(base: Draft, sent: Draft, live: Draft): Draft {
+  const next = cloneDraft(base);
+  const n = next as unknown as Record<string, unknown>;
+  const l = live as unknown as Record<string, unknown>;
+  const t = sent as unknown as Record<string, unknown>;
+  for (const k of Object.keys(l)) {
+    if (JSON.stringify(l[k]) !== JSON.stringify(t[k])) n[k] = Array.isArray(l[k]) ? [...(l[k] as unknown[])] : l[k];
+  }
+  return next;
+}
+
 type FieldKey =
   | "hotkey"
   | "replyHotkey"
@@ -292,24 +313,109 @@ function examplePath(windows: boolean): string {
 }
 
 const TEMPLATE = `
-<div class="settings-app">
+<div class="settings-app settings-tabs">
+  <nav class="settings-rail" id="settings-rail"></nav>
   <main class="settings-scroll" id="settings-scroll">
-    <form class="settings-form" id="settings-form" novalidate>
+    <div class="settings-form" id="settings-form">
       <h1 class="sr-only">Settings</h1>
-
-      <div class="field">
-        <span class="field-label" id="hotkey-label">Capture hotkey</span>
-        <div class="field-row">
-          <button class="hotkey-pill" id="hotkey-btn" type="button"
-                  aria-labelledby="hotkey-label hotkey-btn" aria-describedby="hotkey-help hotkey-error"></button>
+      <section class="settings-panel" data-tab="general">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
+        <div class="field">
+          <span class="field-label" id="hotkey-label">Capture hotkey</span>
+          <div class="field-row">
+            <button class="hotkey-pill" id="hotkey-btn" type="button"
+                    aria-labelledby="hotkey-label hotkey-btn" aria-describedby="hotkey-help hotkey-error"></button>
+          </div>
+          <p class="field-help" id="hotkey-help" aria-live="polite"></p>
+          <p class="field-error" id="hotkey-error" role="alert" hidden></p>
         </div>
-        <p class="field-help" id="hotkey-help" aria-live="polite"></p>
-        <p class="field-error" id="hotkey-error" role="alert" hidden></p>
-      </div>
-
-      <fieldset class="field-group" aria-labelledby="replies-title">
-        <legend class="group-title" id="replies-title">Replies</legend>
-
+        <div class="field">
+          <div class="field-row field-switch">
+            <label class="field-label" for="autostart" id="autostart-label">Start at login</label>
+            <input class="switch" id="autostart" type="checkbox" role="switch" aria-describedby="autostart-help autostart-error" />
+          </div>
+          <p class="field-help" id="autostart-help">Opens Awesome Reminder in the tray when you sign in.</p>
+          <p class="field-error" id="autostart-error" role="alert" hidden></p>
+        </div>
+        <div class="field">
+          <div class="field-row field-switch">
+            <label class="field-label" for="pending-count">Show pending count</label>
+            <input class="switch" id="pending-count" type="checkbox" role="switch" aria-describedby="pending-count-help" />
+          </div>
+          <p class="field-help" id="pending-count-help">Shows how many items are open on the tray icon and the taskbar.</p>
+        </div>
+        <section class="settings-sync settings-appearance" id="appearance-section"></section>
+        <div class="field">
+          <label class="field-label" for="export-path">Markdown export</label>
+          <div class="field-row">
+            <input class="input input-path" id="export-path" type="text" spellcheck="false" autocomplete="off"
+                   placeholder="Off" aria-describedby="export-help export-error" />
+            <button class="btn btn-ghost" id="export-choose" type="button">Choose…</button>
+          </div>
+          <p class="field-help" id="export-help">Keeps a Markdown copy of your list up to date. Leave empty to turn it off.</p>
+          <p class="field-error" id="export-error" role="alert" hidden></p>
+        </div>
+      </section>
+      <section class="settings-panel" data-tab="reminders">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
+        <div class="field">
+          <span class="field-label" id="leads-label">Alerts before the due time</span>
+          <div class="lead-box" id="lead-box">
+            <ul class="lead-chips" id="lead-chips" aria-labelledby="leads-label"></ul>
+            <input class="lead-add" id="lead-add" type="text" autocomplete="off" spellcheck="false"
+                   placeholder="+ add" aria-label="Add an alert time, for example 30m, 2h or 1d"
+                   aria-describedby="leads-help leads-error" />
+          </div>
+          <p class="field-help" id="leads-help">Every reminder also alerts at its due time. Up to 5, for example 30m, 2h, 1d or 1h30m.</p>
+          <p class="field-error" id="leads-error" role="alert" hidden></p>
+        </div>
+        <div class="field">
+          <label class="field-label" for="default-time">Default time</label>
+          <div class="field-row">
+            <input class="input input-time" id="default-time" type="time" step="60" required
+                   aria-describedby="default-time-help default-time-error" />
+          </div>
+          <p class="field-help" id="default-time-help">Used when you name a day without a time, such as "tomorrow".</p>
+          <p class="field-error" id="default-time-error" role="alert" hidden></p>
+        </div>
+        <fieldset class="field">
+          <legend class="field-label">"Next week" means</legend>
+          <div class="field-row">
+            <select class="input input-select" id="nw-day" aria-label="Day" aria-describedby="nw-help nw-error"></select>
+            <span class="field-joiner" aria-hidden="true">at</span>
+            <input class="input input-time" id="nw-time" type="time" step="60" required aria-label="Time"
+                   aria-describedby="nw-help nw-error" />
+          </div>
+          <p class="field-help" id="nw-help">The day and time "next week" stands for.</p>
+          <p class="field-error" id="nw-error" role="alert" hidden></p>
+        </fieldset>
+        <fieldset class="field">
+          <legend class="field-label">Working days</legend>
+          <div class="day-chips" id="day-chips"></div>
+          <p class="field-help" id="workdays-help">Replies you snooze to tomorrow, and the email grace period, use these days.</p>
+          <p class="field-error" id="workdays-error" role="alert" hidden></p>
+        </fieldset>
+        <div class="field">
+          <label class="field-label" for="end-of-day">End of day</label>
+          <div class="field-row">
+            <input class="input input-time" id="end-of-day" type="time" step="60" required
+                   aria-describedby="end-of-day-help end-of-day-error" />
+          </div>
+          <p class="field-help" id="end-of-day-help">Where your working day ends: the end-of-day sweep runs then, and working hours stop counting.</p>
+          <p class="field-error" id="end-of-day-error" role="alert" hidden></p>
+        </div>
+      </section>
+      <section class="settings-panel" data-tab="replies">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
         <div class="field">
           <span class="field-label" id="reply-hotkey-label">Reply hotkey</span>
           <div class="field-row">
@@ -319,24 +425,6 @@ const TEMPLATE = `
           <p class="field-help" id="reply-hotkey-help" aria-live="polite"></p>
           <p class="field-error" id="reply-hotkey-error" role="alert" hidden></p>
         </div>
-
-        <fieldset class="field">
-          <legend class="field-label">Working days</legend>
-          <div class="day-chips" id="day-chips"></div>
-          <p class="field-help" id="workdays-help">Replies you snooze to tomorrow land on the next of these days.</p>
-          <p class="field-error" id="workdays-error" role="alert" hidden></p>
-        </fieldset>
-
-        <div class="field">
-          <label class="field-label" for="end-of-day">End of day</label>
-          <div class="field-row">
-            <input class="input input-time" id="end-of-day" type="time" step="60" required
-                   aria-describedby="end-of-day-help end-of-day-error" />
-          </div>
-          <p class="field-help" id="end-of-day-help">When the day's open replies are swept, on a working day.</p>
-          <p class="field-error" id="end-of-day-error" role="alert" hidden></p>
-        </div>
-
         <div class="field">
           <div class="field-row field-switch">
             <label class="field-label" for="eod-sweep">End-of-day sweep</label>
@@ -344,88 +432,58 @@ const TEMPLATE = `
           </div>
           <p class="field-help" id="eod-sweep-help">At the end of day, asks what to do with the replies still open.</p>
         </div>
-      </fieldset>
-
-      <div class="field">
-        <span class="field-label" id="leads-label">Alerts before the due time</span>
-        <div class="lead-box" id="lead-box">
-          <ul class="lead-chips" id="lead-chips" aria-labelledby="leads-label"></ul>
-          <input class="lead-add" id="lead-add" type="text" autocomplete="off" spellcheck="false"
-                 placeholder="+ add" aria-label="Add an alert time, for example 30m, 2h or 1d"
-                 aria-describedby="leads-help leads-error" />
-        </div>
-        <p class="field-help" id="leads-help">Every reminder also alerts at its due time. Up to 5, for example 30m, 2h, 1d or 1h30m.</p>
-        <p class="field-error" id="leads-error" role="alert" hidden></p>
-      </div>
-
-      <div class="field">
-        <label class="field-label" for="default-time">Default time</label>
-        <div class="field-row">
-          <input class="input input-time" id="default-time" type="time" step="60" required
-                 aria-describedby="default-time-help default-time-error" />
-        </div>
-        <p class="field-help" id="default-time-help">Used when you name a day without a time, such as "tomorrow".</p>
-        <p class="field-error" id="default-time-error" role="alert" hidden></p>
-      </div>
-
-      <fieldset class="field">
-        <legend class="field-label">"Next week" means</legend>
-        <div class="field-row">
-          <select class="input input-select" id="nw-day" aria-label="Day" aria-describedby="nw-help nw-error"></select>
-          <span class="field-joiner" aria-hidden="true">at</span>
-          <input class="input input-time" id="nw-time" type="time" step="60" required aria-label="Time"
-                 aria-describedby="nw-help nw-error" />
-        </div>
-        <p class="field-help" id="nw-help">The day and time "next week" stands for.</p>
-        <p class="field-error" id="nw-error" role="alert" hidden></p>
-      </fieldset>
-
-      <div class="field">
-        <label class="field-label" for="export-path">Markdown export</label>
-        <div class="field-row">
-          <input class="input input-path" id="export-path" type="text" spellcheck="false" autocomplete="off"
-                 placeholder="Off" aria-describedby="export-help export-error" />
-          <button class="btn btn-ghost" id="export-choose" type="button">Choose…</button>
-        </div>
-        <p class="field-help" id="export-help">Keeps a Markdown copy of your list up to date. Leave empty to turn it off.</p>
-        <p class="field-error" id="export-error" role="alert" hidden></p>
-      </div>
-
-      <div class="field">
-        <div class="field-row field-switch">
-          <label class="field-label" for="autostart" id="autostart-label">Start at login</label>
-          <input class="switch" id="autostart" type="checkbox" role="switch" aria-describedby="autostart-help autostart-error" />
-        </div>
-        <p class="field-help" id="autostart-help">Opens Awesome Reminder in the tray when you sign in.</p>
-        <p class="field-error" id="autostart-error" role="alert" hidden></p>
-      </div>
-
-      <div class="field">
-        <div class="field-row field-switch">
-          <label class="field-label" for="pending-count">Show pending count</label>
-          <input class="switch" id="pending-count" type="checkbox" role="switch" aria-describedby="pending-count-help" />
-        </div>
-        <p class="field-help" id="pending-count-help">Shows how many items are open on the tray icon and the taskbar.</p>
-      </div>
-    </form>
-    <section class="settings-sync settings-appearance" id="appearance-section"></section>
-    <section class="settings-sync" id="sync-section"></section>
-    <section class="settings-sync settings-push" id="push-section"></section>
-    <section class="settings-sync settings-voice" id="voice-section"></section>
-    <section class="settings-sync settings-data-folder" id="data-folder-section"></section>
+        <section class="settings-sync settings-email" id="email-section" hidden></section>
+      </section>
+      <section class="settings-panel" data-tab="voice">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
+        <section class="settings-sync settings-voice" id="voice-section"></section>
+      </section>
+      <section class="settings-panel" data-tab="push">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
+        <section class="settings-sync settings-push" id="push-section"></section>
+      </section>
+      <section class="settings-panel" data-tab="sync">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
+        <section class="settings-sync" id="sync-section"></section>
+      </section>
+      <section class="settings-panel" data-tab="data">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
+        <section class="settings-sync settings-data-folder" id="data-folder-section"></section>
+      </section>
+    </div>
   </main>
   <footer class="settings-foot">
     <p class="field-error settings-form-error" id="form-error" role="alert" hidden></p>
     <span class="settings-status" id="settings-status" role="status" aria-live="polite"></span>
-    <button class="btn btn-primary" id="settings-save" type="submit" form="settings-form" disabled>Save</button>
   </footer>
 </div>`;
 
-export function mountSettings(root: HTMLElement): void {
+/** saveDelay: ms a settled change waits before it is saved (tests pass 0). */
+export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = {}): void {
+  const saveDelay = opts.saveDelay ?? 400;
   document.documentElement.dataset.view = "settings";
   root.innerHTML = TEMPLATE;
   const $ = <T extends HTMLElement>(id: string) => root.querySelector<T>(`#${id}`)!;
-  const form = $<HTMLFormElement>("settings-form");
+  const panels: Record<string, HTMLElement> = {};
+  for (const t of SETTINGS_TABS) {
+    const panel = root.querySelector<HTMLElement>(`.settings-panel[data-tab="${t.id}"]`)!;
+    panel.querySelector(".settings-panel-title")!.textContent = t.label;
+    panel.querySelector(".settings-panel-blurb")!.textContent = t.blurb;
+    panels[t.id] = panel;
+  }
+  const tabs = mountTabs($("settings-rail"), panels);
   const hotkeyBtn = $<HTMLButtonElement>("hotkey-btn");
   const hotkeyHelp = $("hotkey-help");
   const replyBtn = $<HTMLButtonElement>("reply-hotkey-btn");
@@ -442,7 +500,6 @@ export function mountSettings(root: HTMLElement): void {
   const exportChoose = $<HTMLButtonElement>("export-choose");
   const autostart = $<HTMLInputElement>("autostart");
   const pendingCount = $<HTMLInputElement>("pending-count");
-  const save = $<HTMLButtonElement>("settings-save");
   const status = $("settings-status");
   const errors: Record<FieldKey, HTMLElement | null> = {
     hotkey: $("hotkey-error"),
@@ -511,6 +568,7 @@ export function mountSettings(root: HTMLElement): void {
 
   function renderDays(): void {
     if (!draft) return;
+    const focused = [...dayChips.children].indexOf(document.activeElement as Element);
     dayChips.replaceChildren(
       ...WEEKDAYS.map((day, i) => {
         const on = draft!.workDays.includes(day);
@@ -533,6 +591,7 @@ export function mountSettings(root: HTMLElement): void {
       }),
     );
     inputs.workDays = dayChips.querySelector("button") as HTMLElement;
+    if (focused >= 0) (dayChips.children[focused] as HTMLElement | undefined)?.focus();
     // Mirrors Validate: at least one day stays selected.
     if (draft.workDays.length === 0) setError("workDays", "Pick at least one working day");
   }
@@ -584,7 +643,7 @@ export function mountSettings(root: HTMLElement): void {
       if (p.hideText !== undefined) draft.pushHideText = p.hideText;
       if (p.graceSec !== undefined) draft.pushGrace = p.graceSec;
       setError("form", "");
-      changed();
+      changed(p.server === undefined && p.topic === undefined);
     },
     // Go saved a new topic (and re-stamped the shared settings): both copies take it.
     adoptSaved: (s) => {
@@ -620,9 +679,24 @@ export function mountSettings(root: HTMLElement): void {
     return !!draft && !!saved && !same(draft, saved);
   }
 
-  function changed(): void {
-    save.disabled = saving || !dirty() || (!!draft && draft.workDays.length === 0);
-    if (dirty()) status.textContent = "";
+  /**
+   * The draft changed. A settled change (a switch, a picked time, a chip, a
+   * recorded hotkey) is saved after saveDelay; typing (settle = false) waits
+   * for the field's change event (blur or Enter).
+   */
+  function changed(settle = true): void {
+    if (dirty() && !saving) status.textContent = "";
+    if (settle) scheduleSave();
+  }
+
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let again = false; // a change arrived while saving: save once more after
+  function scheduleSave(delay = saveDelay): void {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = undefined;
+      void saveNow();
+    }, delay);
   }
 
   /** Adds the lead time typed in the "+ add" box; returns false on an error. */
@@ -647,13 +721,13 @@ export function mountSettings(root: HTMLElement): void {
     return true;
   }
 
-  /** Client-side checks mirroring Settings.Validate; returns the first bad field. */
-  function validate(): FieldKey | null {
-    if (!draft) return null;
-    let first: FieldKey | null = null;
+  /** Client-side checks mirroring Settings.Validate; returns the bad fields, first first. */
+  function validate(): FieldKey[] {
+    const bad: FieldKey[] = [];
+    if (!draft) return bad;
     const fail = (f: FieldKey, msg: string) => {
       setError(f, msg);
-      first ??= f;
+      if (!bad.includes(f)) bad.push(f);
     };
     if (draft.workDays.length === 0) fail("workDays", "Pick at least one working day");
     if (!CLOCK.test(draft.endOfDay)) fail("endOfDay", "Enter a time, for example 17:30");
@@ -663,8 +737,42 @@ export function mountSettings(root: HTMLElement): void {
     if (path && !isFullPath(path, windows)) {
       fail("exportPath", `Export path must be a full path, e.g. ${examplePath(windows)}`);
     }
-    if (leadAdd.value.trim() && !addLead()) first ??= "leads";
-    return first;
+    if (leadAdd.value.trim() && !addLead() && !bad.includes("leads")) bad.push("leads");
+    return bad;
+  }
+
+  /** d with field f put back to its value in from (a bad field held out of a save). */
+  function restoreField(d: Draft, from: Draft, f: FieldKey): void {
+    if (f === "workDays") d.workDays = [...from.workDays];
+    else if (f === "endOfDay") d.endOfDay = from.endOfDay;
+    else if (f === "defaultTime") d.defaultTime = from.defaultTime;
+    else if (f === "nextWeek") {
+      d.nextWeekDay = from.nextWeekDay;
+      d.nextWeekTime = from.nextWeekTime;
+    } else if (f === "exportPath") d.exportPath = from.exportPath;
+  }
+
+  /** "the General tab": where field f lives, for messages about a field the user can't see. */
+  function tabOfField(f: FieldKey): { id: string; label: string } | null {
+    const node = inputs[f] ?? errors[f];
+    const panel = node?.closest<HTMLElement>(".settings-panel");
+    const def = SETTINGS_TABS.find((t) => t.id === panel?.dataset.tab);
+    return def ? { id: def.id, label: def.label } : null;
+  }
+
+  /** Marks the tabs holding a bad field (a dot on the rail). */
+  function markTabs(bad: FieldKey[]): void {
+    const ids = new Set(bad.map((f) => tabOfField(f)?.id).filter(Boolean));
+    for (const t of SETTINGS_TABS) {
+      const b = root.querySelector<HTMLElement>(`#tab-${t.id}`);
+      if (b) b.classList.toggle("has-error", ids.has(t.id));
+    }
+  }
+
+  function notSavedText(bad: FieldKey[], some: boolean): string {
+    const where = tabOfField(bad[0]);
+    const onTab = where && where.id !== tabs.current() ? ` on the ${where.label} tab` : "";
+    return some ? `Saved, except the field marked in red${onTab}` : `Not saved: fix the field marked in red${onTab}`;
   }
 
   // ----- Hotkey recorder -----
@@ -792,7 +900,7 @@ export function mountSettings(root: HTMLElement): void {
       if (!draft) return;
       apply(draft);
       setError(field, "");
-      changed();
+      changed(input instanceof HTMLSelectElement || input.type === "checkbox");
     });
     input.addEventListener("change", () => {
       if (!draft) return;
@@ -839,25 +947,47 @@ export function mountSettings(root: HTMLElement): void {
     }
   }
 
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!draft || !dirty() || saving) return;
+  let inflight: Promise<boolean> | null = null;
+
+  /**
+   * Saves the draft now; resolves true when nothing is left unsaved. A call
+   * while a save runs waits for it (and its re-run of anything changed
+   * meanwhile).
+   */
+  function saveNow(): Promise<boolean> {
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+    if (inflight) {
+      again = true;
+      return inflight;
+    }
+    inflight = doSave().finally(() => (inflight = null));
+    return inflight;
+  }
+
+  async function doSave(): Promise<boolean> {
+    if (!draft || !saved) return true; // not loaded yet: nothing of the user's to save
+    if (!dirty()) {
+      markTabs([]);
+      return true;
+    }
     clearErrors();
     const bad = validate();
-    if (bad) {
-      inputs[bad]?.focus();
-      changed();
-      return;
+    markTabs(bad);
+    // A bad field is held back (its saved value goes instead); the rest saves.
+    const sent = cloneDraft(draft);
+    for (const f of bad) restoreField(sent, saved, f);
+    if (same(sent, saved)) {
+      status.textContent = notSavedText(bad, false);
+      return false;
     }
-    if (!dirty()) return;
     saving = true;
-    save.disabled = true;
     status.textContent = "Saving…";
     let failed: { field: FieldKey; text: string }[] = [];
     let applied = true;
     let note = "";
     try {
-      note = await api.saveSettings(toSettings(draft));
+      note = await api.saveSettings(toSettings(sent));
     } catch (err) {
       const lines = errorText(err).split("\n").filter((l) => l.trim());
       failed = lines.map(fieldOf);
@@ -867,13 +997,15 @@ export function mountSettings(root: HTMLElement): void {
       applied = lines.every((l, i) => /^(hotkey|reply hotkey):/.test(l.trim()) || failed[i].field === "autostart");
     }
     if (applied) {
+      let base = sent;
       try {
-        draft = withStoredShared(draft, toDraft(await api.getSettings()));
-        fill();
+        base = withStoredShared(sent, toDraft(await api.getSettings()));
       } catch {
-        // Keep the draft; the next save may then be checked as stale.
+        // Keep what was sent; the next save may then be checked as stale.
       }
-      saved = { ...draft, leads: [...draft.leads] };
+      saved = cloneDraft(base);
+      draft = mergeAfterSave(base, sent, draft);
+      fill();
       // A first enable gets its topic from Go on save: show it and its QR.
       void push.refresh();
       await refreshStatus();
@@ -883,28 +1015,57 @@ export function mountSettings(root: HTMLElement): void {
     // Status (renderHotkey), the same text as the save error.
     renderHotkey();
     for (const f of failed) if ((f.field !== "hotkey" && f.field !== "replyHotkey") || !applied) setError(f.field, f.text);
-    if (failed.length) {
-      status.textContent = applied ? "Saved, with a problem" : "";
-      const first = failed[0].field;
-      (inputs[first] ?? save).focus();
-    } else {
-      status.textContent = note || "Saved";
+    // fill() redrew the fields: show the held-back fields' errors again.
+    if (bad.length) validate();
+    const allBad = [...bad, ...failed.map((f) => f.field)];
+    markTabs(allBad);
+    if (failed.length && !applied) status.textContent = notSavedText(allBad, false);
+    else if (failed.length) status.textContent = "Saved, with a problem";
+    else if (bad.length) status.textContent = notSavedText(bad, true);
+    else status.textContent = note || "Saved";
+    if (again) {
+      again = false;
+      if (dirty()) return doSave();
     }
-    changed();
+    return !dirty();
+  }
+
+  /** Escape with a bad field: show it instead of closing. */
+  function showFirstBad(): void {
+    const bad = validate();
+    if (!bad.length) return;
+    const where = tabOfField(bad[0]);
+    if (where) tabs.select(where.id);
+    inputs[bad[0]]?.focus();
+  }
+
+  // A typed field (export path, push server or topic) saves when it settles.
+  root.addEventListener("change", (e) => {
+    const t = e.target as HTMLElement;
+    if (!(t instanceof HTMLInputElement) || (t.type !== "text" && t.type !== "url") || t.id === "lead-add") return;
+    if (t.closest("#voice-section, #sync-section, #data-folder-section, #appearance-section, #email-section")) return;
+    scheduleSave();
+  });
+  root.addEventListener("keydown", (e) => {
+    const t = e.target as HTMLElement;
+    if (e.key === "Enter" && t instanceof HTMLInputElement && (t.type === "text" || t.type === "url") && t.id !== "lead-add") {
+      if (t.closest("#voice-section, #sync-section, #data-folder-section, #appearance-section, #email-section")) return;
+      scheduleSave(0);
+    }
   });
 
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
-      form.requestSubmit();
+      void saveNow();
       return;
     }
     if (e.key === "Escape" && !hotkeys.some((r) => r.isRecording()) && !e.defaultPrevented) {
-      if (dirty()) {
-        status.textContent = "Unsaved changes: Save, or close the window to discard them";
-        return;
-      }
-      void api.closeWindow();
+      // A change still waiting to be saved goes first; a bad one keeps the window open.
+      void (async () => {
+        if (await saveNow()) void api.closeWindow();
+        else showFirstBad();
+      })();
     }
   });
 

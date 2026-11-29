@@ -344,7 +344,6 @@ function mountSpeech(host: HTMLElement): void {
 
 const TEMPLATE = `
 <h2 class="sync-title" id="voice-title">Voice</h2>
-<p class="field-help">Voice settings apply right away.</p>
 ${SPEECH_TEMPLATE}
 
 <div class="field">
