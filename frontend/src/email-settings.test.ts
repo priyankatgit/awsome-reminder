@@ -253,6 +253,23 @@ describe("mountEmailSection", () => {
     expect(grace.value).toBe(String(4 * HOUR));
   });
 
+  it("keeps a rule added elsewhere while Settings was open, and queues quick changes", async () => {
+    const host = await mount();
+    (h.settings.rules as unknown[]).push({ kind: "sender", value: "sales@shopname.com", builtIn: false }); // Exclude this sender
+    const cat = host.querySelector<HTMLInputElement>("#email-cat-on")!;
+    const out = host.querySelector<HTMLInputElement>("#email-out-on")!;
+    cat.checked = true;
+    cat.dispatchEvent(new Event("change"));
+    out.checked = true;
+    out.dispatchEvent(new Event("change"));
+    await flush();
+    await flush();
+    await flush();
+    expect(h.saved).toHaveLength(2);
+    expect(h.saved.at(-1)).toMatchObject({ categoryOn: true, outsideOn: true });
+    expect(h.saved.at(-1)!.rules).toContainEqual({ kind: "sender", value: "sales@shopname.com", builtIn: false });
+  });
+
   it("follows status events", async () => {
     const host = await mount();
     h.push(baseStatus({ state: "waiting" }));

@@ -255,7 +255,7 @@ export function mountEmailSection(host: HTMLElement): void {
 
   let m: MailSettings | null = null;
   let status: MailStatus | null = null;
-  let busy = false;
+  let queue: Promise<unknown> = Promise.resolve(); // saves run one after another
 
   function fieldError(id: string, text: string): void {
     const p = $(id);
@@ -270,25 +270,34 @@ export function mountEmailSection(host: HTMLElement): void {
     errBox.hidden = text === "";
   }
 
-  /** Saves the settings with change applied; on failure the last saved ones are drawn again. */
-  async function save(change: (next: MailSettings) => void, errorAt = "email-error"): Promise<boolean> {
-    if (!m || busy) return false;
-    const next: MailSettings = structuredClone(m);
-    change(next);
-    busy = true;
-    try {
-      m = await api.mail.saveSettings(next);
-      if (errorAt !== "email-error") fieldError(errorAt, "");
-      setError("");
-      return true;
-    } catch (err) {
-      if (errorAt === "email-error") setError(errorText(err));
-      else fieldError(errorAt, errorText(err));
-      return false;
-    } finally {
-      busy = false;
-      render();
-    }
+  /**
+   * Saves the settings with change applied to the stored ones, read again
+   * first: a rule added from an item (Exclude this sender) or synced from
+   * another computer while Settings was open is kept. Saves run in order; on
+   * failure the stored settings are drawn again.
+   */
+  function save(change: (next: MailSettings) => void, errorAt = "email-error"): Promise<boolean> {
+    const run = async (): Promise<boolean> => {
+      if (!m) return false;
+      try {
+        m = await api.mail.settings();
+        const next: MailSettings = structuredClone(m);
+        change(next);
+        m = await api.mail.saveSettings(next);
+        if (errorAt !== "email-error") fieldError(errorAt, "");
+        setError("");
+        return true;
+      } catch (err) {
+        if (errorAt === "email-error") setError(errorText(err));
+        else fieldError(errorAt, errorText(err));
+        return false;
+      } finally {
+        render();
+      }
+    };
+    const p = queue.then(run);
+    queue = p.catch(() => undefined);
+    return p;
   }
 
   function iconButton(icon: string, label: string, onClick: () => void): HTMLButtonElement {
@@ -314,7 +323,7 @@ export function mountEmailSection(host: HTMLElement): void {
       if (n > 0) li.append(el("span", "email-count", n === 1 ? "1 last check" : `${n} last check`));
       li.append(
         iconButton(icons.close, `Remove rule: ${ruleLabel(r)}`, () => {
-          void save((next) => next.rules.splice(i, 1)).then(() => {
+          void save((next) => (next.rules = next.rules.filter((o) => o.kind !== r.kind || o.value !== r.value))).then(() => {
             const rows = rulesList.querySelectorAll<HTMLButtonElement>(".email-remove");
             (rows[Math.min(i, rows.length - 1)] ?? ruleValue).focus();
           });
@@ -411,7 +420,6 @@ export function mountEmailSection(host: HTMLElement): void {
     if (!m) return;
     catOn.checked = m.categoryOn;
     outOn.checked = m.outsideOn;
-    catOn.disabled = outOn.disabled = busy;
     catFields.hidden = !m.categoryOn;
     outFields.hidden = !m.outsideOn;
     if (document.activeElement !== category) category.value = m.category;
@@ -427,9 +435,20 @@ export function mountEmailSection(host: HTMLElement): void {
     renderProjects();
   }
 
-  catOn.addEventListener("change", () => void save((n) => (n.categoryOn = catOn.checked)));
-  outOn.addEventListener("change", () => void save((n) => (n.outsideOn = outOn.checked)));
-  grace.addEventListener("change", () => void save((n) => (n.grace = Number(grace.value))));
+  // Each change captures its value now: a queued save runs after an earlier
+  // one has redrawn the controls.
+  catOn.addEventListener("change", () => {
+    const on = catOn.checked;
+    void save((n) => (n.categoryOn = on));
+  });
+  outOn.addEventListener("change", () => {
+    const on = outOn.checked;
+    void save((n) => (n.outsideOn = on));
+  });
+  grace.addEventListener("change", () => {
+    const g = Number(grace.value);
+    void save((n) => (n.grace = g));
+  });
   category.addEventListener("change", () => {
     const v = category.value.trim();
     if (v === "") {
