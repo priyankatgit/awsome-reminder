@@ -38,6 +38,17 @@ func (l Layout) Voice() string {
 	return filepath.Join(l.Root, "voice")
 }
 
+// AI is the local AI model folder, beside Voice: the legacy cache folder's
+// sibling for the standard root (not created here), otherwise <root>/ai.
+func (l Layout) AI() string {
+	if l.Standard {
+		if d, err := LegacyVoiceDir(); err == nil {
+			return filepath.Join(filepath.Dir(d), "ai")
+		}
+	}
+	return filepath.Join(l.Root, "ai")
+}
+
 // Webview is the WebView2 user data folder; empty means Wails' default
 // (standard root, or any non-Windows OS).
 func (l Layout) Webview() string {

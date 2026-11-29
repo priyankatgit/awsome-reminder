@@ -91,6 +91,7 @@ func newSource(t *testing.T) paths.Layout {
 	write(t, l.SyncKey(), syncKey)
 	write(t, l.PushKey(), pushKey)
 	write(t, filepath.Join(l.Voice(), "models", "m.bin"), []byte("model"))
+	write(t, filepath.Join(l.AI(), "models", "m.gguf"), []byte("gguf"))
 	return l
 }
 
@@ -246,6 +247,9 @@ func TestMoveCopiesAndSwitches(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dst.Voice(), "models", "m.bin")); string(b) != "model" {
 		t.Fatal("voice file missing")
 	}
+	if b, _ := os.ReadFile(filepath.Join(dst.AI(), "models", "m.gguf")); string(b) != "gguf" {
+		t.Fatal("AI file missing")
+	}
 	loc, found, err := paths.LoadLocation()
 	if err != nil || !found || loc.DataDir != dst.Root || loc.PreviousDir != src.Root {
 		t.Fatalf("pointer %+v %v %v", loc, found, err)
@@ -255,6 +259,9 @@ func TestMoveCopiesAndSwitches(t *testing.T) {
 	}
 	if exists(src.Voice()) {
 		t.Fatal("old voice folder not removed")
+	}
+	if exists(src.AI()) {
+		t.Fatal("old AI folder not removed")
 	}
 	if strings.Join(seen, ",") != "database,attachments,voice,checking" {
 		t.Fatalf("steps %v", seen)
