@@ -36,29 +36,6 @@ func TestMeetingCardsQueue(t *testing.T) {
 	}
 }
 
-func TestMeetingDue(t *testing.T) {
-	st, err := store.Open(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.Local)
-	c := core.New(st, func() time.Time { return now }, time.Local)
-	s, _ := c.Settings()
-	s.EndOfDay = "18:00"
-	if _, err := c.SaveSettings(s); err != nil {
-		t.Fatal(err)
-	}
-	due := meetingDue(c)
-	if d := due(now.Add(-time.Hour)); !d.Equal(time.Date(2026, 12, 1, 18, 0, 0, 0, time.Local)) {
-		t.Fatalf("today %v", d)
-	}
-	now = time.Date(2026, 12, 1, 19, 0, 0, 0, time.Local)
-	if d := due(now); !d.Equal(time.Date(2026, 12, 2, 18, 0, 0, 0, time.Local)) {
-		t.Fatalf("after end of day %v", d)
-	}
-}
-
 func TestMeetingItemsDescription(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()

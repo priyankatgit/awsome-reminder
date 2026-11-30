@@ -128,33 +128,6 @@ func (m meetingItems) AddTranscript(id string, md []byte) (string, error) {
 	return a.ID, err
 }
 
-// meetingDue is the meeting task's due time: the end of the working day
-// (Settings › Reminders) on the day the meeting ended, or the same time the
-// next day when that has passed.
-func meetingDue(c *core.Core) func(end time.Time) *time.Time {
-	return func(end time.Time) *time.Time {
-		hh, mm := 18, 0
-		if s, err := c.Settings(); err == nil {
-			if h, m, ok := strings.Cut(s.EndOfDay, ":"); ok {
-				if a, err := strconv.Atoi(h); err == nil {
-					if b, err := strconv.Atoi(m); err == nil {
-						hh, mm = a, b
-					}
-				}
-			}
-		}
-		now := c.Now().In(time.Local)
-		if end.After(now) {
-			now = end.In(time.Local)
-		}
-		due := time.Date(now.Year(), now.Month(), now.Day(), hh, mm, 0, 0, time.Local)
-		if !due.After(now) {
-			due = due.AddDate(0, 0, 1)
-		}
-		return &due
-	}
-}
-
 // MeetingService is the frontend's meeting notes backend (Settings ›
 // Meetings, the meeting cards, the Transcript section).
 type MeetingService struct {
@@ -287,7 +260,7 @@ func registerMeeting(app *application.App, c *core.Core, svc *Service, vm *voice
 	c.SetLocalOnly(func(mime string) bool { return mime == core.MimeMarkdown && !ms.Config().SyncTranscripts })
 	emit := func(name string, data any) { app.Event.Emit(name, data) }
 	ms.queue = meeting.NewQueue(meeting.QueueConfig{
-		Dir: dir, Transcriber: vm, Items: meetingItems{c}, Config: ms.Config, Due: meetingDue(c),
+		Dir: dir, Transcriber: vm, Items: meetingItems{c}, Config: ms.Config,
 		// Phase 2: summary, action items and decisions from the local AI, or
 		// the promise rules on what the user said when it is not set up.
 		Extractor: &meeting.Extractor{AI: mai, Times: meetingTimes(c)},

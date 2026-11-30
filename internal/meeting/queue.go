@@ -112,11 +112,8 @@ type QueueConfig struct {
 	Items       Items
 	Config      func() Config
 	Extractor   OutcomeExtractor // nil: no outcomes (the AI note instead)
-	// Due is the meeting task's due time for a meeting that ended at end
-	// (nil: no due time).
-	Due      func(end time.Time) *time.Time
-	Now      func() time.Time
-	OnStatus func(QueueStatus)
+	Now         func() time.Time
+	OnStatus    func(QueueStatus)
 	// OnFiled is told when a job is done (filed, or dropped with its task).
 	OnFiled func(id string)
 	Retry   time.Duration // wait after a failed attempt (default 2 min)
@@ -139,9 +136,6 @@ func NewQueue(c QueueConfig) *Queue {
 	}
 	if c.Retry == 0 {
 		c.Retry = retryWait
-	}
-	if c.Due == nil {
-		c.Due = func(time.Time) *time.Time { return nil }
 	}
 	return &Queue{c: c, kick: make(chan struct{}, 1)}
 }
@@ -315,7 +309,7 @@ func (q *Queue) process(ctx context.Context, j Job) error {
 	// The task first, so the user sees the meeting at once. It takes the
 	// job's ID, so a crash before job.json records it cannot make a second.
 	if j.ItemID == "" {
-		id, err := q.c.Items.AddMeetingTask(j.ID, title, []string{Tag}, q.c.Due(j.End), ProgressDescription(0))
+		id, err := q.c.Items.AddMeetingTask(j.ID, title, []string{Tag}, nil, ProgressDescription(0))
 		if err != nil {
 			log.Printf("meeting: file task: %v", err)
 			return err
@@ -661,7 +655,7 @@ func (q *Queue) StartTask(j *Job, live bool) error {
 		status = StatusRecordingLive
 	}
 	title := TaskText(j.Subject, j.Start.In(time.Local))
-	id, err := q.c.Items.AddMeetingTask(j.ID, title, []string{Tag}, q.c.Due(j.Start), status)
+	id, err := q.c.Items.AddMeetingTask(j.ID, title, []string{Tag}, nil, status)
 	if err != nil {
 		return err
 	}

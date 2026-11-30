@@ -23,6 +23,7 @@ type fakeItems struct {
 	desc    map[string]string
 	deleted map[string]bool
 	atts    map[string]string // item -> transcript
+	due     map[string]*time.Time
 	attN    int
 	readErr error // Description fails with it
 	descLog []string
@@ -32,13 +33,17 @@ func newFakeItems() *fakeItems {
 	return &fakeItems{texts: map[string]string{}, tags: map[string][]string{}, desc: map[string]string{}, deleted: map[string]bool{}, atts: map[string]string{}}
 }
 
-func (f *fakeItems) AddMeetingTask(id, text string, tags []string, _ *time.Time, d string) (string, error) {
+func (f *fakeItems) AddMeetingTask(id, text string, tags []string, due *time.Time, d string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if _, ok := f.texts[id]; ok {
 		return id, nil
 	}
 	f.n++
+	if f.due == nil {
+		f.due = map[string]*time.Time{}
+	}
+	f.due[id] = due
 	f.texts[id], f.tags[id], f.desc[id] = text, tags, d
 	return id, nil
 }
@@ -476,5 +481,22 @@ func TestQueueRefilingDoesNotStackOutcomes(t *testing.T) {
 	runUntil(t, q, func() bool { _, err := os.Stat(q.SessionDir("s1")); return os.IsNotExist(err) })
 	if items.desc["s1"] != final+"\n\nmy notes" {
 		t.Fatalf("stacked:\n%s", items.desc["s1"])
+	}
+}
+
+func TestMeetingTaskHasNoDueTime(t *testing.T) {
+	items := newFakeItems()
+	due := time.Date(2026, 12, 4, 18, 0, 0, 0, time.UTC)
+	x := &fakeExtractor{o: Outcomes{Mine: []Action{{What: "Send the deck", Due: &due}}}}
+	w := &fakeWhisper{pieces: map[string][]voice.Piece{"me-000.wav": {{Text: "a"}}}}
+	q := NewQueue(QueueConfig{Dir: t.TempDir(), Transcriber: w, Items: items, Extractor: x})
+	q.Add(recordJob(t, q, "01JD00000000000000000000S1", start, Rate))
+	runUntil(t, q, func() bool { _, err := os.Stat(q.SessionDir("01JD00000000000000000000S1")); return os.IsNotExist(err) })
+	// The meeting is a record, not a to-do with a time: only its action items are due.
+	if d := items.due["01JD00000000000000000000S1"]; d != nil {
+		t.Fatalf("the meeting task is due %v", d)
+	}
+	if d := items.due[actionTaskID("01JD00000000000000000000S1", 0, start)]; d == nil || !d.Equal(due) {
+		t.Fatalf("the action item's due %v", d)
 	}
 }

@@ -8,7 +8,7 @@
 - The card says what is really happening: Recording / Live transcript during the call, Transcribing… after it.
 
 ## Rulings
-1. **The task is created when recording starts,** with its final title (`Meeting: Teams call (Tue 1 Dec, 23:53)`, so it never changes) and the meeting's ID. The description is the status line `_● Recording · live transcript_`. Due is the end of day of the start. The queue later finds the task by that ID. Status lines starting `_● Recording` count as ours: they are replaced, and user text below them is kept.
+1. **The task is created when recording starts,** with its final title (`Meeting: Teams call (Tue 1 Dec, 23:53)`, so it never changes) and the meeting's ID. The description is the status line `_● Recording · live transcript_`. The task has no due time (a meeting is a record; only its action items get due times, ruling 17). The queue later finds the task by that ID. Status lines starting `_● Recording` count as ours: they are replaced, and user text below them is kept.
 2. **Live audio comes from the capture itself:** every sample the WAV writers put on the timeline (padding included) also goes to a per-stream `LiveBuffer` (the last 3 minutes, with absolute offsets). The live view and the files therefore share one timeline.
 3. **The live loop** runs every 4 s while recording. For each stream it takes the audio after its cursor and cuts it with `voice.ChunkOnSilence`.
    - A chunk is ready when it ends at least 1.5 s before the newest audio (the speaker paused), or when the pending audio has reached 25 s (cut then).
