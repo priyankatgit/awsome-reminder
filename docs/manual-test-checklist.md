@@ -275,6 +275,7 @@ The design is in [my-day-design](superpowers/specs/2026-11-29-my-day-design.md) 
 | AI3 | Summarize this email | On a reply item from Outlook, the details panel shows **Summarize this email**; it gives 2–4 bullets. Items not from Outlook have no button. | |
 | AI4 | Never slows you | While a summary runs, type in another app and dictate in the capture box: no stutter; a dictation started mid-summary makes the summary wait and finish after. Task Manager shows `llama-server.exe` at below-normal priority, gone a minute after the last summary. | |
 | AI5 | Remove | Settings › AI › Remove › Remove: the files are gone from the `ai` folder, the buttons switch to "Set up summaries", and the switches keep their values. | |
+| AI6 | Morning brief | With AI ready and Summaries on, the 09:00 brief card (or one forced by restarting after 09:00 on a working day) shows a few sentences about the day instead of "Your day: …"; with AI off it shows the counts. If the summary takes longer than 15 s the counts show first and change to the summary when it arrives. | |
 ## Calendar (My day meetings, heads-up)
 
 These need the user's own classic Outlook calendar. The plan is [my-day-calendar](superpowers/plans/2026-11-29-my-day-calendar.md). Dry run (read-only, counts only): `$env:AR_OUTLOOK_DRYRUN=1; go test ./internal/mailwatch/outlook -run TestDryRunCalendar -v`. On 29 Nov Outlook was closed: the date format for Restrict is the user's own (`29-11-2026 12:00 AM`), and Outlook was not started.
