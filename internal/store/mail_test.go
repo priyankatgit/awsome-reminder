@@ -14,7 +14,8 @@ func mailItem(id, key string, status model.Status) model.Item {
 	now := time.UnixMilli(1_700_000_000_000).UTC()
 	return model.Item{ID: id, Kind: model.KindTodo, Text: "Reply to Ana: Hello", Tags: []string{"inbox"}, TZ: "UTC",
 		Status: status, CreatedAt: now, UpdatedAt: now, UpdatedBy: "dev", Reply: true, OwedTo: "Ana", Source: "Outlook",
-		MailKey: key, MailEntryID: "EID-" + id, MailConversation: "CONV", MailFrom: "ana@client-a.com", MailByCategory: true}
+		MailKey: key, MailEntryID: "EID-" + id, MailConversation: "CONV", MailFrom: "ana@client-a.com", MailByCategory: true,
+		MailKind: "promise", MailTo: []string{"ana@client-a.com", "sam@client-a.com"}, MailWroteSince: &now}
 }
 
 func TestMailFieldsRoundTrip(t *testing.T) {
@@ -29,7 +30,8 @@ func TestMailFieldsRoundTrip(t *testing.T) {
 	}
 	got, err := s.Get(it.ID)
 	if err != nil || got.MailKey != it.MailKey || got.MailEntryID != it.MailEntryID || got.MailConversation != "CONV" ||
-		got.MailFrom != "ana@client-a.com" || !got.MailByCategory {
+		got.MailFrom != "ana@client-a.com" || !got.MailByCategory || got.MailKind != "promise" || len(got.MailTo) != 2 ||
+		got.MailWroteSince == nil || !got.MailWroteSince.Equal(*it.MailWroteSince) {
 		t.Fatalf("got %+v err %v", got, err)
 	}
 }

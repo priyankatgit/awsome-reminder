@@ -55,6 +55,7 @@ func itemSet(it model.Item) bson.D {
 		{Key: "mail_key", Value: it.MailKey}, {Key: "mail_entry_id", Value: it.MailEntryID},
 		{Key: "mail_conversation", Value: it.MailConversation}, {Key: "mail_from", Value: it.MailFrom},
 		{Key: "mail_by_category", Value: it.MailByCategory}, {Key: "mail_found_by", Value: it.MailFoundBy},
+		{Key: "mail_kind", Value: it.MailKind}, {Key: "mail_to", Value: tagsOut(it.MailTo)}, {Key: "mail_wrote_since", Value: dtPtr(it.MailWroteSince)},
 	}
 }
 
@@ -85,7 +86,7 @@ func sharedSet(d cloudsync.SharedDoc) bson.D {
 		{Key: "push_hide_text", Value: d.Shared.PushHideText}, {Key: "push_grace_ms", Value: d.Shared.PushGrace.Milliseconds()},
 		{Key: "mail_category", Value: d.Shared.Mail.Category}, {Key: "mail_company_domains", Value: strsOut(d.Shared.Mail.CompanyDomains)},
 		{Key: "mail_grace_ms", Value: d.Shared.Mail.Grace.Milliseconds()}, {Key: "mail_rules", Value: mailRulesOut(d.Shared.Mail.Rules)},
-		{Key: "mail_projects", Value: mailProjectsOut(d.Shared.Mail.Projects)},
+		{Key: "mail_projects", Value: mailProjectsOut(d.Shared.Mail.Projects)}, {Key: "mail_promise_days", Value: int64(d.Shared.Mail.PromiseDays)},
 		{Key: "cal_heads_up_ms", Value: d.Shared.Calendar.HeadsUp.Milliseconds()}, {Key: "cal_skip_solo", Value: d.Shared.Calendar.SkipSolo},
 		{Key: "cal_morning_brief", Value: d.Shared.Calendar.MorningBrief}, {Key: "cal_my_day_morning", Value: d.Shared.Calendar.MyDayMorning},
 		{Key: "updated_at", Value: dt(d.UpdatedAt)}, {Key: "updated_by", Value: d.UpdatedBy},
@@ -189,6 +190,7 @@ func decodeItem(r bson.Raw) model.Item {
 		Reply: rBool(r, "reply"), OwedTo: rStr(r, "owed_to"), Source: rStr(r, "source"), ReplyOutcome: rStr(r, "reply_outcome"),
 		MailKey: rStr(r, "mail_key"), MailEntryID: rStr(r, "mail_entry_id"), MailConversation: rStr(r, "mail_conversation"),
 		MailFrom: rStr(r, "mail_from"), MailByCategory: rBool(r, "mail_by_category"), MailFoundBy: rStr(r, "mail_found_by"),
+		MailKind: rStr(r, "mail_kind"), MailTo: rStrArrNil(r, "mail_to"), MailWroteSince: rTimePtr(r, "mail_wrote_since"),
 	}
 }
 
@@ -220,7 +222,7 @@ func decodeShared(r bson.Raw) *cloudsync.SharedDoc {
 			Mail: settings.MailShared{
 				Category: rStr(r, "mail_category"), CompanyDomains: rStrArr(r, "mail_company_domains"),
 				Grace: time.Duration(rInt(r, "mail_grace_ms")) * time.Millisecond,
-				Rules: rMailRules(r), Projects: rMailProjects(r),
+				Rules: rMailRules(r), Projects: rMailProjects(r), PromiseDays: rInt(r, "mail_promise_days"),
 			},
 			Calendar: rCalendar(r),
 		},

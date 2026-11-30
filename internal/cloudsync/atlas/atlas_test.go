@@ -161,7 +161,7 @@ func TestDocMapping(t *testing.T) {
 		Priority: "high", Description: "![](att:1)",
 		Reply: true, OwedTo: "Priya", Source: "Teams", ReplyOutcome: "dropped",
 		MailKey: "<abc@client-a.com>", MailEntryID: "00000000AB", MailConversation: "C0FFEE", MailFrom: "ana@client-a.com", MailByCategory: true,
-		MailFoundBy: "01JDDEV",
+		MailFoundBy: "01JDDEV", MailKind: "promise", MailTo: []string{"ana@client-a.com", "sam@client-a.com"}, MailWroteSince: &due,
 	}
 	nilDue := full
 	nilDue.DueAt, nilDue.DoneAt, nilDue.SnoozeUntil, nilDue.LeadTimes = nil, nil, nil, nil
