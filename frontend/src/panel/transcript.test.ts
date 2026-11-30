@@ -135,3 +135,22 @@ describe("live transcript", () => {
     expect(t.root.querySelector(".panel-transcript-note")!.textContent).toContain("full transcript is on its way");
   });
 });
+
+describe("live transcript order and handover", () => {
+  it("orders by time, not by Go's trimmed timestamps, and stays open when the file arrives", async () => {
+    const t = mountTranscript();
+    document.body.replaceChildren(t.root);
+    t.showLive("S2", true);
+    await tick();
+    // As text "…:11Z" sorts after "…:11.1Z" ("Z" > "."), though it is earlier.
+    liveHandler.fn!({ session: "S2", line: { at: "2026-12-01T18:23:11.1Z", who: "Me", text: "second" } });
+    liveHandler.fn!({ session: "S2", line: { at: "2026-12-01T18:23:11Z", who: "Others", text: "first" } });
+    const texts = () => Array.from(t.root.querySelectorAll(".panel-transcript-text")).map((e) => e.textContent);
+    expect(texts()).toEqual(["Shall we start?", "first", "second"]);
+    // The call ends and the file is attached while the user reads: still open.
+    t.show("ATT");
+    await tick();
+    expect((t.root as HTMLDetailsElement).open).toBe(true);
+    expect(api.meeting.transcript).toHaveBeenCalledWith("ATT");
+  });
+});

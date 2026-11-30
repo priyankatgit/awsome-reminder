@@ -55,6 +55,9 @@ function highlight(parent: HTMLElement, text: string, words: string[]): void {
   }
 }
 
+/** A line's time in ms, for ordering (Go writes RFC 3339 with trimmed fractions, so strings do not sort). */
+const when = (l: { at?: string }) => (l.at ? Date.parse(l.at) : 0);
+
 /** "23:53" for a live line's time. */
 export function clockLabel(iso: string): string {
   const d = new Date(iso);
@@ -173,7 +176,7 @@ export function mountTranscript(): TranscriptSection {
         // Lines that arrived while this loaded are kept.
         const seen = new Set(lines.map((l) => `${l.at}|${l.who}|${l.text}`));
         lines = [...got.map(liveLine).filter((l) => !seen.has(`${l.at}|${l.who}|${l.text}`)), ...lines];
-        lines.sort((a, b) => (a.at ?? "").localeCompare(b.at ?? ""));
+        lines.sort((a, b) => when(a) - when(b));
       }
       loaded = keyOf(s);
       render(s.kind === "live");
@@ -187,7 +190,7 @@ export function mountTranscript(): TranscriptSection {
     if (src?.kind !== "live" || e.session !== src.session) return;
     const follow = atEnd();
     const l = liveLine(e.line);
-    const i = lines.findIndex((x) => (x.at ?? "") > l.at); // Others' lines can land just before Me's
+    const i = lines.findIndex((x) => when(x) > when(l)); // Others' lines can land just before Me's
     if (i < 0) lines.push(l);
     else lines.splice(i, 0, l);
     if (loaded) render(follow);
@@ -235,8 +238,11 @@ export function mountTranscript(): TranscriptSection {
       if (src?.kind === "file" && src.att === id) return;
       if (id === null && src === null) return;
       recording = false;
+      // The file replacing the live view the user is reading stays open.
+      const keepOpen = src?.kind === "live" && root.open && id !== null;
       reset(id === null ? null : { kind: "file", att: id });
-      root.open = false;
+      root.open = keepOpen;
+      if (keepOpen) void load();
     },
     showLive(session, rec) {
       const same = src?.kind === "live" && src.session === session;

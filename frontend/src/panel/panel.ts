@@ -355,9 +355,9 @@ async function showLiveTranscript(id: string, my: number): Promise<void> {
   else transcript.show(null);
 }
 
-/** Opens the Transcript section of the item on show (the meeting card's Open). */
-export function openTranscript(): void {
-  transcript.open();
+/** Opens the Transcript section of item id, if the panel shows it (the meeting card's Open). */
+export function openTranscript(id: string): void {
+  if (openId === id) transcript.open();
 }
 
 function scheduleRefresh(): void {

@@ -777,7 +777,7 @@ export function mountList(root: HTMLElement): void {
       const itemId = id.slice(TRANSCRIPT_FOCUS.length);
       const open = () => {
         showItem(itemId);
-        void openDetails(findRow(itemId)).then(async () => (await loadPanel()).openTranscript());
+        void openDetails(findRow(itemId)).then(async () => (await loadPanel()).openTranscript(itemId));
       };
       if (mode === "myday") {
         void settleEdit().then((ok) => {
