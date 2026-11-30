@@ -22,6 +22,23 @@ import { effectiveDue } from "./item-row";
 
 /** A demo attachment (ULID-shaped id) and the in-memory images by id. */
 const DEMO_ATT = "01JDEMQ" + "0".repeat(19);
+/** A demo meeting transcript (meeting notes). */
+const DEMO_TRANSCRIPT = "01JDEMT" + "0".repeat(19);
+const DEMO_TRANSCRIPT_MD = [
+  "# Meeting: Teams call (Tue 1 Dec, 11:30)",
+  "",
+  "[11:30] Others: Morning all, shall we start with the release?",
+  "",
+  "[11:31] Me: Sure. The staging deploy is green since yesterday.",
+  "",
+  "[11:33] Others: Can someone check the error budget before Friday?",
+  "",
+  "[11:33] Me: I'll check the error budget and send a note by Thursday.",
+  "",
+  "[11:40] Others: Great. Let's move the retro to next week.",
+  "",
+  "[11:41] Me: Works for me.",
+].join("\n");
 const demoImages = new Map<string, string>([
   [
     DEMO_ATT,
@@ -81,6 +98,15 @@ export function installDemo(): void {
         "Dashboards: [Grafana](https://grafana.example.com), or [mail ops](mailto:ops@example.com)",
         "",
         `![canary graph](att:${DEMO_ATT})`,
+      ].join("\n"),
+    }),
+    item("m1", "Meeting: Teams call (Tue 1 Dec, 11:30)", ["meeting"], 300, {
+      description: [
+        "_Transcribed · 42 min · 6 lines_",
+        "",
+        `[Transcript](att:${DEMO_TRANSCRIPT})`,
+        "",
+        "_Install local AI in Settings › AI for a summary and action items._",
       ].join("\n"),
     }),
     item("3", "read RFC 9110", ["inbox"], null, { priority: "low" }),
@@ -352,13 +378,43 @@ function installPanelDemo(all: () => Item[], patch: (id: string, p: Partial<Item
       if (url) img.src = url;
     }
   }).observe(document.body, { childList: true, subtree: true });
+  let meetingCfg = { enabled: true, mode: "ask", keepAudio: false, syncTranscripts: false };
   const set = async (id: string, p: Partial<Item>) => {
     get(id);
     patch(id, p);
     return get(id);
   };
   Object.assign(api, {
-    itemDetail: async (id: string) => ({ item: get(id), attachments: [] }),
+    // Meeting notes: the Transcript section and Settings › Meetings.
+    meeting: {
+      supported: async () => true,
+      config: async () => meetingCfg,
+      setConfig: async (c: typeof meetingCfg) => {
+        await slow();
+        meetingCfg = c;
+      },
+      status: async () => ({
+        supported: true,
+        state: "idle",
+        session: { id: "", subject: "", start: "" },
+        queue: { pending: 1, current: "S0", progress: 40, paused: "" },
+        error: "",
+      }),
+      answer: async (s: string, a: string) => console.info(`demo: meeting ${s} ${a}`),
+      stop: async () => console.info("demo: stop meeting"),
+      transcript: async (id: string) => {
+        await slow();
+        if (id !== DEMO_TRANSCRIPT) throw new Error("this transcript is kept on the computer that recorded the meeting");
+        return DEMO_TRANSCRIPT_MD;
+      },
+    },
+    itemDetail: async (id: string) => ({
+      item: get(id),
+      attachments:
+        id === "m1"
+          ? [{ id: DEMO_TRANSCRIPT, itemId: "m1", mime: "text/markdown", sha256: "", width: 0, height: 0, bytes: DEMO_TRANSCRIPT_MD.length, createdAt: "", updatedAt: "", updatedBy: "", deleted: false, unreferencedSince: null }]
+          : [],
+    }),
     setText: async (id: string, text: string) => {
       await slow();
       if (!text.trim()) throw new Error("empty input");
@@ -528,8 +584,13 @@ function installAlertDemo(): void {
     card("r1|nudge", 'Reply to Priya: "can you check the deploy before 5?"', [], 0, { itemId: "r1", kind: "nudge", person: "Priya", source: "Teams", waitingSince: ago(125) }),
     card("sweep|today", "", [], 0, { itemId: "", kind: "sweep", people: ["Priya", "Sam", "Someone"] }),
   ];
+  const meetingCards: AlertCard[] = [
+    card("meeting-live:S0", "Sprint review", [], -12, { itemId: "", kind: "meeting-live", meeting: "S0" }),
+    card("meeting-ask:S1", "Teams call", [], -1, { itemId: "", kind: "meeting-ask", meeting: "S1" }),
+  ];
   const mode = new URLSearchParams(location.search).get("demo");
   if (mode === "one") queue = queue.slice(-1);
+  else if (mode === "meeting") queue = meetingCards;
   else if (mode === "replies") queue = nudges;
   else queue = [...queue, ...nudges.slice(1)]; // newest first: the sweep, then Priya's nudge
   const send = () => window.setTimeout(() => emitLocal(events.alertsShow, [...queue]), 0);

@@ -27,6 +27,10 @@ func (l Layout) Attachments() string { return filepath.Join(l.Root, "attachments
 func (l Layout) SyncKey() string     { return filepath.Join(l.Root, "sync.key") }
 func (l Layout) PushKey() string     { return filepath.Join(l.Root, "push.key") }
 
+// Meeting is the meeting notes folder: meeting.json and the recordings
+// waiting to be transcribed.
+func (l Layout) Meeting() string { return filepath.Join(l.Root, "meeting") }
+
 // Voice is the legacy cache folder for the standard root (not created here),
 // otherwise <root>/voice.
 func (l Layout) Voice() string {

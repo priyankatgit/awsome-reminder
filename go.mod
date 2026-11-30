@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/go-ole/go-ole v1.3.0
+	github.com/moutend/go-wca v0.3.0
 	github.com/oklog/ulid/v2 v2.1.2
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/teambition/rrule-go v1.8.2

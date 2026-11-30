@@ -61,6 +61,9 @@ type Config struct {
 	OnStatus       func(Status)
 	Models         []ModelSpec // test override for the Models catalogue
 	EngineAsset    *Asset      // test override for EngineAsset(GOOS, GOARCH)
+	// DictationQuiet is how long TranscribeLong waits after a dictation
+	// (default 20 s).
+	DictationQuiet time.Duration
 }
 
 // Manager owns the voice files, the consented install and the engine.
@@ -82,6 +85,9 @@ type Manager struct {
 	swCancel    context.CancelFunc
 	swDone      int64
 	swErr       string
+
+	dictBusy int       // dictations in flight (Warm, Transcribe*)
+	dictLast time.Time // when the last one ended
 }
 
 // NewManager fills in defaults.
@@ -430,7 +436,7 @@ func (m *Manager) engine() (Engine, error) {
 	m.mu.Lock()
 	if st := m.statusLocked(); st.State != "ready" {
 		m.mu.Unlock()
-		return nil, fmt.Errorf("voice: not ready (%s)", st.State)
+		return nil, fmt.Errorf("%w (%s)", ErrNotReady, st.State)
 	}
 	s := m.resolve()
 	key := s.bin + "|" + m.modelPath()
@@ -460,6 +466,7 @@ func (m *Manager) engine() (Engine, error) {
 // Warm starts the engine while the user is still speaking, so the model is
 // loaded by the time the recording ends.
 func (m *Manager) Warm(ctx context.Context) error {
+	defer m.dictationStart()()
 	e, err := m.engine()
 	if err != nil {
 		return err
@@ -491,6 +498,7 @@ func (m *Manager) TranscribeSegment(ctx context.Context, pcmB64, recent string, 
 
 // transcribeRaw transcribes with BuildPrompt(words, recent).
 func (m *Manager) transcribeRaw(ctx context.Context, pcmB64, recent string) (string, error) {
+	defer m.dictationStart()()
 	pcm, err := DecodePCM(pcmB64)
 	if err != nil {
 		return "", err

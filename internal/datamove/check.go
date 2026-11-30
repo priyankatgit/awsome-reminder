@@ -48,6 +48,11 @@ func Measure(from paths.Layout) (Sizes, error) {
 	if s.Attachments, err = dirSize(from.Attachments()); err != nil {
 		return s, err
 	}
+	meet, err := dirSize(from.Meeting())
+	if err != nil {
+		return s, err
+	}
+	s.Attachments += meet // meeting notes are copied with the attachments
 	if s.Voice, err = dirSize(from.Voice()); err != nil {
 		return s, err
 	}

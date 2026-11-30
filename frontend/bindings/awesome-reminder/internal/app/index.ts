@@ -3,12 +3,14 @@
 
 import * as CalendarService from "./calendarservice.js";
 import * as MailService from "./mailservice.js";
+import * as MeetingService from "./meetingservice.js";
 import * as Service from "./service.js";
 import * as SetupService from "./setupservice.js";
 import * as VoiceService from "./voiceservice.js";
 export {
     CalendarService,
     MailService,
+    MeetingService,
     Service,
     SetupService,
     VoiceService

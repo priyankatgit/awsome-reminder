@@ -42,6 +42,8 @@ type Core struct {
 	mu       sync.Mutex
 	onChange func()
 	attDir   string // guarded by mu
+	// localOnly reports attachment types that never sync (guarded by mu).
+	localOnly func(mime string) bool
 }
 
 // New creates a Core. loc is the user's local zone, used to parse input and

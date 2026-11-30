@@ -46,7 +46,7 @@ func TestMeetingHeadsUpCard(t *testing.T) {
 		t.Fatalf("cards %+v", cards)
 	}
 	c := cards[0]
-	if c.Kind != KindMeeting || c.Text != "Sprint review" || c.JoinURL == "" || c.Location != "Room 4" || c.EntryID != "EID1" || c.ItemID != "" {
+	if c.Kind != KindHeadsUp || c.Text != "Sprint review" || c.JoinURL == "" || c.Location != "Room 4" || c.EntryID != "EID1" || c.ItemID != "" {
 		t.Fatalf("card %+v", c)
 	}
 	moved := hu

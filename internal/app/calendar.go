@@ -21,8 +21,8 @@ import (
 // EventCalendarStatus carries meetwatch.Status whenever it changes.
 const EventCalendarStatus = "calendar:status"
 
-// KindMeeting is the alert kind of a meeting heads-up.
-const KindMeeting = "meeting"
+// KindHeadsUp is the alert kind of a meeting heads-up (not the meeting notes cards).
+const KindHeadsUp = "heads-up"
 
 func init() {
 	application.RegisterEvent[meetwatch.Status](EventCalendarStatus)
@@ -112,7 +112,7 @@ func (cs *CalendarService) OpenMeeting(entryID string) error {
 // (same key) is never added twice.
 func (s *Service) showMeeting(h meetwatch.HeadsUp) {
 	m := h.Meeting
-	c := AlertCard{Key: h.Key, Kind: KindMeeting, Text: m.Subject, DueAt: m.Start, Tags: []string{}, People: []string{},
+	c := AlertCard{Key: h.Key, Kind: KindHeadsUp, Text: m.Subject, DueAt: m.Start, Tags: []string{}, People: []string{},
 		JoinURL: m.JoinURL, Location: m.Location, EntryID: m.EntryID}
 	if c.Text == "" {
 		c.Text = "(no subject)"
@@ -125,7 +125,7 @@ func (s *Service) showMeeting(h meetwatch.HeadsUp) {
 	}
 	// A rescheduled meeting's new heads-up replaces its earlier card.
 	same := c.Key[:strings.LastIndex(c.Key, "|")+1]
-	q.cards = slices.DeleteFunc(q.cards, func(o AlertCard) bool { return o.Kind == KindMeeting && strings.HasPrefix(o.Key, same) })
+	q.cards = slices.DeleteFunc(q.cards, func(o AlertCard) bool { return o.Kind == KindHeadsUp && strings.HasPrefix(o.Key, same) })
 	q.cards = append(q.cards, c)
 	s.d.Windows.ShowAlerts()
 	s.emitAlertsLocked()

@@ -72,7 +72,7 @@ export interface AlertCard {
     "people": string[] | null;
 
     /**
-     * A meeting heads-up (kind "meeting"): DueAt is the start.
+     * A meeting heads-up (kind "heads-up"): DueAt is the start.
      * the online-meeting link, or ""
      */
     "joinUrl": string;
@@ -86,6 +86,13 @@ export interface AlertCard {
      * opens the appointment in Outlook
      */
     "entryId": string;
+
+    /**
+     * Meeting is the meeting session of a meeting card (Kind
+     * KindMeetingAsk or KindMeetingLive); Text is its subject, DueAt when it
+     * was noticed or started recording.
+     */
+    "meeting": string;
 }
 
 /**

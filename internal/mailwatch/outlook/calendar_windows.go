@@ -112,7 +112,9 @@ func (ss *Session) Meetings(from, to time.Time) ([]myday.Meeting, error) {
 		if err != nil {
 			s.release()
 			var oe *ole.OleError
-			if errors.As(err, &oe) { // a real COM failure (busy, blocked…), not the end of the list
+			// A real COM failure (busy, blocked…) is not the end of the list;
+			// S_FALSE is how Invoke reports "no more items" here.
+			if errors.As(err, &oe) && hresult(err) != hrSFalse {
 				return nil, classify("Items."+method, err)
 			}
 			return out, nil // no object: the end of the list

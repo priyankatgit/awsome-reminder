@@ -44,6 +44,11 @@ export const ListFocus = "list:focus";
 export const MailStatus = "mail:status";
 
 /**
+ * Name of the custom event "meeting:status".
+ */
+export const MeetingStatus = "meeting:status";
+
+/**
  * Name of the custom event "push:status".
  */
 export const PushStatus = "push:status";

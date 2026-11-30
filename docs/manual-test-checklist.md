@@ -276,3 +276,18 @@ These need the user's own classic Outlook calendar. The plan is [my-day-calendar
 | CA4 | Reschedule | Move a meeting in Outlook to later the same day: one card at the new time, none at the old one. | |
 | CA5 | Outlook closed | Close Outlook: My day says "Open classic Outlook to see your meetings" and keeps today's earlier copy; Settings says "Waiting for Outlook (classic) to open"; Outlook does not start. | dry run with Outlook closed ✓ |
 | CA6 | Day switches | Morning brief off: no "Your day" card. Open My day in the morning off: the list opens on the list before noon. | |
+
+## Meeting notes, phase 1 (transcript only; AI outcomes are phase 2)
+
+The design is in [meeting-notes-design](superpowers/specs/2026-11-29-meeting-notes-design.md); the plan with its rulings is [meeting-notes-phase1](superpowers/plans/2026-11-29-meeting-notes-phase1.md). Turn it on in Settings › Meetings (off by default).
+
+Measured here, 29 Nov 2026 (i7-11850H, no Teams call): `awesome-reminder.exe --meeting-capture-test 60 <folder>` with speech playing through the speakers captured both streams (Me 59.8 s, RMS 0.033; Others 60.1 s, RMS 0.067) at **0.8 % of one core** (0.05 % of the 16 logical cores). `TestRealLong` on that Others file, with Base: 60 s of audio in 2 chunks, transcribed word for word in 9.7 s, model load included.
+
+| # | Check | How | Windows 11 |
+|---|---|---|---|
+| MN1 | Ask card | Turn the switch on (Ask every time). Join a Teams call: within about 5 s a card shows "Transcribe this meeting? · Teams call" with Transcribe / Not this one / Always for Teams. Teams open with no call (chat only) shows no card. | |
+| MN2 | Recording | Choose Transcribe: the card becomes "Transcribing · Teams call · ● recording" with Stop, and the tray tooltip says "● Transcribing meeting". Teams audio stays smooth; Task Manager shows the app at about 1 % CPU. | |
+| MN3 | Stop rules | Leave the call: about 60 s later the card goes and a task "Meeting: Teams call (Tue 1 Dec, 11:30)" #meeting appears with "Transcribing… N%". Stop on the card ends it at once, and no second card shows for the same call. | |
+| MN4 | Transcript | When it finishes, the task's description reads "Transcribed · N min · N lines", with a Transcript link; the details panel has a Transcript section (search, Copy) with `[11:32] Me:` / `Others:` lines in order. The `meeting\sessions` folder under the data folder is empty (the audio is deleted). | |
+| MN5 | Always and restart | Choose Always for Teams on a card: the next call starts by itself. Quit the app while a meeting is transcribing; start it again: the same task finishes (no second task). | |
+| MN6 | Sync | With Sync on and "Don't sync transcripts" on, the task syncs to the other computer but its Transcript section says it is kept on the recording computer. | |

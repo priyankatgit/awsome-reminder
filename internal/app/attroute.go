@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -43,8 +44,15 @@ func attMiddleware(c attPather) application.Middleware {
 				return
 			}
 			h := w.Header()
-			h.Set("Content-Type", "image/webp")
-			h.Set("Cache-Control", "private, max-age=31536000, immutable")
+			if filepath.Ext(path) == ".md" {
+				// A transcript: plain text, never cached (it is replaced as a
+				// new attachment, but keep the webview honest).
+				h.Set("Content-Type", "text/markdown; charset=utf-8")
+				h.Set("Cache-Control", "no-store")
+			} else {
+				h.Set("Content-Type", "image/webp")
+				h.Set("Cache-Control", "private, max-age=31536000, immutable")
+			}
 			h.Set("X-Content-Type-Options", "nosniff")
 			w.Write(data)
 		})

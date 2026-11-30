@@ -111,6 +111,7 @@ func Run(opts Options) error {
 
 	var (
 		win    *wailsWindows
+		meet   *meetingRunner // meeting notes (registerMeeting)
 		tray   *application.SystemTray
 		svc    *Service
 		badges *badgeWiring
@@ -222,6 +223,7 @@ func Run(opts Options) error {
 		cancel()
 		sched.Wait()
 		pushCtl.wait() // the reconciler and the control listener
+		meet.wait()    // stops (and queues) a recording, joins a transcription
 		syncCtl.Stop() // joins the opener and the engine's cycle in flight
 		badges.Stop()  // joins a refresh in flight, closes the taskbar window
 		if mail != nil {
@@ -282,6 +284,7 @@ func Run(opts Options) error {
 	svc.d.Meetings = cal.w // My day's meetings
 	app.RegisterService(application.NewService(cal))
 	app.RegisterService(application.NewService(mail))
+	meet = registerMeeting(app, c, svc, vs.m, lay.Meeting(), func() { badges.StatusChanged() })
 	win.onAlertsClosed = svc.alertsClosed
 	// A settings window closed while recording a hotkey must not leave the
 	// global hotkey released.
@@ -313,6 +316,7 @@ func Run(opts Options) error {
 		Tray:           wailsBadgeTray{app, tray},
 		Debounce:       badgeDebounce,
 		Sync:           syncCtl.Status,
+		Meeting:        meet.tooltip,
 	})
 
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
@@ -341,6 +345,7 @@ func Run(opts Options) error {
 		pushCtl.start(ctx)
 		mail.start(ctx)
 		cal.start(ctx)
+		meet.start(ctx)
 		// Bring the export up to date with the database at startup (it may
 		// be missing, or older than changes made by an earlier run).
 		exp.Trigger()

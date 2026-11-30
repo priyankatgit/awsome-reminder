@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 describe("settings tabs", () => {
-  it("renders seven role=tab buttons in order with aria-controls to panels", () => {
+  it("renders eight role=tab buttons in order with aria-controls to panels", () => {
     const { rail, buttons, panels } = setup();
     expect(rail.getAttribute("role")).toBe("tablist");
     expect(rail.getAttribute("aria-orientation")).toBe("vertical");
@@ -37,6 +37,7 @@ describe("settings tabs", () => {
       "Reminders",
       "Replies & email",
       "Voice",
+      "Meetings",
       "Phone push",
       "Sync",
       "Data folder",
@@ -70,7 +71,7 @@ describe("settings tabs", () => {
     key(buttons[1], "ArrowUp");
     key(buttons[0], "ArrowUp");
     expect(tabs.current()).toBe("data");
-    key(buttons[6], "ArrowDown");
+    key(buttons[7], "ArrowDown");
     expect(tabs.current()).toBe("general");
     key(buttons[0], "End");
     expect(tabs.current()).toBe("data");
@@ -80,7 +81,7 @@ describe("settings tabs", () => {
 
   it("remembers the tab in localStorage settings.tab and restores it on mount", () => {
     const first = setup();
-    first.buttons[4].click();
+    first.buttons[5].click();
     expect(localStorage.getItem("settings.tab")).toBe("push");
     const again = setup();
     expect(again.tabs.current()).toBe("push");

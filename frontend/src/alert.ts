@@ -27,7 +27,7 @@ const SNOOZES: { preset: SnoozePreset; label: string }[] = [
   { preset: "tomorrow", label: "Tomorrow" },
 ];
 
-export type WhenState = "soon" | "now" | "missed" | "snoozed" | "overdue" | "nudge" | "sweep" | "brief";
+export type WhenState = "soon" | "now" | "missed" | "snoozed" | "overdue" | "nudge" | "sweep" | "brief" | "meeting";
 
 /** "10 min", "1 h 30 min", "2 d": a time span rounded to minutes. */
 export function spanLabel(ms: number): string {
@@ -47,8 +47,14 @@ export function sweepText(people: string[]): string {
   return `${n} ${n === 1 ? "person is" : "people are"} still waiting on you — ${people.join(", ")}`;
 }
 
+/** A meeting card's line: "Transcribe this meeting? · Teams call" or "Transcribing · Teams call". */
+export function meetingText(c: AlertCard): string {
+  return c.kind === "meeting-ask" ? `Transcribe this meeting? · ${c.text}` : `Transcribing · ${c.text}`;
+}
+
 /** What the card says: the item's text, or for the sweep, who is waiting. */
 function cardText(c: AlertCard): string {
+  if (c.kind === "meeting-ask" || c.kind === "meeting-live") return meetingText(c);
   return c.kind === "sweep" ? sweepText(c.people) : c.text;
 }
 
@@ -74,7 +80,9 @@ export function whenLabel(c: AlertCard, now: Date): { text: string; state: WhenS
   if (c.kind === "sweep") return { text: "end of day", state: "sweep" };
   if (c.kind === "mail") return { text: "from Outlook", state: "sweep" };
   if (c.kind === "brief") return { text: "your day", state: "brief" };
-  if (c.kind === "meeting") return { text: meetingWhen(c, now), state: "soon" };
+  if (c.kind === "heads-up") return { text: meetingWhen(c, now), state: "soon" };
+  if (c.kind === "meeting-ask") return { text: `meeting · ${timeLabel(new Date(c.dueAt), now)}`, state: "meeting" };
+  if (c.kind === "meeting-live") return { text: `● recording · ${spanLabel(now.getTime() - new Date(c.dueAt).getTime())}`, state: "meeting" };
   const due = new Date(c.dueAt);
   const at = timeLabel(due, now);
   const diff = due.getTime() - now.getTime();
@@ -156,14 +164,8 @@ export function mountAlert(root: HTMLElement): void {
 
     const head = el("div", "alert-head");
     const bell = el("span", "alert-bell");
-    bell.innerHTML =
-      card.kind === "mail"
-        ? icons.mail
-        : card.kind === "brief" || card.kind === "meeting"
-          ? icons.calendarDay
-          : card.kind
-            ? icons.reply
-            : icons.bell;
+    const isMeeting = card.kind === "meeting-ask" || card.kind === "meeting-live";
+    bell.innerHTML = isMeeting ? icons.video : card.kind === "mail" ? icons.mail : card.kind === "brief" || card.kind === "heads-up" ? icons.calendarDay : card.kind ? icons.reply : icons.bell;
     const when = el("span", "alert-when");
     when.id = `${id}-when`;
     const close = el("button", "icon-btn alert-close");
@@ -236,7 +238,7 @@ export function mountAlert(root: HTMLElement): void {
         void act(v, () => api.dismissAlert(card.key), false);
       });
     }
-    if (card.kind === "meeting") {
+    if (card.kind === "heads-up") {
       // A meeting heads-up: Join (when there is a link), Open in Outlook;
       // the close button dismisses it.
       const buttons: HTMLButtonElement[] = [];
@@ -298,13 +300,42 @@ export function mountAlert(root: HTMLElement): void {
         void act(v, () => api.dismissAlert(card.key), false);
       });
     }
+    // × and Esc: "Not this one" on the ask card, otherwise just hide it.
+    let dismiss = () => api.dismissAlert(card.key);
+    if (isMeeting) {
+      // Not about an item: the ask card's answers, or the live card's Stop.
+      const session = card.meeting ?? "";
+      snoozeRow.remove();
+      meta.remove();
+      const btn = (label: string, primary: boolean, run: () => Promise<void>, icon = "") => {
+        const b = el("button", `btn ${primary ? "btn-primary" : "btn-ghost"} alert-btn`);
+        b.type = "button";
+        if (icon) b.innerHTML = icon;
+        b.append(el("span", undefined, label));
+        b.addEventListener("click", () => void act(v, run, false));
+        return b;
+      };
+      if (card.kind === "meeting-ask") {
+        dismiss = () => api.meeting.answer(session, "skip");
+        const hint = el("p", "alert-meeting-hint", "Recorded and transcribed on this computer only. Let the others know.");
+        node.insertBefore(hint, error);
+        actions.replaceChildren(
+          btn("Transcribe", true, () => api.meeting.answer(session, "transcribe"), icons.mic),
+          btn("Not this one", false, () => api.meeting.answer(session, "skip")),
+          btn("Always for Teams", false, () => api.meeting.answer(session, "always")),
+        );
+      } else {
+        actions.replaceChildren(btn("Stop", true, () => api.meeting.stop(), icons.stop));
+      }
+      close.setAttribute("aria-label", card.kind === "meeting-ask" ? `Not this one: ${label}` : `Hide: ${label}`);
+    }
     done.addEventListener("click", () => void act(v, () => api.done(card.itemId), true));
     snoozeBtn.addEventListener("click", () => toggleSnooze(v));
     open.addEventListener("click", () => {
       void api.openList(card.itemId).catch(() => undefined);
       void act(v, () => api.dismissAlert(card.key), false);
     });
-    close.addEventListener("click", () => void act(v, () => api.dismissAlert(card.key), false));
+    close.addEventListener("click", () => void act(v, dismiss, false));
     node.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
@@ -312,7 +343,7 @@ export function mountAlert(root: HTMLElement): void {
         toggleSnooze(v, false);
         v.snoozeBtn.focus();
       } else {
-        void act(v, () => api.dismissAlert(card.key), false);
+        void act(v, dismiss, false);
       }
     });
     return v;

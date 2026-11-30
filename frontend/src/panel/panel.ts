@@ -19,6 +19,7 @@ import { createAutosaver, type Autosaver } from "./autosave";
 import { mountEditor } from "./editor";
 import { mailActions } from "./mail-actions";
 import { dueField, isEditing, personField, priorityField, repeatField, sourceField, tagsField, titleField } from "./fields";
+import { mountTranscript, transcriptOf } from "./transcript";
 
 const WIDEN_TO = 1100; // px: the list window grows to this when narrower (capped to the screen)
 const REFRESH_DEBOUNCE_MS = 50;
@@ -144,7 +145,10 @@ const desc = el("div", "panel-desc-field");
 desc.append(descLabel, descriptionHost, descError);
 // Outlook actions for a reply found by the client email watch.
 const mail = mailActions({ closed: (id) => void (openId === id && closePanel()) });
-body.append(title.root, priority.root, due.root, repeat.root, tags.root, owedTo.root, source.root, mail.root, desc);
+/** A #meeting task's transcript (meeting notes), below the description. */
+const transcript = mountTranscript();
+descriptionHost.addEventListener("transcript:open", (e) => transcript.open((e as CustomEvent<string>).detail));
+body.append(title.root, priority.root, due.root, repeat.root, tags.root, owedTo.root, source.root, mail.root, desc, transcript.root);
 
 const foot = el("footer", "panel-foot");
 const meta = el("p", "panel-meta");
@@ -297,8 +301,11 @@ async function load(): Promise<boolean> {
   if (!id) return false;
   const my = ++loadSeq;
   let item: Item;
+  let transcriptId: string | null = null;
   try {
-    item = (await api.itemDetail(id)).item;
+    const d = await api.itemDetail(id);
+    item = d.item;
+    transcriptId = transcriptOf(d.attachments ?? [])?.id ?? null;
   } catch (err) {
     if (my !== loadSeq || openId !== id) return false;
     if (/not found/i.test(errorText(err))) void closePanel(); // gone from the store
@@ -314,6 +321,7 @@ async function load(): Promise<boolean> {
   shown = item;
   root.removeAttribute("aria-busy");
   fill(switched);
+  transcript.show(transcriptId);
   return true;
 }
 
