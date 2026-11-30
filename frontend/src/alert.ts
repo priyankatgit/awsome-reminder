@@ -288,7 +288,9 @@ export function mountAlert(root: HTMLElement): void {
       tomorrow.addEventListener("click", () => void act(v, () => api.snoozeReplies(), false));
     }
     if (card.kind === "brief") {
-      // The morning brief: today's counts; Open My day shows the day.
+      // The morning brief: the local AI's summary of the day, or today's
+      // counts; Open My day shows the day. A summary gets more lines.
+      text.classList.add("alert-text-brief");
       const openDay = el("button", "btn btn-primary alert-btn");
       openDay.type = "button";
       openDay.innerHTML = icons.calendarDay;

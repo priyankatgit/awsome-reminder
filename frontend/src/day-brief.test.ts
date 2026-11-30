@@ -4,7 +4,7 @@ vi.hoisted(() => {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
 });
 
-import { briefMode, dayBrief, dayKey, dayLines } from "./day-brief";
+import { briefMode, dayBrief, dayKey } from "./day-brief";
 
 const at = (hm: string) => new Date(`2026-11-29T${hm}:00`);
 const iso = (hm: string) => at(hm).toISOString();
@@ -28,20 +28,8 @@ const DAY = {
 const ready = { state: "ready", summaries: true } as never;
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-describe("dayLines", () => {
-  it("is one compact fact per line", () => {
-    expect(dayLines(DAY, at("10:00"))).toEqual([
-      "now 10:00",
-      "09:30–09:45 meeting: Standup",
-      "all day: Offsite",
-      "free: 13:30–16:00",
-      "overdue since 09:00: Fix the scroll bug",
-      "due 17:30: Send the access details (promise to Alex)",
-      "waiting on you: Sam, re: Request for access, 2 days",
-    ]);
-  });
-
-  it("the cache key ignores the clock", () => {
+describe("dayKey", () => {
+  it("changes with the day's data, not the clock", () => {
     expect(dayKey(DAY)).toBe(dayKey(JSON.parse(JSON.stringify(DAY))));
     const changed = { ...(DAY as object), due: [] } as never;
     expect(dayKey(changed)).not.toBe(dayKey(DAY));
@@ -59,7 +47,7 @@ describe("briefMode", () => {
   });
 });
 
-function rig(summarize: (lines: string[]) => Promise<string>, status = ready) {
+function rig(summarize: () => Promise<string>, status = ready) {
   let emit: (s: unknown) => void = () => {};
   const setups: number[] = [];
   const b = dayBrief({
@@ -79,28 +67,28 @@ function rig(summarize: (lines: string[]) => Promise<string>, status = ready) {
 describe("dayBrief", () => {
   it("generates, shows the brief, keeps it until the day changes", async () => {
     let resolve!: (s: string) => void;
-    let sent: string[] = [];
-    const { b } = rig((lines) => {
-      sent = lines;
+    let calls = 0;
+    const { b } = rig(() => {
+      calls++;
       return new Promise((r) => (resolve = r));
     });
     await tick();
-    b.update(DAY, at("10:00"));
+    b.update(DAY);
     expect(b.button.hidden).toBe(false);
     expect(b.button.textContent).toBe("Summarize");
     expect(b.card.hidden).toBe(true);
     b.button.click();
     expect(b.button.textContent).toBe("Summarizing…");
     expect(b.card.querySelectorAll(".myday-brief-shimmer").length).toBe(2);
-    expect(sent[1]).toBe("09:30–09:45 meeting: Standup");
+    expect(calls).toBe(1);
     resolve("You have one meeting.");
     await tick();
     expect(b.card.querySelector(".myday-brief-text")!.textContent).toBe("You have one meeting.");
     expect(b.card.querySelector("button")!.textContent).toBe("Regenerate");
 
-    b.update(DAY, at("10:05")); // a minute later, same data: kept
+    b.update(JSON.parse(JSON.stringify(DAY))); // refetched, same data: kept
     expect(b.card.hidden).toBe(false);
-    b.update({ ...(DAY as object), due: [] } as never, at("10:06")); // changed: dropped
+    b.update({ ...(DAY as object), due: [] } as never); // changed: dropped
     expect(b.card.hidden).toBe(true);
   });
 
@@ -111,7 +99,7 @@ describe("dayBrief", () => {
       return "ok";
     });
     await tick();
-    b.update(DAY, at("10:00"));
+    b.update(DAY);
     b.button.click();
     await tick();
     expect(b.card.querySelector("[role=alert]")!.textContent).toBe("the AI engine stopped");
@@ -123,7 +111,7 @@ describe("dayBrief", () => {
   it("without local AI the button opens the setup", async () => {
     const { b, setups, emit } = rig(async () => "x", { state: "absent", summaries: true } as never);
     await tick();
-    b.update(DAY, at("10:00"));
+    b.update(DAY);
     expect(b.button.textContent).toBe("Set up summaries");
     b.button.click();
     expect(setups.length).toBe(1);
@@ -135,9 +123,9 @@ describe("dayBrief", () => {
     let resolve!: (s: string) => void;
     const { b } = rig(() => new Promise((r) => (resolve = r)));
     await tick();
-    b.update(DAY, at("10:00"));
+    b.update(DAY);
     b.button.click();
-    b.update({ ...(DAY as object), due: [] } as never, at("10:01"));
+    b.update({ ...(DAY as object), due: [] } as never);
     resolve("stale");
     await tick();
     expect(b.card.hidden).toBe(true);

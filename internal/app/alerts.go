@@ -1,11 +1,14 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"log"
 	"slices"
 	"sync"
 	"time"
 
+	"awesome-reminder/internal/ai"
 	"awesome-reminder/internal/core"
 	"awesome-reminder/internal/model"
 	"awesome-reminder/internal/myday"
@@ -106,10 +109,82 @@ func dayCard(kind string) bool { return kind == scheduler.KindSweep || kind == s
 func (s *Service) showAlerts(alerts []scheduler.Alert) {
 	cards := make([]AlertCard, 0, len(alerts))
 	for _, a := range alerts {
-		if c, stale := s.card(a); !stale {
+		c, stale := s.card(a)
+		switch {
+		case stale:
+		case c.Kind == scheduler.KindBrief && s.d.BriefSummary != nil:
+			// Waits for the local AI's summary on its own, so the other
+			// cards of this batch show at once.
+			go s.showBrief(c)
+		default:
 			cards = append(cards, c)
 		}
 	}
+	s.queueCards(cards)
+}
+
+// Morning brief with local AI (My day design, goal 4): the card waits up to
+// briefWait for the model's day summary and shows the counts if it is not
+// ready by then (or fails, or AI is off). A summary that arrives later,
+// within briefLate, replaces the counts while the card is still shown.
+var (
+	briefWait = 15 * time.Second
+	briefLate = 2 * time.Minute
+)
+
+// showBrief queues a brief card c (holding the counts) with the summary as
+// its text when the model writes it in time. The summary is never logged.
+func (s *Service) showBrief(c AlertCard) {
+	lines, err := s.dayLines()
+	if err != nil {
+		log.Printf("alert %s: my day: %v", c.Key, err)
+		s.queueCards([]AlertCard{c})
+		return
+	}
+	res := make(chan string, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), briefLate)
+		defer cancel()
+		start := time.Now()
+		text, err := s.d.BriefSummary(ctx, lines)
+		if err != nil {
+			if !errors.Is(err, ai.ErrUnavailable) {
+				log.Printf("alert %s: day summary failed after %v: %v", c.Key, time.Since(start).Round(time.Millisecond), err)
+			}
+			text = ""
+		}
+		res <- text
+	}()
+	select {
+	case text := <-res:
+		if text != "" {
+			c.Text = text
+		}
+		s.queueCards([]AlertCard{c})
+	case <-time.After(briefWait):
+		s.queueCards([]AlertCard{c})
+		if text := <-res; text != "" {
+			s.setCardText(c.Key, text)
+		}
+	}
+}
+
+// setCardText replaces a queued card's text; nothing when it was dismissed.
+func (s *Service) setCardText(key, text string) {
+	q := &s.alerts
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	i := slices.IndexFunc(q.cards, func(c AlertCard) bool { return c.Key == key })
+	if i < 0 {
+		return
+	}
+	q.cards[i].Text = text
+	s.emitAlertsLocked()
+}
+
+// queueCards adds cards the queue doesn't hold yet and shows the alert
+// window (see showAlerts for the rules).
+func (s *Service) queueCards(cards []AlertCard) {
 	q := &s.alerts
 	q.mu.Lock()
 	defer q.mu.Unlock()

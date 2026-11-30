@@ -204,6 +204,7 @@ describe("morning brief card", () => {
     const root = await mount([card({ key: "brief|2026-11-30", itemId: "", kind: "brief", text: "Your day: 3 due, 2 waiting" })]);
     const node = root.querySelector<HTMLElement>(".alert-card")!;
     expect(node.querySelector(".alert-text")!.textContent).toBe("Your day: 3 due, 2 waiting");
+    expect(node.querySelector(".alert-text")!.classList.contains("alert-text-brief")).toBe(true); // room for an AI summary
     expect(node.querySelector(".alert-snooze")).toBeNull();
     const bs = buttons(node);
     expect(bs.map((b) => b.textContent)).toEqual(["Open My day"]);

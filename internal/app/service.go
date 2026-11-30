@@ -76,6 +76,9 @@ type Deps struct {
 	Restart func()
 	// Meetings is My day's calendar; nil means myday.NoMeetings (no reader).
 	Meetings myday.MeetingsSource
+	// BriefSummary writes the morning brief from My day's lines (the local
+	// AI); nil means the brief shows the counts only.
+	BriefSummary func(ctx context.Context, lines []string) (string, error)
 }
 
 // Status is app health shown in the tray tooltip and the settings window.

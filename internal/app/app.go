@@ -286,7 +286,10 @@ func Run(opts Options) error {
 	app.RegisterService(application.NewService(mail))
 	meet = registerMeeting(app, c, svc, vs.m, lay.Meeting(), func() { badges.StatusChanged() })
 	// Local AI: promise checks and summaries (Settings › AI).
-	_ = registerAI(app, lay.AI(), c.Item)
+	aiSvc := registerAI(app, lay.AI(), c.Item, svc.dayLines)
+	// The morning brief's body is the model's day summary when AI is ready
+	// with Summaries on (ErrUnavailable otherwise: the counts).
+	svc.d.BriefSummary = aiSvc.m.SummarizeDay
 	win.onAlertsClosed = svc.alertsClosed
 	// A settings window closed while recording a hotkey must not leave the
 	// global hotkey released.

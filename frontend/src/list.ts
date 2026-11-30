@@ -179,7 +179,7 @@ export function mountList(root: HTMLElement): void {
   // "Summarize" (local AI): the button sits in the header, the brief on its own line under it.
   const brief = dayBrief({
     status: () => api.ai.status(),
-    summarize: (lines) => api.ai.summarizeDay(lines),
+    summarize: () => api.ai.summarizeMyDay(),
     onStatus: (cb) => on(events.aiStatus, cb),
     setup: () => {
       try {
@@ -530,7 +530,7 @@ export function mountList(root: HTMLElement): void {
       dayCounts.textContent = "";
       return;
     }
-    brief.update(day, now);
+    brief.update(day);
     const counts = headerLine(day.counts);
     if (dayCounts.textContent !== counts) dayCounts.textContent = counts;
     const sig = JSON.stringify([day.meetings, day.gaps, day.calendar, day.dayStart, day.dayEnd, Math.floor(now.getTime() / 60_000)]);

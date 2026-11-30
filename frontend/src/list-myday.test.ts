@@ -72,7 +72,8 @@ function item(id: string, text: string, extra: Partial<Item> = {}): Item {
   } as Item;
 }
 
-const due = item("d1", "send the access details");
+// Due at 13:30 on the test day: overdue at the faked 14:00, whatever the real date.
+const due = item("d1", "send the access details", { dueAt: at(13, 30).toISOString() });
 const owed = item("r1", "Reply to Sam", { kind: "todo" as Item["kind"], dueAt: null, reply: true, owedTo: "Sam", source: "Teams" });
 
 function myDay(extra: Partial<MyDay> = {}): MyDay {

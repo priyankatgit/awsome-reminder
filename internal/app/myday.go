@@ -40,6 +40,15 @@ func (s *Service) day() (myday.Day, error) {
 	return myday.Build(myday.Input{Open: open, Calendar: s.meetings(from, from.AddDate(0, 0, 1)), Settings: st, Now: now, Loc: loc}), nil
 }
 
+// dayLines is My day as compact lines for the local AI's day summary.
+func (s *Service) dayLines() ([]string, error) {
+	d, err := s.day()
+	if err != nil {
+		return nil, err
+	}
+	return myday.Lines(d, s.d.Core.Now().In(s.d.Core.Loc())), nil
+}
+
 // meetings reads [from, to) from the calendar source. Only the error's
 // presence is logged, never meeting details.
 func (s *Service) meetings(from, to time.Time) myday.Calendar {

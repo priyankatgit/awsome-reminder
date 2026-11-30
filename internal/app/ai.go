@@ -29,6 +29,7 @@ const SourceOutlook = "Outlook"
 type AIService struct {
 	m    *ai.Manager // also a promise.Confirmer, for when the Sent Items reader calls promise.Detect
 	item func(id string) (model.Item, error)
+	day  func() ([]string, error) // My day as compact lines (Service.dayLines)
 }
 
 // Status reports whether local AI is ready, downloadable or unsupported,
@@ -51,8 +52,12 @@ func (s *AIService) SetCheckPromises(on bool) error { return s.m.SetCheckPromise
 // SetSummaries saves "Summaries".
 func (s *AIService) SetSummaries(on bool) error { return s.m.SetSummaries(on) }
 
-// SummarizeDay writes the My day brief from compact lines (one fact each).
-func (s *AIService) SummarizeDay(ctx context.Context, lines []string) (string, error) {
+// SummarizeMyDay writes the My day brief from today's My day.
+func (s *AIService) SummarizeMyDay(ctx context.Context) (string, error) {
+	lines, err := s.day()
+	if err != nil {
+		return "", err
+	}
 	out, err := s.m.SummarizeDay(ctx, lines)
 	return out, userErr(err)
 }
@@ -89,7 +94,7 @@ func userErr(err error) error {
 }
 
 // registerAI binds AIService to app. dir is the AI folder (Layout.AI).
-func registerAI(app *application.App, dir string, item func(id string) (model.Item, error)) *AIService {
+func registerAI(app *application.App, dir string, item func(id string) (model.Item, error), day func() ([]string, error)) *AIService {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		log.Printf("ai dir: %v", err)
 	}
@@ -99,6 +104,7 @@ func registerAI(app *application.App, dir string, item func(id string) (model.It
 			OnStatus: func(st ai.Status) { app.Event.Emit(EventAIStatus, st) },
 		}),
 		item: item,
+		day:  day,
 	}
 	app.RegisterService(application.NewService(s))
 	return s
