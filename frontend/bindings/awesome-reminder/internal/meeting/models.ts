@@ -116,4 +116,10 @@ export interface Status {
      * the last capture or probe failure
      */
     "error": string;
+
+    /**
+     * Config is the Meetings settings now (an answer on a card can change
+     * the mode, so Settings follows this).
+     */
+    "config": Config;
 }

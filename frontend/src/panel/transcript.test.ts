@@ -79,3 +79,19 @@ describe("transcript section", () => {
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining("[11:32] Me: I'll send the deck by Friday."));
   });
 });
+
+describe("transcript section errors", () => {
+  it("Copy after a failed load keeps the message and copies nothing", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.assign(navigator, { clipboard: { writeText } });
+    api.meeting.transcript.mockRejectedValueOnce(new Error("this transcript is kept on the computer that recorded the meeting"));
+    const t = mountTranscript();
+    document.body.replaceChildren(t.root);
+    t.show("ELSEWHERE");
+    t.root.querySelector<HTMLButtonElement>(".panel-transcript-tools button")!.click();
+    await tick();
+    await tick();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(t.root.querySelector(".panel-transcript-note")!.textContent).toContain("kept on the computer");
+  });
+});

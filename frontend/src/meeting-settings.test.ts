@@ -138,3 +138,23 @@ describe("statusText", () => {
     expect(statusText(null, on)).toBe("");
   });
 });
+
+describe("meeting settings follow the card", () => {
+  it("Always for Teams chosen on a card is not undone by the next change here", async () => {
+    h.cfg = { enabled: true, mode: "ask", keepAudio: false, syncTranscripts: false };
+    h.saved = [];
+    h.fail = "";
+    document.body.innerHTML = '<section id="s"></section>';
+    const host = document.querySelector<HTMLElement>("#s")!;
+    mountMeetingSection(host);
+    await tick();
+    await tick();
+    h.listener!(status({ config: { enabled: true, mode: "always", keepAudio: false, syncTranscripts: false } }));
+    expect(host.querySelector<HTMLSelectElement>("#meeting-mode")!.value).toBe("always");
+    const keep = host.querySelector<HTMLInputElement>("#meeting-keep")!;
+    keep.checked = true;
+    keep.dispatchEvent(new Event("change"));
+    await tick();
+    expect(h.saved.at(-1)).toEqual({ enabled: true, mode: "always", keepAudio: true, syncTranscripts: false });
+  });
+});

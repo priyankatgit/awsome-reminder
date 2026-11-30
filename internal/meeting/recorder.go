@@ -51,6 +51,9 @@ type Status struct {
 	Session   Session     `json:"session"` // when asking or recording
 	Queue     QueueStatus `json:"queue"`
 	Error     string      `json:"error"` // the last capture or probe failure
+	// Config is the Meetings settings now (an answer on a card can change
+	// the mode, so Settings follows this).
+	Config Config `json:"config"`
 }
 
 // RecorderConfig configures a Recorder.
@@ -190,6 +193,9 @@ func (r *Recorder) Status() Status {
 func (r *Recorder) statusLocked() Status {
 	st, _ := r.m.State()
 	s := Status{Supported: Supported(), State: st, Error: r.lastErr}
+	if r.c.Config != nil {
+		s.Config = r.c.Config()
+	}
 	if st == StateAsking || st == StateRecording {
 		s.Session = r.session
 	}

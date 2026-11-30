@@ -141,6 +141,7 @@ export function mountTranscript(): TranscriptSection {
   });
   copy.addEventListener("click", async () => {
     await load();
+    if (!att || loaded !== att) return; // the load failed: its message stays
     try {
       await navigator.clipboard.writeText(text);
       note.textContent = "Copied the transcript.";

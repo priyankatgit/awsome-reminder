@@ -182,10 +182,10 @@ func (m *MeetingService) SetConfig(c meeting.Config) error {
 }
 
 func (m *MeetingService) setMode(mode string) error {
-	c := m.Config()
-	c.Mode = mode
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	c := m.cfg // read, change and save under one lock
+	c.Mode = mode
 	if err := meeting.SaveConfig(m.dir, c); err != nil {
 		return err
 	}

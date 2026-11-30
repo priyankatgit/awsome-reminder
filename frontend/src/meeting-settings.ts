@@ -148,6 +148,9 @@ export function mountMeetingSection(host: HTMLElement): void {
   })();
   onMeetingStatus((s) => {
     last = s;
+    // "Always for Teams" on a card changes the mode: follow it, so the next
+    // change here does not put it back.
+    if (s.config) cfg = { ...s.config, mode: s.config.mode === "always" ? "always" : "ask" };
     draw();
   });
 }
