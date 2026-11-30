@@ -36,6 +36,34 @@ const (
 	metaPromiseLast = "mail.promise_last"
 )
 
+// AI is the local model as promises use it (*ai.Manager, through an adapter).
+type AI interface {
+	// Usable: installed, and "Use AI to check promises" is on.
+	Usable() bool
+	promise.Confirmer
+	// Delivers reports whether a later email delivers what was promised.
+	Delivers(ctx context.Context, what, email string) (bool, error)
+}
+
+const (
+	// maxAIChecks is how many sent emails the model checks per poll (each
+	// takes seconds, inside the Outlook job), and maxAIDelivers how many
+	// "does this deliver it?" checks; the rest wait for the next poll or,
+	// for deliveries, fall back to "You wrote to <Name> since".
+	maxAIChecks   = 1
+	maxAIDelivers = 1
+	// aiTimeLeft is the poll time a model call needs left.
+	aiTimeLeft = 10 * time.Second
+)
+
+// whatOf is a promise item's "what": the text after "Promised <Name>: ".
+func whatOf(it model.Item) string {
+	if _, what, ok := strings.Cut(it.Text, ": "); ok {
+		return what
+	}
+	return it.Text
+}
+
 // SentMail is one email in Sent Items, from the cheap table read.
 type SentMail struct {
 	EntryID        string
@@ -146,8 +174,8 @@ func (w WorkHours) workDaysBack(now time.Time, n int) time.Time {
 }
 
 type promiseResult struct {
-	opened, created, over, wrote, skipped int
-	quiet                                 bool
+	opened, created, over, wrote, skipped, delivered int
+	quiet                                            bool
 }
 
 // sentWindow is how far back promises read Sent Items: 14 days, but never
@@ -260,6 +288,13 @@ func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings,
 	var caps []PromiseCapture
 	limited := false
 	deadline, hasDeadline := ctx.Deadline()
+	timeFor := func(d time.Duration) bool { return !hasDeadline || time.Until(deadline) >= d }
+	var conf promise.Confirmer
+	aiOn := w.d.AI != nil && w.d.AI.Usable()
+	if aiOn {
+		conf = w.d.AI
+	}
+	aiChecks, aiDelivers := 0, 0
 	for _, s := range sent {
 		if err := ctx.Err(); err != nil {
 			return r, err
@@ -284,12 +319,20 @@ func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings,
 			continue
 		}
 		r.opened++
+		if aiOn && !laterInConv(s) && len(promise.Find(d.Body, s.SentOn, opts)) > 0 {
+			// Its candidates go to the model: one email per poll, with time left.
+			if aiChecks >= maxAIChecks || !timeFor(aiTimeLeft) {
+				limited = true // read again next poll (not marked read)
+				break
+			}
+			aiChecks++
+		}
 		done = append(done, readMail{s, d})
 		if laterInConv(s) {
 			r.skipped++ // already followed up in the conversation: kept, or superseded
 			continue
 		}
-		if cp, ok := w.promiseIn(ctx, cfg, st, opts, s, d, catDomains, catchUp, now); ok {
+		if cp, ok := w.promiseIn(ctx, conf, cfg, st, opts, s, d, catDomains, catchUp, now); ok {
 			caps = append(caps, cp)
 		} else {
 			r.skipped++
@@ -324,6 +367,25 @@ func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings,
 				continue
 			}
 			if slices.ContainsFunc(o.d.Recipients, func(rc Recipient) bool { return slices.Contains(p.MailTo, rc.Addr) }) {
+				if aiOn && aiDelivers < maxAIDelivers && timeFor(aiTimeLeft) {
+					aiDelivers++
+					ok, err := w.d.AI.Delivers(ctx, whatOf(p), promise.StripQuoted(o.d.Body))
+					if err != nil {
+						log.Printf("mailwatch: delivery check failed")
+					} else if ok {
+						closed, err := w.d.Items.CloseMail(p.ID, model.ReplyReplied)
+						if err != nil {
+							return r, err
+						}
+						if closed {
+							r.delivered++
+							if w.d.OnClosed != nil {
+								w.d.OnClosed(p.ID)
+							}
+						}
+						continue
+					}
+				}
 				if err := w.d.Items.SetWroteSince(p.ID, o.s.SentOn); err != nil {
 					return r, err
 				}
@@ -349,14 +411,15 @@ func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings,
 	if err := w.d.SetMeta(metaPromiseLast, strconv.FormatInt(now.UnixMilli(), 10)); err != nil {
 		return r, err
 	}
-	log.Printf("mailwatch: promises: sent %d, opened %d, created %d (quiet %v), noted %d", len(sent), r.opened, r.created, r.quiet, r.wrote)
+	log.Printf("mailwatch: promises: sent %d, opened %d, created %d (quiet %v), noted %d, delivered %d, model checks %d",
+		len(sent), r.opened, r.created, r.quiet, r.wrote, r.delivered, aiChecks+aiDelivers)
 	return r, nil
 }
 
 // promiseIn returns the promise in one sent email to a client, if any. In a
 // catch-up a promise due more than a working day ago is dropped: it is
 // likely done, or too old to nag about.
-func (w *Watcher) promiseIn(ctx context.Context, cfg Config, st settings.Settings, opts promise.Options, s SentMail, d SentDetails,
+func (w *Watcher) promiseIn(ctx context.Context, conf promise.Confirmer, cfg Config, st settings.Settings, opts promise.Options, s SentMail, d SentDetails,
 	catDomains []string, first bool, now time.Time) (PromiseCapture, bool) {
 	var client *Recipient
 	var toAddrs []string
@@ -372,7 +435,7 @@ func (w *Watcher) promiseIn(ctx context.Context, cfg Config, st settings.Setting
 	if client == nil {
 		return PromiseCapture{}, false
 	}
-	cands, err := promise.Detect(ctx, nil, s.Subject, d.Body, s.SentOn, opts)
+	cands, err := promise.Detect(ctx, conf, s.Subject, d.Body, s.SentOn, opts)
 	if err != nil {
 		log.Printf("mailwatch: promise check failed")
 	}

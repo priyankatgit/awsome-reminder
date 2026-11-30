@@ -12,6 +12,7 @@ import (
 	"awesome-reminder/internal/core"
 	"awesome-reminder/internal/mailwatch"
 	"awesome-reminder/internal/model"
+	"awesome-reminder/internal/promise"
 	"awesome-reminder/internal/settings"
 	"awesome-reminder/internal/store"
 )
@@ -122,6 +123,7 @@ type env struct {
 	c        *core.Core
 	o        *fakeOutlook
 	w        *mailwatch.Watcher
+	ai       fakeAI
 	summary  [][2]int
 	closedID []string
 	promised []int
@@ -143,6 +145,7 @@ func newEnv(t *testing.T) *env {
 		OnSummary:  func(n, over int) { e.summary = append(e.summary, [2]int{n, over}) },
 		OnClosed:   func(id string) { e.closedID = append(e.closedID, id) },
 		OnPromises: func(n int) { e.promised = append(e.promised, n) },
+		AI:         &e.ai,
 	})
 	return e
 }
@@ -699,5 +702,98 @@ func TestPromiseSwitchOffOnRestartsFirstScan(t *testing.T) {
 	e.poll()
 	if len(e.promised) != 1 {
 		t.Fatalf("turning promises on again is a new quiet first scan: %v", e.promised)
+	}
+}
+
+// fakeAI is a local model that answers from fixed verdicts. Off (the zero
+// value) it is not usable, so the rules alone apply.
+type fakeAI struct {
+	on       bool
+	promise  bool   // Confirm's verdict for every sentence
+	what     string // Confirm's what
+	delivers bool
+	confirms int
+	checks   int
+}
+
+func (f *fakeAI) Usable() bool { return f.on }
+func (f *fakeAI) Confirm(_ context.Context, _ string, sentences []string) ([]promise.Verdict, error) {
+	f.confirms++
+	out := make([]promise.Verdict, len(sentences))
+	for i := range out {
+		out[i] = promise.Verdict{IsPromise: f.promise, What: f.what}
+	}
+	return out, nil
+}
+func (f *fakeAI) Delivers(context.Context, string, string) (bool, error) {
+	f.checks++
+	return f.delivers, nil
+}
+
+func TestAIConfirmsAndNamesThePromise(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	e.ai = fakeAI{on: true, promise: true, what: "send the access details"}
+	s := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-time.Hour))
+	e.poll()
+	if it := promiseItem(t, e, s); it.Text != "Promised Ana Diaz: send the access details" || e.ai.confirms != 1 {
+		t.Fatalf("got %q confirms %d", it.Text, e.ai.confirms)
+	}
+}
+
+func TestAIRejectsCandidate(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	e.ai = fakeAI{on: true, promise: false}
+	s := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-time.Hour))
+	e.poll()
+	if _, err := e.c.Item(core.MailItemID(s.Key() + "#promise")); err == nil {
+		t.Fatal("the model said no: no promise")
+	}
+}
+
+func TestAIOneEmailPerPoll(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	e.ai = fakeAI{on: true, promise: true, what: "send it"}
+	a := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-2*time.Hour))
+	b := e.o.send(2, "C2", "ana@client-a.com", "I will send the draft on Monday.", e.now.Add(-time.Hour))
+	e.poll()
+	promiseItem(t, e, a)
+	if _, err := e.c.Item(core.MailItemID(b.Key() + "#promise")); err == nil {
+		t.Fatal("the second email waits for the next poll")
+	}
+	e.poll()
+	promiseItem(t, e, b)
+	if e.ai.confirms != 2 {
+		t.Fatalf("confirms %d", e.ai.confirms)
+	}
+}
+
+func TestAIDeliveryClosesPromise(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	s := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-time.Hour))
+	e.poll() // rules alone
+	e.ai = fakeAI{on: true, delivers: true}
+	e.now = e.now.Add(10 * time.Minute)
+	e.o.send(2, "C9", "ana@client-a.com", "Here are the access details you asked for.", e.now.Add(-time.Minute))
+	e.poll()
+	if it := promiseItem(t, e, s); it.Status != model.StatusDone || it.ReplyOutcome != model.ReplyReplied || e.ai.checks != 1 {
+		t.Fatalf("got %s/%s checks %d", it.Status, it.ReplyOutcome, e.ai.checks)
+	}
+}
+
+func TestAIDeliveryNoKeepsNote(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	s := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-time.Hour))
+	e.poll()
+	e.ai = fakeAI{on: true, delivers: false}
+	e.now = e.now.Add(10 * time.Minute)
+	e.o.send(2, "C9", "ana@client-a.com", "Unrelated question.", e.now.Add(-time.Minute))
+	e.poll()
+	if it := promiseItem(t, e, s); it.Status != model.StatusOpen || it.MailWroteSince == nil {
+		t.Fatalf("got %+v", it)
 	}
 }

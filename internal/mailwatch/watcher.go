@@ -123,6 +123,8 @@ type Deps struct {
 	OnSummary func(n, over int)
 	// OnPromises shows the one card of a quiet promise scan: n added.
 	OnPromises func(n int)
+	// AI is the optional local model; nil or not Usable: rules alone.
+	AI AI
 	// OnClosed is called for each item a poll closed (drop its alert cards).
 	OnClosed func(id string)
 	// OnStatus is called after the status changed.
@@ -154,6 +156,9 @@ func New(d Deps) *Watcher {
 	return &Watcher{d: d, kick: make(chan struct{}, 1), details: map[string]Details{},
 		status: Status{State: StateOff, Excluded: []Excluded{}, RuleCounts: map[string]int{}, Unmapped: []string{}}}
 }
+
+// SetAI gives the watcher the local model for promises (before Run).
+func (w *Watcher) SetAI(a AI) { w.d.AI = a }
 
 // Kick makes Run poll now (a switch was turned on, a rule changed).
 func (w *Watcher) Kick() {

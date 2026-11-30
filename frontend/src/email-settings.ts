@@ -33,7 +33,8 @@ export const OUTSIDE_HELP =
 export const PROMISES_HELP =
   "Reads your sent emails from the last 14 days for things you said you'd do ('I'll get back to you by EOD', " +
   "'will send details next week') to a client, and reminds you before they're due. Replying in that email's thread " +
-  "clears it; a new email to the person shows on the promise. Your mail stays on this computer.";
+  "clears it; a new email to the person shows on the promise, or clears it when the local AI (Settings › AI) sees it " +
+  "delivers what you promised. Your mail stays on this computer.";
 export const BLOCKED_TEXT =
   "Outlook blocked access from other programs, so checking stopped until the app restarts. In Outlook: File › " +
   "Options › Trust Center › Trust Center Settings › Programmatic Access.";

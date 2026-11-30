@@ -314,3 +314,4 @@ These need the user's own classic Outlook. The plan is [my-day-promises](superpo
 | PR3 | Not a promise | "Thanks, will do", "let me know", mail to colleagues, and mail to a sender you excluded create nothing. | |
 | PR4 | Kept | Reply in the same thread: the promise clears as Replied within 5 minutes. A new email to the same person in another thread shows "You wrote to <Name> since" on the row; Done closes it. | |
 | PR5 | Quiet | Outlook doesn't stutter while the first scan reads sent mail (at most 25 emails per check). | |
+| PR6 | With local AI | Settings › AI installed, "Use AI to check promises" on. "I'll look into it" (no date) to a client becomes a promise due in 2 working days, named by the model; "will do, thanks" doesn't. A new email in another thread that sends what was promised clears it as Replied within a few polls. | |

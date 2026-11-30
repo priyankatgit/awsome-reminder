@@ -32,7 +32,10 @@
    - On each poll, an open promise whose `MailConversation` has a sent message after its `CreatedAt` closes as Replied.
    - If that later message holds a promise of its own, it gets its own item (its own Message-ID), which is the replacement.
    - Without the Confirmer, a later sent email in another conversation to an address in `MailTo` sets nothing in the store. The list row shows "You wrote to <Name> since" from `MailWroteSince`, which the watcher sets when it saw such an email.
-8. **Confirmer:** `nil` until the local-AI work lands (rules only: candidates with a time phrase).
+8. **Local AI (landed with `internal/ai`):** when the model is installed and "Use AI to check promises" is on, `promise.Detect` gets it as the Confirmer. The model confirms candidates and supplies the "what", and an email with no time phrase can still be a promise.
+   - **Delivery:** a later email to the person in another conversation goes to `Delivers`. A yes closes the promise as Replied; a no, an error or no budget leaves the "You wrote to <Name> since" note.
+   - **Budget:** each check takes seconds inside the Outlook job, so one confirming email and one delivery check per poll, and only with 10 s of the poll's time left. The rest wait (confirming) or fall back to the note (delivery).
+   - **Without the model:** the rules alone apply.
 9. **Switch copy:** "Track my promises in sent email", with the spec's explanation, plus a "When no date is said" select (1, 2 or 3 working days). It sits in the email section, under the Projects table.
 
 ## Tasks

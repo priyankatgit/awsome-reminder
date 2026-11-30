@@ -279,14 +279,15 @@ func Run(opts Options) error {
 	// Reads classic Outlook only while a source is switched on and Outlook
 	// is already running; never starts it.
 	ol := outlook.New() // the one COM thread, shared by the mail watch and the calendar
+	aiSvc := registerAI(app, lay.AI(), c.Item)
 	mail = newMailService(c, svc, ol, func(name string, data any) { emit(name, data) })
+	mail.w.SetAI(aiPromises{aiSvc.m}) // the model checks promises when installed and on
 	cal = newCalendarService(c, svc, ol, func(name string, data any) { emit(name, data) })
 	svc.d.Meetings = cal.w // My day's meetings
 	app.RegisterService(application.NewService(cal))
 	app.RegisterService(application.NewService(mail))
 	meet = registerMeeting(app, c, svc, vs.m, lay.Meeting(), func() { badges.StatusChanged() })
 	// Local AI: promise checks and summaries (Settings › AI).
-	_ = registerAI(app, lay.AI(), c.Item)
 	win.onAlertsClosed = svc.alertsClosed
 	// A settings window closed while recording a hotkey must not leave the
 	// global hotkey released.
