@@ -127,7 +127,7 @@ describe("mountEmailSection", () => {
     h.projects = [];
     h.restored = 0;
     h.settings = {
-      categoryOn: false, outsideOn: false, category: "aws-reminder", companyDomains: [], grace: 4 * HOUR,
+      categoryOn: false, outsideOn: false, promisesOn: false, promiseDays: 2, category: "aws-reminder", companyDomains: [], grace: 4 * HOUR,
       rules: [{ kind: "headers", value: "", builtIn: true }, { kind: "name", value: "noreply", builtIn: true }],
       projects: [{ key: "client-a.com", tag: "alpha" }],
     };
@@ -269,6 +269,23 @@ describe("mountEmailSection", () => {
     expect(h.saved).toHaveLength(2);
     expect(h.saved.at(-1)).toMatchObject({ categoryOn: true, outsideOn: true });
     expect(h.saved.at(-1)!.rules).toContainEqual({ kind: "sender", value: "sales@shopname.com", builtIn: false });
+  });
+
+  it("tracks promises with its own switch and the no-date choice", async () => {
+    const host = await mount();
+    const sw = host.querySelector<HTMLInputElement>("#email-promises-on")!;
+    expect(sw.checked).toBe(false);
+    expect(host.querySelector<HTMLElement>("#email-promise-fields")!.hidden).toBe(true);
+    sw.checked = true;
+    sw.dispatchEvent(new Event("change"));
+    for (let i = 0; i < 4; i++) await flush();
+    expect(h.saved.at(-1)).toMatchObject({ promisesOn: true, categoryOn: false, outsideOn: false });
+    const days = host.querySelector<HTMLSelectElement>("#email-promise-days")!;
+    expect(days.value).toBe("2");
+    days.value = "3";
+    days.dispatchEvent(new Event("change"));
+    for (let i = 0; i < 4; i++) await flush();
+    expect(h.saved.at(-1)).toMatchObject({ promiseDays: 3 });
   });
 
   it("follows status events", async () => {

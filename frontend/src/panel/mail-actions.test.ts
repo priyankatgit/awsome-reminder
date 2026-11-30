@@ -93,6 +93,8 @@ describe("mailActions", () => {
     await flush();
     expect(h.calls).toEqual(["exclude A"]);
     expect(closed).toEqual(["A"]);
+    a.fill(item({ id: "P", mailKind: "promise" } as Partial<Item>));
+    expect(btn(a.root, "Exclude this sender").hidden).toBe(true);
     a.fill(item({ status: "done", replyOutcome: "replied" } as Partial<Item>));
     expect(btn(a.root, "Exclude this sender").hidden).toBe(true);
   });

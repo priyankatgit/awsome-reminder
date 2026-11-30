@@ -12,6 +12,7 @@ import (
 	"awesome-reminder/internal/core"
 	"awesome-reminder/internal/mailwatch"
 	"awesome-reminder/internal/model"
+	"awesome-reminder/internal/promise"
 	"awesome-reminder/internal/settings"
 	"awesome-reminder/internal/store"
 )
@@ -21,19 +22,23 @@ const me = "me@mycompany.test"
 
 // fakeOutlook is an in-memory Outlook.
 type fakeOutlook struct {
-	running bool
-	blocked bool
-	inbox   []mailwatch.Header
-	details map[string]mailwatch.Details // by EntryID
-	sent    map[string]time.Time
-	states  map[string]mailwatch.State // by EntryID; missing = in the Inbox
+	running  bool
+	blocked  bool
+	inbox    []mailwatch.Header
+	details  map[string]mailwatch.Details // by EntryID
+	sent     map[string]time.Time
+	states   map[string]mailwatch.State // by EntryID; missing = in the Inbox
 	polls    int
 	opened   int
 	stateErr error
+	sentRows []mailwatch.SentMail
+	sentDet  map[string]mailwatch.SentDetails // by EntryID
+	sentOpen int
 }
 
 func newOutlook() *fakeOutlook {
-	return &fakeOutlook{running: true, details: map[string]mailwatch.Details{}, sent: map[string]time.Time{}, states: map[string]mailwatch.State{}}
+	return &fakeOutlook{running: true, details: map[string]mailwatch.Details{}, sent: map[string]time.Time{}, states: map[string]mailwatch.State{},
+		sentDet: map[string]mailwatch.SentDetails{}}
 }
 
 func (f *fakeOutlook) Poll(ctx context.Context, fn func(mailwatch.Conn) error) error {
@@ -63,6 +68,30 @@ func (f *fakeOutlook) Details(id string) (mailwatch.Details, error) {
 	return f.details[id], nil
 }
 func (f *fakeOutlook) Sent(time.Time) (map[string]time.Time, error) { return f.sent, nil }
+func (f *fakeOutlook) SentMail(since time.Time) ([]mailwatch.SentMail, error) {
+	var out []mailwatch.SentMail
+	for _, s := range f.sentRows {
+		if !s.SentOn.Before(since) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+func (f *fakeOutlook) SentDetails(id string) (mailwatch.SentDetails, error) {
+	f.sentOpen++
+	return f.sentDet[id], nil
+}
+
+// send puts a sent email to `to` (made up) in Sent Items, in conversation conv.
+func (f *fakeOutlook) send(n int, conv, to, body string, on time.Time) mailwatch.SentMail {
+	s := mailwatch.SentMail{EntryID: fmt.Sprintf("SENT%d", n), MessageID: fmt.Sprintf("<s%d@mycompany.test>", n), ConversationID: conv, SentOn: on, Subject: "Re: access"}
+	f.sentRows = append(f.sentRows, s)
+	f.sentDet[s.EntryID] = mailwatch.SentDetails{Recipients: []mailwatch.Recipient{{Name: "Ana Diaz", Addr: to, To: true}}, Body: body}
+	if on.After(f.sent[conv]) {
+		f.sent[conv] = on
+	}
+	return s
+}
 func (f *fakeOutlook) State(id string) (mailwatch.State, error) {
 	if f.stateErr != nil {
 		return mailwatch.State{}, f.stateErr
@@ -94,8 +123,10 @@ type env struct {
 	c        *core.Core
 	o        *fakeOutlook
 	w        *mailwatch.Watcher
+	ai       fakeAI
 	summary  [][2]int
 	closedID []string
+	promised []int
 }
 
 func newEnv(t *testing.T) *env {
@@ -111,8 +142,10 @@ func newEnv(t *testing.T) *env {
 	e.w = mailwatch.New(mailwatch.Deps{
 		Reader: e.o, Items: e.c, Settings: e.c.Settings, GetMeta: e.c.SyncMeta, SetMeta: e.c.SetSyncMeta,
 		Now: func() time.Time { return e.now }, Loc: time.UTC, DeviceID: st.DeviceID(),
-		OnSummary: func(n, over int) { e.summary = append(e.summary, [2]int{n, over}) },
-		OnClosed:  func(id string) { e.closedID = append(e.closedID, id) },
+		OnSummary:  func(n, over int) { e.summary = append(e.summary, [2]int{n, over}) },
+		OnClosed:   func(id string) { e.closedID = append(e.closedID, id) },
+		OnPromises: func(n int) { e.promised = append(e.promised, n) },
+		AI:         &e.ai,
 	})
 	return e
 }
@@ -509,5 +542,258 @@ func TestLeftoverOverCapStaysQuiet(t *testing.T) {
 		if it.SnoozeUntil != nil {
 			t.Fatal("leftovers are added quietly")
 		}
+	}
+}
+
+const nl = "\n"
+
+func promiseItem(t *testing.T, e *env, s mailwatch.SentMail) model.Item {
+	t.Helper()
+	it, err := e.c.Item(core.MailItemID(s.Key() + "#promise"))
+	if err != nil {
+		t.Fatalf("no promise for %s: %v", s.EntryID, err)
+	}
+	return it
+}
+
+func promisesOn(e *env) {
+	e.setMail(func(m *settings.Mail) { m.CategoryOn, m.OutsideOn, m.PromisesOn = false, false, true })
+}
+
+func TestPromiseFromSentEmail(t *testing.T) {
+	e := newEnv(t) // Wednesday 25 Nov 15:00 UTC
+	promisesOn(e)
+	s := e.o.send(1, "C1", "ana@client-a.com", "Hi Ana,"+nl+nl+"I will send you the access details by tomorrow."+nl+nl+"Thanks", e.now.Add(-time.Hour))
+	e.poll()
+	it := promiseItem(t, e, s)
+	if it.Kind != model.KindReminder || it.DueAt == nil || !it.Reply || it.MailKind != model.MailKindPromise || it.OwedTo != "Ana Diaz" {
+		t.Fatalf("item %+v", it)
+	}
+	if want := time.Date(2026, 11, 26, 17, 30, 0, 0, time.UTC); !it.DueAt.Equal(want) {
+		t.Fatalf("due %v, want end of day tomorrow %v", it.DueAt, want)
+	}
+	if len(e.promised) != 1 || e.promised[0] != 1 {
+		t.Fatalf("the first scan is quiet with one card: %v", e.promised)
+	}
+	// Not opened twice.
+	opens := e.o.sentOpen
+	e.poll()
+	if e.o.sentOpen != opens {
+		t.Fatal("a sent email is read once")
+	}
+}
+
+func TestPromiseOnlyToClients(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	internal := e.o.send(1, "C1", "boss@mycompany.test", "I will send you the numbers by tomorrow.", e.now.Add(-time.Hour))
+	excluded := e.o.send(2, "C2", "noreply@client-a.com", "I will send you the numbers by tomorrow.", e.now.Add(-time.Hour))
+	filler := e.o.send(3, "C3", "ana@client-a.com", "Thanks, will do. Let me know if anything else is needed.", e.now.Add(-time.Hour))
+	e.poll()
+	for _, s := range []mailwatch.SentMail{internal, excluded, filler} {
+		if _, err := e.c.Item(core.MailItemID(s.Key() + "#promise")); err == nil {
+			t.Fatalf("%s should not be a promise", s.EntryID)
+		}
+	}
+}
+
+func TestPromiseClosesOnLaterReply(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	s := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-time.Hour))
+	e.poll()
+	e.now = e.now.Add(10 * time.Minute)
+	e.o.send(2, "C1", "ana@client-a.com", "Here are the details.", e.now.Add(-time.Minute))
+	e.poll()
+	if it := promiseItem(t, e, s); it.Status != model.StatusDone || it.ReplyOutcome != model.ReplyReplied {
+		t.Fatalf("got %s/%s", it.Status, it.ReplyOutcome)
+	}
+	// Closed promises are never recreated.
+	e.poll()
+	if it := promiseItem(t, e, s); it.Status != model.StatusDone {
+		t.Fatal("reopened")
+	}
+}
+
+func TestPromiseWroteSince(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	s := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-time.Hour))
+	e.poll()
+	e.now = e.now.Add(10 * time.Minute)
+	later := e.o.send(2, "C9", "ana@client-a.com", "New topic: the invoice.", e.now.Add(-time.Minute))
+	e.poll()
+	it := promiseItem(t, e, s)
+	if it.Status != model.StatusOpen || it.MailWroteSince == nil || !it.MailWroteSince.Equal(later.SentOn.Truncate(time.Millisecond)) {
+		t.Fatalf("got %+v", it)
+	}
+}
+
+func TestPromiseFirstScanWindow(t *testing.T) {
+	e := newEnv(t) // Wednesday
+	promisesOn(e)
+	old := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-6*24*time.Hour))                        // last Thursday: outside 3 working days
+	stale := e.o.send(2, "C2", "ana@client-a.com", "I'll get back to you by EOD.", time.Date(2026, 11, 23, 10, 0, 0, 0, time.UTC))  // Monday EOD: overdue > 1 working day
+	recent := e.o.send(3, "C3", "ana@client-a.com", "I'll get back to you by EOD.", time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)) // Tuesday EOD: 1 working day ago at most
+	e.poll()
+	for _, s := range []mailwatch.SentMail{old, stale} {
+		if _, err := e.c.Item(core.MailItemID(s.Key() + "#promise")); err == nil {
+			t.Fatalf("%s should be skipped by the first scan", s.EntryID)
+		}
+	}
+	promiseItem(t, e, recent)
+	// Later polls never reach back past the first scan's start.
+	e.now = e.now.Add(time.Hour)
+	e.poll()
+	if _, err := e.c.Item(core.MailItemID(old.Key() + "#promise")); err == nil {
+		t.Fatal("older mail is never read later")
+	}
+	// A new promise after the first scan is not quiet.
+	e.promised = nil
+	n := e.o.send(4, "C4", "ana@client-a.com", "I will send the draft contract on Monday.", e.now.Add(-time.Minute))
+	e.poll()
+	if len(e.promised) != 0 || promiseItem(t, e, n).Status != model.StatusOpen {
+		t.Fatalf("regular promise: cards %v", e.promised)
+	}
+}
+
+func TestPromisesOnlyNeedsNoMailSources(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	e.o.add(1, "ana@client-a.com", "Question", e.now.Add(-26*time.Hour))
+	e.poll()
+	if len(e.open()) != 0 || e.o.polls == 0 {
+		t.Fatal("promises alone poll, but create no unanswered-email items")
+	}
+}
+
+func TestPromiseKeptInSamePassNotCreated(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	p := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-2*time.Hour))
+	e.o.send(2, "C1", "ana@client-a.com", "Here it is.", e.now.Add(-time.Hour))
+	e.poll()
+	if _, err := e.c.Item(core.MailItemID(p.Key() + "#promise")); err == nil {
+		t.Fatal("a promise already followed up in its thread is not created")
+	}
+}
+
+func TestWroteSinceInSamePass(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	p := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-2*time.Hour))
+	e.o.send(2, "C9", "ana@client-a.com", "Another topic.", e.now.Add(-time.Hour))
+	e.poll()
+	if it := promiseItem(t, e, p); it.MailWroteSince == nil {
+		t.Fatal("a later email in the same pass is noted")
+	}
+}
+
+func TestPromiseSwitchOffOnRestartsFirstScan(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	e.poll()
+	e.promised = nil
+	e.setMail(func(m *settings.Mail) { m.PromisesOn = false })
+	e.poll()
+	e.now = e.now.Add(time.Hour)
+	e.o.send(1, "C1", "ana@client-a.com", "I will send the draft contract on Monday.", e.now.Add(-time.Minute))
+	promisesOn(e)
+	e.poll()
+	if len(e.promised) != 1 {
+		t.Fatalf("turning promises on again is a new quiet first scan: %v", e.promised)
+	}
+}
+
+// fakeAI is a local model that answers from fixed verdicts. Off (the zero
+// value) it is not usable, so the rules alone apply.
+type fakeAI struct {
+	on       bool
+	promise  bool   // Confirm's verdict for every sentence
+	what     string // Confirm's what
+	delivers bool
+	confirms int
+	checks   int
+}
+
+func (f *fakeAI) Usable() bool { return f.on }
+func (f *fakeAI) Confirm(_ context.Context, _ string, sentences []string) ([]promise.Verdict, error) {
+	f.confirms++
+	out := make([]promise.Verdict, len(sentences))
+	for i := range out {
+		out[i] = promise.Verdict{IsPromise: f.promise, What: f.what}
+	}
+	return out, nil
+}
+func (f *fakeAI) Delivers(context.Context, string, string) (bool, error) {
+	f.checks++
+	return f.delivers, nil
+}
+
+func TestAIConfirmsAndNamesThePromise(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	e.ai = fakeAI{on: true, promise: true, what: "send the access details"}
+	s := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-time.Hour))
+	e.poll()
+	if it := promiseItem(t, e, s); it.Text != "Promised Ana Diaz: send the access details" || e.ai.confirms != 1 {
+		t.Fatalf("got %q confirms %d", it.Text, e.ai.confirms)
+	}
+}
+
+func TestAIRejectsCandidate(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	e.ai = fakeAI{on: true, promise: false}
+	s := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-time.Hour))
+	e.poll()
+	if _, err := e.c.Item(core.MailItemID(s.Key() + "#promise")); err == nil {
+		t.Fatal("the model said no: no promise")
+	}
+}
+
+func TestAIOneEmailPerPoll(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	e.ai = fakeAI{on: true, promise: true, what: "send it"}
+	a := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-2*time.Hour))
+	b := e.o.send(2, "C2", "ana@client-a.com", "I will send the draft on Monday.", e.now.Add(-time.Hour))
+	e.poll()
+	promiseItem(t, e, a)
+	if _, err := e.c.Item(core.MailItemID(b.Key() + "#promise")); err == nil {
+		t.Fatal("the second email waits for the next poll")
+	}
+	e.poll()
+	promiseItem(t, e, b)
+	if e.ai.confirms != 2 {
+		t.Fatalf("confirms %d", e.ai.confirms)
+	}
+}
+
+func TestAIDeliveryClosesPromise(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	s := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-time.Hour))
+	e.poll() // rules alone
+	e.ai = fakeAI{on: true, delivers: true}
+	e.now = e.now.Add(10 * time.Minute)
+	e.o.send(2, "C9", "ana@client-a.com", "Here are the access details you asked for.", e.now.Add(-time.Minute))
+	e.poll()
+	if it := promiseItem(t, e, s); it.Status != model.StatusDone || it.ReplyOutcome != model.ReplyReplied || e.ai.checks != 1 {
+		t.Fatalf("got %s/%s checks %d", it.Status, it.ReplyOutcome, e.ai.checks)
+	}
+}
+
+func TestAIDeliveryNoKeepsNote(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	s := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-time.Hour))
+	e.poll()
+	e.ai = fakeAI{on: true, delivers: false}
+	e.now = e.now.Add(10 * time.Minute)
+	e.o.send(2, "C9", "ana@client-a.com", "Unrelated question.", e.now.Add(-time.Minute))
+	e.poll()
+	if it := promiseItem(t, e, s); it.Status != model.StatusOpen || it.MailWroteSince == nil {
+		t.Fatalf("got %+v", it)
 	}
 }

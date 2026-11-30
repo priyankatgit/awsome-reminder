@@ -57,12 +57,17 @@ type MailProject struct {
 type Mail struct {
 	CategoryOn bool `json:"categoryOn"`
 	OutsideOn  bool `json:"outsideOn"`
+	// PromisesOn tracks the promises in the user's own sent email (per device).
+	PromisesOn bool `json:"promisesOn"`
 
 	Category       string        `json:"category"`
 	CompanyDomains []string      `json:"companyDomains"` // empty = the Outlook account's domain
 	Grace          time.Duration `json:"grace"`          // nanoseconds
 	Rules          []MailRule    `json:"rules"`
 	Projects       []MailProject `json:"projects"`
+	// PromiseDays is when a promise with no date said is due: this many
+	// working days after it was sent (1, 2 or 3).
+	PromiseDays int `json:"promiseDays"`
 }
 
 // MailShared is the synced part of Mail.
@@ -72,6 +77,7 @@ type MailShared struct {
 	Grace          time.Duration
 	Rules          []MailRule
 	Projects       []MailProject
+	PromiseDays    int // 0 marks a document from a device that predates it
 }
 
 var (
@@ -97,18 +103,19 @@ func DefaultMailRules() []MailRule {
 // DefaultMail is the configuration before the user touched it: both sources off.
 func DefaultMail() Mail {
 	return Mail{Category: DefaultMailCategory, CompanyDomains: []string{}, Grace: 4 * time.Hour,
-		Rules: DefaultMailRules(), Projects: []MailProject{}}
+		Rules: DefaultMailRules(), Projects: []MailProject{}, PromiseDays: 2}
 }
 
 // Shared returns the synced fields.
 func (m Mail) Shared() MailShared {
-	return MailShared{m.Category, slices.Clone(m.CompanyDomains), m.Grace, slices.Clone(m.Rules), slices.Clone(m.Projects)}
+	return MailShared{m.Category, slices.Clone(m.CompanyDomains), m.Grace, slices.Clone(m.Rules), slices.Clone(m.Projects), m.PromiseDays}
 }
 
 // WithShared returns m with the synced fields replaced by p.
 func (m Mail) WithShared(p MailShared) Mail {
 	m.Category, m.Grace = p.Category, p.Grace
 	m.CompanyDomains, m.Rules, m.Projects = slices.Clone(p.CompanyDomains), slices.Clone(p.Rules), slices.Clone(p.Projects)
+	m.PromiseDays = p.PromiseDays
 	return m
 }
 
@@ -116,13 +123,16 @@ func (m Mail) WithShared(p MailShared) Mail {
 // are equal).
 func (p MailShared) Equal(q MailShared) bool {
 	return p.Category == q.Category && p.Grace == q.Grace && slices.Equal(p.CompanyDomains, q.CompanyDomains) &&
-		slices.Equal(p.Rules, q.Rules) && slices.Equal(p.Projects, q.Projects)
+		slices.Equal(p.Rules, q.Rules) && slices.Equal(p.Projects, q.Projects) && p.PromiseDays == q.PromiseDays
 }
 
 // normalize trims and lowercases the values the user typed and fills nil
 // lists, so equal choices compare equal.
 func (m Mail) normalize() Mail {
 	m.Category = strings.TrimSpace(m.Category)
+	if m.PromiseDays == 0 {
+		m.PromiseDays = 2 // a block from before promises
+	}
 	doms := []string{}
 	for _, d := range m.CompanyDomains {
 		d = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(d)), "@")
@@ -166,6 +176,9 @@ var (
 func (m Mail) Validate() error {
 	if m.Category == "" || len(m.Category) > 64 {
 		return errors.New("mail.category: give the category a name (up to 64 characters)")
+	}
+	if m.PromiseDays < 1 || m.PromiseDays > 3 {
+		return fmt.Errorf("mail.promiseDays: %d is not 1, 2 or 3 working days", m.PromiseDays)
 	}
 	if !slices.Contains(MailGraceOptions, m.Grace) {
 		return fmt.Errorf("mail.grace: %v is not one of 1, 2, 4 or 8 hours", m.Grace)
@@ -247,17 +260,19 @@ func (m Mail) ProjectFor(addr string) (string, bool) {
 type mailWire struct {
 	CategoryOn     bool          `json:"categoryOn"`
 	OutsideOn      bool          `json:"outsideOn"`
+	PromisesOn     bool          `json:"promisesOn"`
 	Category       *string       `json:"category"`
 	CompanyDomains []string      `json:"companyDomains"`
 	Grace          *int64        `json:"grace"`
 	Rules          []MailRule    `json:"rules"` // nil = the defaults; [] = none
 	Projects       []MailProject `json:"projects"`
+	PromiseDays    *int          `json:"promiseDays"`
 }
 
 func (m Mail) toWire() *mailWire {
 	g := int64(m.Grace)
-	w := &mailWire{m.CategoryOn, m.OutsideOn, &m.Category, slices.Clone(m.CompanyDomains), &g,
-		slices.Clone(m.Rules), slices.Clone(m.Projects)}
+	w := &mailWire{m.CategoryOn, m.OutsideOn, m.PromisesOn, &m.Category, slices.Clone(m.CompanyDomains), &g,
+		slices.Clone(m.Rules), slices.Clone(m.Projects), &m.PromiseDays}
 	if w.CompanyDomains == nil {
 		w.CompanyDomains = []string{}
 	}
@@ -275,7 +290,10 @@ func (w *mailWire) toMail() Mail {
 	if w == nil {
 		return m
 	}
-	m.CategoryOn, m.OutsideOn = w.CategoryOn, w.OutsideOn
+	m.CategoryOn, m.OutsideOn, m.PromisesOn = w.CategoryOn, w.OutsideOn, w.PromisesOn
+	if w.PromiseDays != nil {
+		m.PromiseDays = *w.PromiseDays
+	}
 	if w.Category != nil {
 		m.Category = *w.Category
 	}

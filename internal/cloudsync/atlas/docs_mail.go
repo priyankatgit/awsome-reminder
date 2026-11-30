@@ -84,3 +84,11 @@ func rCalendar(r bson.Raw) settings.CalendarShared {
 		MorningBrief: rBool(r, "cal_morning_brief"), MyDayMorning: rBool(r, "cal_my_day_morning"),
 	}
 }
+
+// rStrArrNil is rStrArr with an empty array read as nil (as the store does).
+func rStrArrNil(r bson.Raw, k string) []string {
+	if out := rStrArr(r, k); len(out) > 0 {
+		return out
+	}
+	return nil
+}

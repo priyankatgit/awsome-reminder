@@ -97,7 +97,7 @@ func TestMigrateV4ToV5(t *testing.T) {
 	}
 	defer s.Close()
 	var v string
-	if err := s.db.QueryRow(`SELECT value FROM meta WHERE key='schema_version'`).Scan(&v); err != nil || v != "6" {
+	if err := s.db.QueryRow(`SELECT value FROM meta WHERE key='schema_version'`).Scan(&v); err != nil || v != "7" {
 		t.Fatalf("v=%q err=%v", v, err)
 	}
 	a, err := s.Get("A")

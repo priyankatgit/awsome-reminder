@@ -11,6 +11,7 @@ import (
 
 	"awesome-reminder/internal/ai"
 	"awesome-reminder/internal/model"
+	"awesome-reminder/internal/promise"
 )
 
 // EventAIStatus carries ai.Status whenever it changes (install progress,
@@ -102,4 +103,18 @@ func registerAI(app *application.App, dir string, item func(id string) (model.It
 	}
 	app.RegisterService(application.NewService(s))
 	return s
+}
+
+// aiPromises is the local model as the promise reader uses it: usable when
+// installed and "Use AI to check promises" is on.
+type aiPromises struct{ m *ai.Manager }
+
+func (a aiPromises) Usable() bool { st := a.m.Status(); return st.State == "ready" && st.CheckPromises }
+
+func (a aiPromises) Confirm(ctx context.Context, subject string, sentences []string) ([]promise.Verdict, error) {
+	return a.m.Confirm(ctx, subject, sentences)
+}
+
+func (a aiPromises) Delivers(ctx context.Context, what, email string) (bool, error) {
+	return a.m.Delivers(ctx, what, email)
 }

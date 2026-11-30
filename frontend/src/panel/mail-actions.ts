@@ -138,7 +138,7 @@ export function mailActions(hooks: MailActionHooks): MailActions {
       item = it;
       root.hidden = !it.mailKey;
       if (!it.mailKey) return;
-      excludeBtn.hidden = !isOpenReply(it);
+      excludeBtn.hidden = !isOpenReply(it) || it.mailKind === "promise"; // a promise's person is the client
       const from = it.mailFrom ?? "";
       const domain = from.split("@")[1] ?? "";
       help.textContent = domain

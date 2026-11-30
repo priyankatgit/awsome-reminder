@@ -184,6 +184,21 @@ describe("Waiting on you", () => {
     expect(api.mail.excludeSender).toHaveBeenCalledWith("r1");
   });
 
+  it("a promise row shows the handshake and 'You wrote to … since', and no Exclude this sender", async () => {
+    const r = reply("p1", "Ana Diaz", "Outlook", 30, {
+      mailKey: "<s1@mycompany.test>#promise", mailKind: "promise", mailFrom: "ana@client-a.com",
+      mailWroteSince: new Date().toISOString(),
+    } as Partial<Item>);
+    const root = await mount(view({ waiting: [{ person: "Ana Diaz", items: [r] }] }));
+    const [row] = rowsOf(root, "p1");
+    expect(row.querySelector(".row-mail")!.getAttribute("title")).toBe("A promise in an email you sent");
+    expect(row.querySelector(".row-wrote")!.textContent).toBe("You wrote to Ana Diaz since");
+    row.querySelector<HTMLElement>(".row-more")!.click();
+    await tick();
+    const labels = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).map((i) => i.textContent);
+    expect(labels).not.toContain("Exclude this sender");
+  });
+
   it("the row menu offers snooze for an undated reply, but not for a plain to-do", async () => {
     const root = await mount(
       view({

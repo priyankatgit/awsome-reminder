@@ -128,6 +128,8 @@ export function rowSignature(m: RowModel, now: Date): string {
     it.reply,
     it.source,
     it.mailKey ?? "",
+    it.mailKind ?? "",
+    it.mailWroteSince ?? "",
     it.replyOutcome,
     isOpenReply(it) ? ageLabel(new Date(it.createdAt), now) : "",
     isOpenReply(it) && isStale(new Date(it.createdAt), now),
@@ -235,10 +237,12 @@ export function fillRow(row: HTMLElement, m: RowModel, now: Date): void {
 function replyMeta(it: Item, now: Date): HTMLElement {
   const box = el("span", "row-reply");
   const source = (it.source ?? "").trim();
+  const promise = it.mailKind === "promise";
   if (it.mailKey) {
-    // Found in Outlook by the client email watch.
+    // Found in Outlook: an unanswered client email, or a promise in a sent one.
     const mail = el("span", "row-mail");
-    mail.innerHTML = icons.mail;
+    mail.innerHTML = promise ? icons.handshake : icons.mail;
+    mail.title = promise ? "A promise in an email you sent" : "An email in Outlook";
     box.append(mail);
   }
   if (source) box.append(el("span", "sr-only", "from "), el("span", "row-src", source), el("span", "row-reply-sep", " · "));
@@ -248,6 +252,10 @@ function replyMeta(it: Item, now: Date): HTMLElement {
   age.dateTime = created.toISOString();
   age.title = `Waiting since ${full.format(created)}`;
   box.append(el("span", "sr-only", "waiting "), age);
+  if (promise && it.mailWroteSince) {
+    // A later email to the person in another thread: maybe it kept the promise.
+    box.append(el("span", "row-reply-sep", " · "), el("span", "row-wrote", `You wrote to ${(it.owedTo ?? "").trim() || "them"} since`));
+  }
   return box;
 }
 

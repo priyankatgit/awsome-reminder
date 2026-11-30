@@ -50,6 +50,8 @@ type Conn interface {
 	Details(entryID string) (Details, error)            // open one email
 	Sent(since time.Time) (map[string]time.Time, error) // ConversationID → latest SentOn
 	State(entryID string) (State, error)                // where an email is now
+	SentMail(since time.Time) ([]SentMail, error)       // Sent Items since (table rows)
+	SentDetails(entryID string) (SentDetails, error)    // open one sent email
 }
 
 // Reader reaches classic Outlook. It never starts Outlook: Poll returns
@@ -65,6 +67,10 @@ type Items interface {
 	KnownMail(key string) (bool, error)
 	CreateMail(m Capture, quiet bool) (model.Item, bool, error)
 	CloseMail(id, outcome string) (bool, error)
+	CreatePromise(p PromiseCapture, quiet bool) (model.Item, bool, error)
+	SetWroteSince(id string, at time.Time) error
+	SentSeen(key string) (bool, error)
+	MarkSentSeen(key string, at time.Time) error
 }
 
 // Excluded is one client email an exclude rule kept out, for Settings. In
@@ -115,6 +121,10 @@ type Deps struct {
 	// OnSummary shows the one summary card of a quiet poll: n items added,
 	// over more not added.
 	OnSummary func(n, over int)
+	// OnPromises shows the one card of a quiet promise scan: n added.
+	OnPromises func(n int)
+	// AI is the optional local model; nil or not Usable: rules alone.
+	AI AI
 	// OnClosed is called for each item a poll closed (drop its alert cards).
 	OnClosed func(id string)
 	// OnStatus is called after the status changed.
@@ -146,6 +156,9 @@ func New(d Deps) *Watcher {
 	return &Watcher{d: d, kick: make(chan struct{}, 1), details: map[string]Details{},
 		status: Status{State: StateOff, Excluded: []Excluded{}, RuleCounts: map[string]int{}, Unmapped: []string{}}}
 }
+
+// SetAI gives the watcher the local model for promises (before Run).
+func (w *Watcher) SetAI(a AI) { w.d.AI = a }
 
 // Kick makes Run poll now (a switch was turned on, a rule changed).
 func (w *Watcher) Kick() {
@@ -203,7 +216,7 @@ func (w *Watcher) Run(ctx context.Context) {
 	for {
 		on := false
 		if st, err := w.d.Settings(); err == nil {
-			on = st.Mail.CategoryOn || st.Mail.OutsideOn
+			on = st.Mail.CategoryOn || st.Mail.OutsideOn || st.Mail.PromisesOn
 		}
 		if err := w.PollOnce(ctx); err != nil && !errors.Is(err, ErrNotRunning) && ctx.Err() == nil {
 			log.Printf("mailwatch: poll failed: %v", err)
@@ -241,7 +254,12 @@ func (w *Watcher) PollOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if !st.Mail.CategoryOn && !st.Mail.OutsideOn {
+	if !st.Mail.PromisesOn {
+		if err := w.promiseSwitch(false); err != nil {
+			return err
+		}
+	}
+	if !st.Mail.CategoryOn && !st.Mail.OutsideOn && !st.Mail.PromisesOn {
 		w.setStatus(func(s *Status) { s.State, s.Error = StateOff, "" })
 		return nil
 	}
@@ -291,6 +309,9 @@ func (w *Watcher) PollOnce(ctx context.Context) error {
 	if r.quiet && r.created > 0 && w.d.OnSummary != nil {
 		w.d.OnSummary(r.created, r.over)
 	}
+	if r.promises.quiet && r.promises.created > 0 && w.d.OnPromises != nil {
+		w.d.OnPromises(r.promises.created)
+	}
 	w.setStatus(func(s *Status) {
 		s.State, s.Error, s.CheckedAt = StateWatching, "", w.d.Now()
 		s.Waiting, s.Over, s.AccountDomain = r.open, r.over, r.accountDomain
@@ -305,6 +326,7 @@ type pollResult struct {
 	accountDomain                                               string
 	ruleCounts                                                  map[string]int
 	unmapped                                                    []string
+	promises                                                    promiseResult
 }
 
 type candidate struct {
@@ -333,6 +355,22 @@ func (w *Watcher) pass(ctx context.Context, c Conn, st settings.Settings) (pollR
 	sent, err := c.Sent(since)
 	if err != nil {
 		return r, err
+	}
+	// Promises read further back (14 days); their rows close promises too.
+	var sentRows []SentMail
+	if st.Mail.PromisesOn {
+		from, err := w.sentWindow(cfg, now)
+		if err != nil {
+			return r, err
+		}
+		if sentRows, err = c.SentMail(from); err != nil {
+			return r, err
+		}
+		for _, s := range sentRows {
+			if s.ConversationID != "" && s.SentOn.After(sent[s.ConversationID]) {
+				sent[s.ConversationID] = s.SentOn
+			}
+		}
 	}
 	sentAfter := func(conv string, t time.Time) bool {
 		at, ok := sent[conv]
@@ -390,7 +428,11 @@ func (w *Watcher) pass(ctx context.Context, c Conn, st settings.Settings) (pollR
 		}
 		newExcluded = append(newExcluded, Excluded{Sender: sender, Subject: h.Subject, Rule: RuleLabel(*rule), RuleKey: rule.Key(), At: h.Received})
 	}
+	mailOn := st.Mail.CategoryOn || st.Mail.OutsideOn
 	for _, h := range rows {
+		if !mailOn {
+			break // promises only: no unanswered-email items
+		}
 		if err := ctx.Err(); err != nil {
 			return r, err
 		}
@@ -469,6 +511,11 @@ func (w *Watcher) pass(ctx context.Context, c Conn, st settings.Settings) (pollR
 	if err := w.d.SetMeta(metaSources, sources(st)); err != nil {
 		return r, err
 	}
+	if st.Mail.PromisesOn {
+		if r.promises, err = w.promisePass(ctx, c, st, cfg, rows, sentRows, now); err != nil {
+			return r, err
+		}
+	}
 
 	open, err = w.d.Items.OpenMail()
 	if err != nil {
@@ -504,6 +551,14 @@ func senderOf(cd candidate) string {
 // still in this poll's Inbox rows is judged from its row; otherwise Outlook
 // is asked where it is.
 func (w *Watcher) closing(c Conn, cfg Config, it model.Item, byKey map[string]Header, sentAfter func(string, time.Time) bool) (string, error) {
+	if it.MailKind == model.MailKindPromise {
+		// A promise closes when the user writes again in its conversation
+		// (its own email was sent at CreatedAt, to the second).
+		if sentAfter(it.MailConversation, it.CreatedAt.Add(time.Second)) {
+			return model.ReplyReplied, nil
+		}
+		return "", nil
+	}
 	if sentAfter(it.MailConversation, it.CreatedAt) {
 		return model.ReplyReplied, nil
 	}
