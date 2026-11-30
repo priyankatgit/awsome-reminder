@@ -441,6 +441,12 @@ const TEMPLATE = `
           </div>
           <p class="field-help" id="eod-sweep-help">At the end of day, asks what to do with the replies still open.</p>
         </div>
+      </section>
+      <section class="settings-panel" data-tab="email">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
         <section class="settings-sync settings-email" id="email-section" hidden></section>
       </section>
       <section class="settings-panel" data-tab="voice">
@@ -1103,7 +1109,7 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
   mountDataFolderSection($("data-folder-section"));
   const calendarHost = document.getElementById("calendar-section"); if (calendarHost) void import("./calendar-settings").then((c) => c.mountCalendarSection(calendarHost)); // Calendar tab
   mountAISection($("ai-section"));
-  const emailHost = document.getElementById("email-section"); if (emailHost) void import("./email-settings").then((e) => e.mountEmailSection(emailHost)); // Replies & email tab (client email watch)
+  const emailHost = document.getElementById("email-section"); if (emailHost) void import("./email-settings").then((e) => e.mountEmailSection(emailHost)); // Email tab (client email watch)
 
   hotkeyHelp.textContent = helpIdle;
   replyHelp.textContent = replyHelpIdle;

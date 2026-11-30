@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 describe("settings tabs", () => {
-  it("renders ten role=tab buttons in order with aria-controls to panels", () => {
+  it("renders eleven role=tab buttons in order with aria-controls to panels", () => {
     const { rail, buttons, panels } = setup();
     expect(rail.getAttribute("role")).toBe("tablist");
     expect(rail.getAttribute("aria-orientation")).toBe("vertical");
@@ -36,7 +36,8 @@ describe("settings tabs", () => {
       "General",
       "Reminders",
       "Calendar",
-      "Replies & email",
+      "Replies",
+      "Email",
       "Voice",
       "Meetings",
       "Phone push",
@@ -54,10 +55,10 @@ describe("settings tabs", () => {
   it("click selects: aria-selected, only the chosen panel visible, others hidden", () => {
     const { buttons, panels, tabs } = setup();
     expect(tabs.current()).toBe("general");
-    buttons[4].click();
+    buttons[5].click();
     expect(tabs.current()).toBe("voice");
-    expect(buttons[4].getAttribute("aria-selected")).toBe("true");
-    expect(buttons[4].tabIndex).toBe(0);
+    expect(buttons[5].getAttribute("aria-selected")).toBe("true");
+    expect(buttons[5].tabIndex).toBe(0);
     expect(buttons[0].getAttribute("aria-selected")).toBe("false");
     expect(buttons[0].tabIndex).toBe(-1);
     expect(panels.voice.hidden).toBe(false);
@@ -73,7 +74,7 @@ describe("settings tabs", () => {
     key(buttons[1], "ArrowUp");
     key(buttons[0], "ArrowUp");
     expect(tabs.current()).toBe("ai");
-    key(buttons[9], "ArrowDown");
+    key(buttons[10], "ArrowDown");
     expect(tabs.current()).toBe("general");
     key(buttons[0], "End");
     expect(tabs.current()).toBe("ai");
@@ -83,7 +84,7 @@ describe("settings tabs", () => {
 
   it("remembers the tab in localStorage settings.tab and restores it on mount", () => {
     const first = setup();
-    first.buttons[6].click();
+    first.buttons[7].click();
     expect(localStorage.getItem("settings.tab")).toBe("push");
     const again = setup();
     expect(again.tabs.current()).toBe("push");

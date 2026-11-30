@@ -1006,6 +1006,13 @@ html[data-view="list"] body {
   gap: var(--space-1);
 }
 
+/* The display above would beat the UA [hidden] rule: a hidden button must
+   stay hidden (the AI tab showed Remove · Keep · Remove at once). */
+.btn[hidden],
+.icon-btn[hidden] {
+  display: none;
+}
+
 .btn .icon {
   width: var(--icon-size-inline);
   height: var(--icon-size-inline);
@@ -3574,7 +3581,7 @@ html[data-backdrop="solid"] .alert-app {
   }
 }
 
-/* Client email watch (Outlook): Settings › Replies & email, the row's mail
+/* Client email watch (Outlook): Settings › Email, the row's mail
    icon and the details panel's Outlook actions. */
 .email-sub-field {
   padding-left: var(--space-4);

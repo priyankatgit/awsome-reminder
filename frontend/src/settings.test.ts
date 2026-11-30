@@ -93,11 +93,11 @@ describe("Replies settings", () => {
     expect(days(r).map((b) => b.textContent)).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
     expect(q<HTMLInputElement>(r, "#end-of-day").value).toBe("17:30");
     expect(q<HTMLInputElement>(r, "#eod-sweep").checked).toBe(true);
-    // Tabs: the capture hotkey is in General, lead times in Reminders, the reply hotkey in Replies & email.
+    // Tabs: the capture hotkey is in General, lead times in Reminders, the reply hotkey in Replies, the email watch in Email.
     const panelOf = (sel: string) => q(r, sel).closest<HTMLElement>(".settings-panel")!.dataset.tab;
     expect([panelOf("#hotkey-btn"), panelOf("#leads-label"), panelOf("#reply-hotkey-btn")]).toEqual(["general", "reminders", "replies"]);
     expect(panelOf("#day-chips")).toBe("reminders");
-    expect(panelOf("#email-section")).toBe("replies");
+    expect(panelOf("#email-section")).toBe("email");
   });
 
   it("round-trips edits to the four fields on save", async () => {
@@ -208,7 +208,7 @@ describe("Replies settings", () => {
     await tick();
     await tick();
     expect(q(r, "#reply-hotkey-error").textContent).toBe('Invalid combo "Ctrl+"');
-    expect(q(r, "#settings-status").textContent).toBe("Not saved: fix the field marked in red on the Replies & email tab");
+    expect(q(r, "#settings-status").textContent).toBe("Not saved: fix the field marked in red on the Replies tab");
   });
 
   it("a reply hotkey registration failure after a save is 'Saved, with a problem'", async () => {
@@ -364,7 +364,7 @@ describe("Save as you go", () => {
   it("shows ten tabs, each panel titled", async () => {
     const r = await mount();
     const tabs = [...r.querySelectorAll("[role=tab]")].map((t) => t.textContent);
-    expect(tabs).toEqual(["General", "Reminders", "Calendar", "Replies & email", "Voice", "Meetings", "Phone push", "Sync", "Data folder", "AI"]);
+    expect(tabs).toEqual(["General", "Reminders", "Calendar", "Replies", "Email", "Voice", "Meetings", "Phone push", "Sync", "Data folder", "AI"]);
     expect([...r.querySelectorAll(".settings-panel-title")].map((t) => t.textContent)).toEqual(tabs);
   });
 });

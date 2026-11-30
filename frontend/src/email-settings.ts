@@ -1,4 +1,4 @@
-// Settings › "Replies & email": "Client emails I haven't answered", the
+// Settings › "Email": "Client emails I haven't answered", the
 // client email watch (classic Outlook, internal/app/mail.go). Like the Voice
 // and Sync sections it sits outside the form's Save/dirty flow: every
 // control saves at once. Windows only; the section hides itself elsewhere.
@@ -236,7 +236,7 @@ const TEMPLATE = `
 </div>
 <p class="field-error" id="email-error" role="alert" hidden></p>`;
 
-/** Mounts the section into host (#email-section in Settings › Replies & email). */
+/** Mounts the section into host (#email-section in Settings › Email). */
 export function mountEmailSection(host: HTMLElement): void {
   host.setAttribute("aria-labelledby", "email-title");
   host.hidden = true; // until Go says this computer can read Outlook

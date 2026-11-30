@@ -14,7 +14,8 @@
 |---|---|---|
 | General | `settings` | capture hotkey, start at login, show pending count, theme (today's Appearance section), Markdown export |
 | Reminders | `alarm-clock` | default time, "next week" means, alerts before the due time, working days, end of day |
-| Replies & email | `reply` | reply hotkey, end-of-day sweep, and `#email-section` (the client email feature; empty until that feature lands, and hidden off Windows) |
+| Replies | `reply` | reply hotkey, end-of-day sweep |
+| Email | `mail` | `#email-section`, the client email watch and promises (hidden off Windows). Split out of "Replies & email" on 30 Nov: with the narrow window showing icons only, nobody found the mail switches behind the reply arrow. |
 | Voice | `mic` | the voice section as it is (speech model, Words I use, "Hey Awesome") |
 | Phone push | `smartphone` | the phone push section |
 | Sync | `cloud` | the Atlas sync section |

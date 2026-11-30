@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Item, View } from "./api";
 
 // The list imports the Wails API; a fake stands in. jsdom has no matchMedia,
@@ -247,6 +247,14 @@ describe("Waiting on you", () => {
 describe("Today is clear", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // "Soon" must still be today: pin the clock to midday (only Date is
+    // faked, so the list's timers and the test's ticks run as usual).
+    const noon = new Date();
+    noon.setHours(12, 0, 0, 0);
+    vi.useFakeTimers({ toFake: ["Date"], now: noon });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
   const soon = () => new Date(Date.now() + 30 * MIN).toISOString();
 
