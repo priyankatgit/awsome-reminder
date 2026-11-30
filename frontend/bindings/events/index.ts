@@ -9,6 +9,11 @@ import type {} from "../github.com/wailsapp/wails/v3/internal/eventdata.js";
 import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 
 /**
+ * Name of the custom event "ai:status".
+ */
+export const AiStatus = "ai:status";
+
+/**
  * Name of the custom event "alerts:show".
  */
 export const AlertsShow = "alerts:show";

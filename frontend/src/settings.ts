@@ -6,6 +6,7 @@ import { api, errorText, isMac, isWindows, type Settings } from "./api";
 import { el, keycaps } from "./dom";
 import { icons } from "./icons";
 import { mountPushSection, type PushForm } from "./push-settings";
+import { mountAISection } from "./ai-settings";
 import { mountDataFolderSection } from "./data-folder-settings";
 import { mountSyncSection } from "./sync-settings";
 import { mountVoiceSection } from "./voice-settings";
@@ -477,6 +478,13 @@ const TEMPLATE = `
         </header>
         <section class="settings-sync settings-data-folder" id="data-folder-section"></section>
       </section>
+      <section class="settings-panel" data-tab="ai">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
+        <section class="settings-sync settings-voice settings-ai" id="ai-section"></section>
+      </section>
     </div>
   </main>
   <footer class="settings-foot">
@@ -499,6 +507,10 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
     panels[t.id] = panel;
   }
   const tabs = mountTabs($("settings-rail"), panels);
+  // Another window asked for a tab ("Set up summaries" in My day stores "ai"): an open Settings follows.
+  window.addEventListener("storage", (e) => {
+    if (e.key === "settings.tab" && e.newValue) tabs.select(e.newValue);
+  });
   const hotkeyBtn = $<HTMLButtonElement>("hotkey-btn");
   const hotkeyHelp = $("hotkey-help");
   const replyBtn = $<HTMLButtonElement>("reply-hotkey-btn");
@@ -1058,13 +1070,13 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
   root.addEventListener("change", (e) => {
     const t = e.target as HTMLElement;
     if (!(t instanceof HTMLInputElement) || (t.type !== "text" && t.type !== "url") || t.id === "lead-add") return;
-    if (t.closest("#voice-section, #sync-section, #data-folder-section, #appearance-section, #email-section, #calendar-section")) return;
+    if (t.closest("#voice-section, #sync-section, #data-folder-section, #ai-section, #appearance-section, #email-section, #calendar-section")) return;
     scheduleSave();
   });
   root.addEventListener("keydown", (e) => {
     const t = e.target as HTMLElement;
     if (e.key === "Enter" && t instanceof HTMLInputElement && (t.type === "text" || t.type === "url") && t.id !== "lead-add") {
-      if (t.closest("#voice-section, #sync-section, #data-folder-section, #appearance-section, #email-section, #calendar-section")) return;
+      if (t.closest("#voice-section, #sync-section, #data-folder-section, #ai-section, #appearance-section, #email-section, #calendar-section")) return;
       scheduleSave(0);
     }
   });
@@ -1090,6 +1102,7 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
   mountMeetingSection($("meeting-section"));
   mountDataFolderSection($("data-folder-section"));
   const calendarHost = document.getElementById("calendar-section"); if (calendarHost) void import("./calendar-settings").then((c) => c.mountCalendarSection(calendarHost)); // Calendar tab
+  mountAISection($("ai-section"));
   const emailHost = document.getElementById("email-section"); if (emailHost) void import("./email-settings").then((e) => e.mountEmailSection(emailHost)); // Replies & email tab (client email watch)
 
   hotkeyHelp.textContent = helpIdle;

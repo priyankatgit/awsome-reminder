@@ -8,7 +8,8 @@ import (
 	"awesome-reminder/internal/paths"
 )
 
-// Sizes are the bytes a move has to copy.
+// Sizes are the bytes a move has to copy. Voice counts the voice and the
+// local AI folders.
 type Sizes struct{ DB, Attachments, Voice int64 }
 
 // Total is the sum of all parts.
@@ -56,6 +57,11 @@ func Measure(from paths.Layout) (Sizes, error) {
 	if s.Voice, err = dirSize(from.Voice()); err != nil {
 		return s, err
 	}
+	ai, err := dirSize(from.AI())
+	if err != nil {
+		return s, err
+	}
+	s.Voice += ai
 	return s, nil
 }
 
@@ -115,7 +121,7 @@ func CheckTarget(picked string, from *paths.Layout) Check {
 			return c
 		}
 		if paths.Within(target, from.Root) || paths.Within(from.Root, target) ||
-			paths.Within(target, from.Voice()) {
+			paths.Within(target, from.Voice()) || paths.Within(target, from.AI()) {
 			c.Err = outsideMsg
 			return c
 		}

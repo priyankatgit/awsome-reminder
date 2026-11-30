@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"awesome-reminder/internal/dictation"
 )
 
 // Status is what the capture box needs to know about voice.
@@ -467,6 +469,8 @@ func (m *Manager) engine() (Engine, error) {
 // loaded by the time the recording ends.
 func (m *Manager) Warm(ctx context.Context) error {
 	defer m.dictationStart()()
+	dictation.Touch() // the local AI model waits while the user dictates
+	defer dictation.Touch()
 	e, err := m.engine()
 	if err != nil {
 		return err
@@ -499,6 +503,8 @@ func (m *Manager) TranscribeSegment(ctx context.Context, pcmB64, recent string, 
 // transcribeRaw transcribes with BuildPrompt(words, recent).
 func (m *Manager) transcribeRaw(ctx context.Context, pcmB64, recent string) (string, error) {
 	defer m.dictationStart()()
+	dictation.Touch()
+	defer dictation.Touch()
 	pcm, err := DecodePCM(pcmB64)
 	if err != nil {
 		return "", err

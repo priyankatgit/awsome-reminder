@@ -264,6 +264,17 @@ The design is in [my-day-design](superpowers/specs/2026-11-29-my-day-design.md);
 | MD4 | Morning | On a working day before 12:00, open the list from the tray: it opens on My day. After 12:00, or from an alert's **Open**, it opens on the list. | |
 | MD5 | Morning brief | With something due or waiting, at the default time (09:00) on a working day a card "Your day: 3 due, 2 waiting" shows with **Open My day**, which opens the list on My day. Start the app later the same morning: the card comes then (once). Nothing due or waiting: no card. | |
 
+## Local AI
+
+The design is in [my-day-design](superpowers/specs/2026-11-29-my-day-design.md) ("Local AI model", "Summarize"); the plan with the measurements and the model ruling is [local-ai](superpowers/plans/2026-11-29-local-ai.md).
+
+| # | Check | How | Windows 11 |
+|---|---|---|---|
+| AI1 | Download | Settings › AI: the consent says 2.0 GB; Download shows "Downloading the AI engine…" then "…the AI model…" with a progress bar; Cancel returns to the consent; after it finishes the status reads "Ready · Llama 3.2 3B Instruct · 2.1 GB on disk" and both switches are on. | |
+| AI2 | Summarize my day | In My day click ✨ **Summarize**: a shimmer, then 3–5 sentences that mention only what My day shows. Regenerate writes it again; marking an item done drops it. Before the download the button reads **Set up summaries** and opens Settings on the AI tab. | |
+| AI3 | Summarize this email | On a reply item from Outlook, the details panel shows **Summarize this email**; it gives 2–4 bullets. Items not from Outlook have no button. | |
+| AI4 | Never slows you | While a summary runs, type in another app and dictate in the capture box: no stutter; a dictation started mid-summary makes the summary wait and finish after. Task Manager shows `llama-server.exe` at below-normal priority, gone a minute after the last summary. | |
+| AI5 | Remove | Settings › AI › Remove › Remove: the files are gone from the `ai` folder, the buttons switch to "Set up summaries", and the switches keep their values. | |
 ## Calendar (My day meetings, heads-up)
 
 These need the user's own classic Outlook calendar. The plan is [my-day-calendar](superpowers/plans/2026-11-29-my-day-calendar.md). Dry run (read-only, counts only): `$env:AR_OUTLOOK_DRYRUN=1; go test ./internal/mailwatch/outlook -run TestDryRunCalendar -v`. On 29 Nov Outlook was closed: the date format for Restrict is the user's own (`29-11-2026 12:00 AM`), and Outlook was not started.

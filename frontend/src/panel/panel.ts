@@ -19,6 +19,7 @@ import { createAutosaver, type Autosaver } from "./autosave";
 import { mountEditor } from "./editor";
 import { mailActions } from "./mail-actions";
 import { dueField, isEditing, personField, priorityField, repeatField, sourceField, tagsField, titleField } from "./fields";
+import { emailSummary } from "./summary";
 import { mountTranscript, transcriptOf } from "./transcript";
 
 const WIDEN_TO = 1100; // px: the list window grows to this when narrower (capped to the screen)
@@ -120,6 +121,15 @@ const tags = tagsField((list) => (shown ? saveNow(tags, (id) => api.setTags(id, 
 /** Replies only: who it is owed to (saved on Enter or blur) and where it came from. */
 const owedTo = personField((p) => shown && void saveNow(owedTo, (id) => api.setOwedTo(id, p)));
 const source = sourceField();
+/** Outlook items: "Summarize this email" by the local AI model (summary.ts). */
+const summary = emailSummary(
+  {
+    status: () => api.ai.status(),
+    summarize: (id) => api.ai.summarizeItem(id),
+    onStatus: (cb) => on(events.aiStatus, cb),
+  },
+  errorText,
+);
 
 /** Holds the Markdown description editor (editor.ts). */
 export const descriptionHost = el("div", "panel-desc");
@@ -148,7 +158,7 @@ const mail = mailActions({ closed: (id) => void (openId === id && closePanel()) 
 /** A #meeting task's transcript (meeting notes), below the description. */
 const transcript = mountTranscript();
 descriptionHost.addEventListener("transcript:open", (e) => transcript.open((e as CustomEvent<string>).detail));
-body.append(title.root, priority.root, due.root, repeat.root, tags.root, owedTo.root, source.root, mail.root, desc, transcript.root);
+body.append(title.root, priority.root, due.root, repeat.root, tags.root, owedTo.root, source.root, mail.root, summary.root, desc, transcript.root);
 
 const foot = el("footer", "panel-foot");
 const meta = el("p", "panel-meta");
@@ -276,6 +286,7 @@ function fill(force: boolean, own?: Field): void {
   if (force || own === owedTo || !isBusy(owedTo)) owedTo.fill(it, force || own === owedTo); // fill skips a focused input itself
   source.fill(it);
   mail.fill(it);
+  summary.show(it);
   if (force || (!isEditing(descriptionHost) && descriptionSaver.status() !== "saving")) editor.fill(it.description ?? "", force);
 
   const now = new Date();

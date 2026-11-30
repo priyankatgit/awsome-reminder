@@ -19,6 +19,9 @@ func TestLayoutStandard(t *testing.T) {
 	if want := filepath.Join(cache, "awesome-reminder", "voice"); l.Voice() != want {
 		t.Errorf("Voice = %q, want %q", l.Voice(), want)
 	}
+	if want := filepath.Join(cache, "awesome-reminder", "ai"); l.AI() != want {
+		t.Errorf("AI = %q, want %q", l.AI(), want)
+	}
 	if l.Webview() != "" {
 		t.Errorf("Webview = %q, want empty", l.Webview())
 	}
@@ -45,6 +48,7 @@ func TestLayoutCustom(t *testing.T) {
 		"PushKey":     {l.PushKey(), filepath.Join(T, "push.key")},
 		"Log":         {l.Log(), filepath.Join(T, "awesome.log")},
 		"Voice":       {l.Voice(), filepath.Join(T, "voice")},
+		"AI":          {l.AI(), filepath.Join(T, "ai")},
 		"Webview":     {l.Webview(), wv},
 	}
 	for name, c := range checks {

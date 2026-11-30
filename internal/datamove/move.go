@@ -272,7 +272,7 @@ func oldCopyKept(loc paths.Location) bool {
 // this call created in `to` and leaves the pointer and the source alone.
 func Move(ctx context.Context, from, to paths.Layout, onProgress func(Progress)) (err error) {
 	if paths.SameDir(from.Root, to.Root) || paths.Within(to.Root, from.Root) || paths.Within(from.Root, to.Root) ||
-		paths.Within(to.Root, from.Voice()) {
+		paths.Within(to.Root, from.Voice()) || paths.Within(to.Root, from.AI()) {
 		return errors.New(outsideMsg)
 	}
 	if !exists(from.DB()) {
@@ -300,7 +300,8 @@ func Move(ctx context.Context, from, to paths.Layout, onProgress func(Progress))
 		return fmt.Errorf("measure: %w", err)
 	}
 	sameVoice := paths.SameDir(from.Voice(), to.Voice())
-	if sameVoice {
+	sameAI := paths.SameDir(from.AI(), to.AI())
+	if sameVoice && sameAI {
 		sizes.Voice = 0
 	}
 	m := &mover{ctx: ctx, onProgress: onProgress, total: sizes.Total()}
@@ -369,10 +370,15 @@ func Move(ctx context.Context, from, to paths.Layout, onProgress func(Progress))
 		return fail("attachments", err)
 	}
 
-	// 3. Voice engine and model.
+	// 3. Voice engine and model, and the local AI engine and model.
 	m.emit("voice")
 	if !sameVoice {
 		if err = m.copyTree(from.Voice(), to.Voice()); err != nil {
+			return fail("voice", err)
+		}
+	}
+	if !sameAI {
+		if err = m.copyTree(from.AI(), to.AI()); err != nil {
 			return fail("voice", err)
 		}
 	}
@@ -410,6 +416,11 @@ func Move(ctx context.Context, from, to paths.Layout, onProgress func(Progress))
 	if !sameVoice {
 		if e := os.RemoveAll(from.Voice()); e != nil {
 			log.Printf("datamove: couldn't remove the old voice folder %s: %v", from.Voice(), e)
+		}
+	}
+	if !sameAI {
+		if e := os.RemoveAll(from.AI()); e != nil {
+			log.Printf("datamove: couldn't remove the old AI folder %s: %v", from.AI(), e)
 		}
 	}
 	// No meeting audio may linger in the old folder.

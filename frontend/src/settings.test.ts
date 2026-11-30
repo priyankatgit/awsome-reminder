@@ -58,6 +58,7 @@ vi.mock("./push-settings", () => ({
   },
 }));
 vi.mock("./data-folder-settings", () => ({ mountDataFolderSection: () => {} }));
+vi.mock("./ai-settings", () => ({ mountAISection: () => {} }));
 vi.mock("./email-settings", () => ({ mountEmailSection: () => {} }));
 import { mountSettings } from "./settings";
 
@@ -352,10 +353,17 @@ describe("Save as you go", () => {
     expect(h.saved[0]).toMatchObject({ endOfDay: "16:00" });
   });
 
-  it("shows nine tabs, each panel titled", async () => {
+  it("follows a tab another window asks for (Set up summaries)", async () => {
+    const r = await mount();
+    window.dispatchEvent(new StorageEvent("storage", { key: "settings.tab", newValue: "ai" }));
+    expect(r.querySelector('[role=tab][aria-selected="true"]')!.textContent).toBe("AI");
+    localStorage.removeItem("settings.tab"); // later tests open on the first tab
+  });
+
+  it("shows ten tabs, each panel titled", async () => {
     const r = await mount();
     const tabs = [...r.querySelectorAll("[role=tab]")].map((t) => t.textContent);
-    expect(tabs).toEqual(["General", "Reminders", "Calendar", "Replies & email", "Voice", "Meetings", "Phone push", "Sync", "Data folder"]);
+    expect(tabs).toEqual(["General", "Reminders", "Calendar", "Replies & email", "Voice", "Meetings", "Phone push", "Sync", "Data folder", "AI"]);
     expect([...r.querySelectorAll(".settings-panel-title")].map((t) => t.textContent)).toEqual(tabs);
   });
 });
@@ -405,6 +413,7 @@ describe("Save as you go: review fixes", () => {
   });
 
   it("keeps keyboard focus on the day chip after a save", async () => {
+    localStorage.setItem("settings.tab", "reminders"); // the day chips live there
     const r = await mount();
     days(r)[5].focus();
     days(r)[5].click();

@@ -285,6 +285,8 @@ func Run(opts Options) error {
 	app.RegisterService(application.NewService(cal))
 	app.RegisterService(application.NewService(mail))
 	meet = registerMeeting(app, c, svc, vs.m, lay.Meeting(), func() { badges.StatusChanged() })
+	// Local AI: promise checks and summaries (Settings › AI).
+	_ = registerAI(app, lay.AI(), c.Item)
 	win.onAlertsClosed = svc.alertsClosed
 	// A settings window closed while recording a hotkey must not leave the
 	// global hotkey released.
