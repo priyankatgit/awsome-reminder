@@ -28,13 +28,14 @@ afterEach(() => {
 });
 
 describe("settings tabs", () => {
-  it("renders eight role=tab buttons in order with aria-controls to panels", () => {
+  it("renders nine role=tab buttons in order with aria-controls to panels", () => {
     const { rail, buttons, panels } = setup();
     expect(rail.getAttribute("role")).toBe("tablist");
     expect(rail.getAttribute("aria-orientation")).toBe("vertical");
     expect(buttons.map((b) => b.textContent)).toEqual([
       "General",
       "Reminders",
+      "Calendar",
       "Replies & email",
       "Voice",
       "Meetings",
@@ -52,10 +53,10 @@ describe("settings tabs", () => {
   it("click selects: aria-selected, only the chosen panel visible, others hidden", () => {
     const { buttons, panels, tabs } = setup();
     expect(tabs.current()).toBe("general");
-    buttons[3].click();
+    buttons[4].click();
     expect(tabs.current()).toBe("voice");
-    expect(buttons[3].getAttribute("aria-selected")).toBe("true");
-    expect(buttons[3].tabIndex).toBe(0);
+    expect(buttons[4].getAttribute("aria-selected")).toBe("true");
+    expect(buttons[4].tabIndex).toBe(0);
     expect(buttons[0].getAttribute("aria-selected")).toBe("false");
     expect(buttons[0].tabIndex).toBe(-1);
     expect(panels.voice.hidden).toBe(false);
@@ -71,7 +72,7 @@ describe("settings tabs", () => {
     key(buttons[1], "ArrowUp");
     key(buttons[0], "ArrowUp");
     expect(tabs.current()).toBe("data");
-    key(buttons[7], "ArrowDown");
+    key(buttons[8], "ArrowDown");
     expect(tabs.current()).toBe("general");
     key(buttons[0], "End");
     expect(tabs.current()).toBe("data");
@@ -81,7 +82,7 @@ describe("settings tabs", () => {
 
   it("remembers the tab in localStorage settings.tab and restores it on mount", () => {
     const first = setup();
-    first.buttons[5].click();
+    first.buttons[6].click();
     expect(localStorage.getItem("settings.tab")).toBe("push");
     const again = setup();
     expect(again.tabs.current()).toBe("push");
@@ -99,7 +100,7 @@ describe("settings tabs", () => {
     });
     const { tabs, buttons } = setup();
     expect(tabs.current()).toBe("general");
-    buttons[2].click();
+    buttons[3].click();
     expect(tabs.current()).toBe("replies");
   });
 });

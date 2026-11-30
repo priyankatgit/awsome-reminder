@@ -352,10 +352,10 @@ describe("Save as you go", () => {
     expect(h.saved[0]).toMatchObject({ endOfDay: "16:00" });
   });
 
-  it("shows eight tabs, each panel titled", async () => {
+  it("shows nine tabs, each panel titled", async () => {
     const r = await mount();
     const tabs = [...r.querySelectorAll("[role=tab]")].map((t) => t.textContent);
-    expect(tabs).toEqual(["General", "Reminders", "Replies & email", "Voice", "Meetings", "Phone push", "Sync", "Data folder"]);
+    expect(tabs).toEqual(["General", "Reminders", "Calendar", "Replies & email", "Voice", "Meetings", "Phone push", "Sync", "Data folder"]);
     expect([...r.querySelectorAll(".settings-panel-title")].map((t) => t.textContent)).toEqual(tabs);
   });
 });

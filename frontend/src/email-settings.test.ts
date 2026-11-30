@@ -93,7 +93,8 @@ describe("pure helpers", () => {
   });
   it("writes the status line", () => {
     const now = new Date();
-    expect(statusText(baseStatus() as MailStatus, now)?.text).toBe("Watching Outlook · checked 2 min ago · 3 waiting");
+    const checkedAt = new Date(now.getTime() - 120_000).toISOString();
+    expect(statusText(baseStatus({ checkedAt }) as MailStatus, now)?.text).toBe("Watching Outlook · checked 2 min ago · 3 waiting");
     expect(statusText(baseStatus({ over: 12 }) as MailStatus, now)?.text).toMatch(/12 more not added$/);
     expect(statusText(baseStatus({ state: "waiting" }) as MailStatus, now)).toEqual({ text: "Waiting for Outlook (classic) to open", error: false });
     expect(statusText(baseStatus({ state: "blocked" }) as MailStatus, now)?.text).toMatch(/Programmatic Access/);

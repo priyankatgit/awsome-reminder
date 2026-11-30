@@ -50,3 +50,17 @@
 - [ ] 4. App: `CalendarService` (Settings, SaveSettings, Status, OpenMeeting), the heads-up card (`AlertCard.JoinURL`, `Location`, `EntryID`), wiring (`Deps.Meetings` = the watcher), `rules.go` brief from settings. Tests.
 - [ ] 5. Frontend: the `calendar` tab and `calendar-settings.ts`; the alert card kind `meeting`; `shouldOpenMyDay` with the setting. Tests.
 - [ ] 6. Checklist rows CA1–CA6, review, merge `origin/master`, full suite, merge into master, push.
+
+## Results (30 Nov 2026)
+- **Calendar dry run on the user's Outlook** (read-only, counts only): 9 occurrences for today and tomorrow in 171 ms (5 today, 2 solo, 7 with a join link, recurring series expanded across both days). The Restrict dates are in the user's own format (`30-11-2026 12:00 AM`), and the Jet parser reads them. `GetNext` past the last item returns S_FALSE as an error from go-ole, and that now ends the walk.
+- **Review fixes:**
+  - A blocked `Body` read stops the read: it is a blocked state, and there are no repeated prompts.
+  - COM errors are no longer taken for the end of the list.
+  - My day's short reads leave the status alone, and a busy Outlook keeps today's copy.
+  - A failed settings read keeps the switch.
+  - There is no heads-up from a copy read on an earlier day.
+  - A missing GlobalAppointmentID is an error.
+  - The occurrence limit returns what was read.
+  - Newer Teams links and two-level Webex hosts are recognised.
+  - A rescheduled meeting's card replaces the old one.
+- **Merge with meeting notes:** that work uses alert kinds `meeting-ask` and `meeting-live`, so the heads-up kind is `heads-up`.
