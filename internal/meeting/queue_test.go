@@ -339,3 +339,96 @@ func TestSweepRemovesOrphanedSessions(t *testing.T) {
 		t.Fatal("orphaned audio left behind")
 	}
 }
+
+// fakeExtractor returns fixed outcomes and counts its calls.
+type fakeExtractor struct {
+	o     Outcomes
+	err   error
+	calls int
+}
+
+func (f *fakeExtractor) Extract(_ context.Context, _ time.Time, lines []Line) (Outcomes, error) {
+	f.calls++
+	return f.o, f.err
+}
+
+func TestQueueFilesOutcomesAndActionTasks(t *testing.T) {
+	items := newFakeItems()
+	w := &fakeWhisper{pieces: map[string][]voice.Piece{"me-000.wav": {{Text: "I'll send the deck by Friday."}}}}
+	due := time.Date(2026, 12, 4, 18, 0, 0, 0, time.UTC)
+	x := &fakeExtractor{o: Outcomes{
+		Summary: []string{"Release is on track."},
+		Mine:    []Action{{What: "Send the deck", WhenPhrase: "by Friday", Due: &due}, {What: "Check the budget"}},
+	}}
+	q := NewQueue(QueueConfig{Dir: t.TempDir(), Transcriber: w, Items: items, Extractor: x, Retry: 20 * time.Millisecond})
+	q.Add(recordJob(t, q, "01JD00000000000000000000S1", start, Rate))
+	runUntil(t, q, func() bool { _, err := os.Stat(q.SessionDir("01JD00000000000000000000S1")); return os.IsNotExist(err) })
+	if items.n != 2 {
+		t.Fatalf("%d tasks, want the meeting and one action task", items.n)
+	}
+	var actID string
+	for id, text := range items.texts {
+		if text == "Send the deck" {
+			actID = id
+		}
+	}
+	if actID == "" || items.tags[actID][0] != "meeting" || !strings.Contains(items.desc[actID], "(item:01JD00000000000000000000S1)") {
+		t.Fatalf("action task %q: %q", actID, items.desc[actID])
+	}
+	d := items.desc["01JD00000000000000000000S1"]
+	if !strings.HasPrefix(d, "**Summary**\n\n- Release is on track.") || !strings.Contains(d, "([task](item:"+actID+"))") ||
+		!strings.Contains(d, "- [ ] Check the budget") || strings.Contains(d, AINote) || !strings.Contains(d, "[Transcript](att:") {
+		t.Fatalf("description:\n%s", d)
+	}
+	if actionTaskID("01JD00000000000000000000S1", 0, start) != actID {
+		t.Fatal("the action task ID is not derived from the job")
+	}
+}
+
+func TestQueueActionTasksOnce(t *testing.T) {
+	items := newFakeItems()
+	due := time.Date(2026, 12, 4, 18, 0, 0, 0, time.UTC)
+	x := &fakeExtractor{o: Outcomes{Mine: []Action{{What: "Send the deck", Due: &due}}}}
+	w := &fakeWhisper{pieces: map[string][]voice.Piece{"me-000.wav": {{Text: "a"}}}}
+	q := NewQueue(QueueConfig{Dir: t.TempDir(), Transcriber: w, Items: items, Extractor: x, Retry: 20 * time.Millisecond})
+	j := recordJob(t, q, "s1", start, Rate)
+	// A first attempt that died after the action task was made, before
+	// job.json recorded it (and before the description).
+	j.ItemID, j.Outcomes = "s1", &x.o
+	j.Done = map[string][]voice.Piece{"me-000.wav": {{Text: "a"}}, "others-000.wav": {}}
+	items.texts["s1"], items.desc["s1"] = "t", ProgressDescription(100)
+	items.AddMeetingTask(actionTaskID("s1", 0, start), "Send the deck", []string{"meeting"}, &due, "")
+	items.n = 1
+	q.SaveJob(j)
+	runUntil(t, q, func() bool { _, err := os.Stat(q.SessionDir("s1")); return os.IsNotExist(err) })
+	if items.n != 1 || x.calls != 0 {
+		t.Fatalf("%d new task(s), %d model run(s)", items.n, x.calls)
+	}
+}
+
+func TestQueueOutcomeErrorRetries(t *testing.T) {
+	items := newFakeItems()
+	x := &fakeExtractor{err: context.Canceled}
+	w := &fakeWhisper{pieces: map[string][]voice.Piece{"me-000.wav": {{Text: "a"}}}}
+	q := NewQueue(QueueConfig{Dir: t.TempDir(), Transcriber: w, Items: items, Extractor: x, Retry: 20 * time.Millisecond})
+	q.Add(recordJob(t, q, "s1", start, Rate))
+	runUntil(t, q, func() bool { return x.calls >= 2 })
+	if _, err := os.Stat(q.SessionDir("s1")); err != nil {
+		t.Fatal("the job was dropped")
+	}
+	if d, _, _ := items.Description("s1"); d != StatusExtracting {
+		t.Fatalf("status %q", d)
+	}
+}
+
+func TestQueueRulesOutcomesKeepTheAINote(t *testing.T) {
+	items := newFakeItems()
+	x := &fakeExtractor{o: Outcomes{FromRules: true, Mine: []Action{{What: "Send it", WhenPhrase: "tomorrow"}}}}
+	w := &fakeWhisper{pieces: map[string][]voice.Piece{"me-000.wav": {{Text: "a"}}}}
+	q := NewQueue(QueueConfig{Dir: t.TempDir(), Transcriber: w, Items: items, Extractor: x})
+	q.Add(recordJob(t, q, "s1", start, Rate))
+	runUntil(t, q, func() bool { _, err := os.Stat(q.SessionDir("s1")); return os.IsNotExist(err) })
+	if d := items.desc["s1"]; !strings.Contains(d, "(from what you said)") || !strings.HasSuffix(d, AINote) {
+		t.Fatalf("%q", d)
+	}
+}

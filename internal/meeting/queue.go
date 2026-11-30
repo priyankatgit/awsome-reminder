@@ -1,9 +1,12 @@
 package meeting
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -11,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/oklog/ulid/v2"
 
 	"awesome-reminder/internal/voice"
 )
@@ -45,6 +50,9 @@ type Job struct {
 	// failing is given up (left empty) after maxFails.
 	Fails    map[string]int `json:"fails"`
 	Progress int            `json:"progress"` // percent
+	// Outcomes are kept once found, so a retry never runs the model again;
+	// each due action's TaskID records its own task.
+	Outcomes *Outcomes `json:"outcomes"`
 }
 
 const (
@@ -73,18 +81,15 @@ type Items interface {
 	AddTranscript(id string, md []byte) (string, error)
 }
 
-// Outcomes is what phase 2's AI pass adds to the task: Markdown sections
-// (summary, my action items, others' action items, decisions) placed
-// before the transcript link.
-type Outcomes struct {
-	Markdown string
+// OutcomeExtractor turns the script of a meeting that started at start into
+// outcomes (Extractor: the local AI, else the promise rules). An error
+// means "try again later". nil: the task gets the transcript and AINote.
+type OutcomeExtractor interface {
+	Extract(ctx context.Context, start time.Time, lines []Line) (Outcomes, error)
 }
 
-// OutcomeExtractor turns a transcript into outcomes (phase 2: the local AI
-// and the promise rules). nil: the task gets the transcript and AINote.
-type OutcomeExtractor interface {
-	Extract(ctx context.Context, title string, lines []Line) (Outcomes, error)
-}
+// StatusExtracting is the task's status line while the outcomes are found.
+const StatusExtracting = "_Transcribing… done · finding action items_"
 
 // QueueStatus is what Settings and the tray show about transcription.
 type QueueStatus struct {
@@ -100,7 +105,7 @@ type QueueConfig struct {
 	Transcriber Transcriber
 	Items       Items
 	Config      func() Config
-	Extractor   OutcomeExtractor // nil in phase 1
+	Extractor   OutcomeExtractor // nil: no outcomes (the AI note instead)
 	// Due is the meeting task's due time for a meeting that ended at end
 	// (nil: no due time).
 	Due      func(end time.Time) *time.Time
@@ -432,13 +437,30 @@ func (q *Queue) file(ctx context.Context, j *Job, title string) error {
 			return err
 		}
 	}
-	desc := FinalDescription(attID, j.End.Sub(j.Start), len(lines), q.c.Extractor == nil)
-	if q.c.Extractor != nil && len(lines) > 0 {
-		if o, err := q.c.Extractor.Extract(ctx, title, lines); err == nil && strings.TrimSpace(o.Markdown) != "" {
-			desc = strings.TrimSpace(o.Markdown) + "\n\n" + desc
-		} else if err != nil {
+	if q.c.Extractor != nil && len(lines) > 0 && j.Outcomes == nil {
+		q.progress(j.ItemID, StatusExtracting)
+		o, err := q.c.Extractor.Extract(ctx, j.Start, lines)
+		if err != nil {
 			log.Printf("meeting: outcomes: %v", err)
+			return err
 		}
+		j.Outcomes = &o
+		if err := q.SaveJob(*j); err != nil {
+			return err
+		}
+	}
+	aiNote := q.c.Extractor == nil
+	outcomes := ""
+	if o := j.Outcomes; o != nil {
+		aiNote = o.FromRules
+		if err := q.actionTasks(j, title); err != nil {
+			return err
+		}
+		outcomes = OutcomesMarkdown(*o, time.Local)
+	}
+	desc := FinalDescription(attID, j.End.Sub(j.Start), len(lines), aiNote)
+	if outcomes != "" {
+		desc = outcomes + "\n\n" + desc
 	}
 	cur, _, err := q.c.Items.Description(j.ItemID)
 	if err != nil {
@@ -454,6 +476,44 @@ func (q *Queue) file(ctx context.Context, j *Job, title string) error {
 	}
 	log.Printf("meeting: filed a %v meeting with %d transcript line(s)", j.End.Sub(j.Start).Round(time.Minute), len(lines))
 	return nil
+}
+
+// actionTasks files each of my action items with a due date as its own
+// #meeting task, linked back to the meeting task. The IDs come from the job,
+// so a retry finds the tasks it already made.
+func (q *Queue) actionTasks(j *Job, title string) error {
+	o := j.Outcomes
+	changed := false
+	for i := range o.Mine {
+		a := &o.Mine[i]
+		if a.Due == nil || a.TaskID != "" {
+			continue
+		}
+		desc := fmt.Sprintf("From [%s](item:%s)", strings.NewReplacer("[", "(", "]", ")").Replace(title), j.ItemID)
+		id, err := q.c.Items.AddMeetingTask(actionTaskID(j.ID, i, j.Start), a.What, []string{Tag}, a.Due, desc)
+		if err != nil {
+			log.Printf("meeting: file action item: %v", err)
+			return err
+		}
+		a.TaskID, changed = id, true
+	}
+	if changed {
+		log.Printf("meeting: filed action item task(s)")
+		return q.SaveJob(*j)
+	}
+	return nil
+}
+
+// actionTaskID is the ULID of a job's i-th action task: the meeting's start
+// as its time, and its randomness from the job ID and i, so it is the same
+// on every attempt.
+func actionTaskID(jobID string, i int, start time.Time) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s/%d", jobID, i)))
+	id, err := ulid.New(ulid.Timestamp(start), bytes.NewReader(sum[:]))
+	if err != nil {
+		return ulid.Make().String()
+	}
+	return id.String()
 }
 
 // progress updates the task's status line, unless the user has replaced
