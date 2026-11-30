@@ -102,6 +102,7 @@ type ServerEngine struct {
 	idle    *time.Timer
 	idleGen int
 	base    string // last server URL (tests)
+	low     bool   // run the process below normal priority (SetLowPriority)
 }
 
 // serverProc is one whisper-server process.
@@ -198,6 +199,9 @@ func (s *ServerEngine) startLocked() (*serverProc, error) {
 		return nil, fmt.Errorf("voice: start speech engine: %w", err)
 	}
 	release := afterStart(cmd.Process)
+	if s.low {
+		setLowPriority(cmd.Process, true)
+	}
 	go func() {
 		p.waitErr = cmd.Wait()
 		release()
@@ -383,6 +387,21 @@ func (s *ServerEngine) Transcribe(ctx context.Context, wav []byte, prompt string
 		return "", fmt.Errorf("voice: speech engine error: %s", out.Error)
 	}
 	return out.Text, nil
+}
+
+// SetLowPriority runs the server below normal priority (a meeting
+// transcription in the background) or at normal priority (dictation), now
+// and for a process started later.
+func (s *ServerEngine) SetLowPriority(low bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.low == low {
+		return
+	}
+	s.low = low
+	if s.proc != nil && !s.proc.exited() {
+		setLowPriority(s.proc.cmd.Process, low)
+	}
 }
 
 // Running reports whether a server process is alive.

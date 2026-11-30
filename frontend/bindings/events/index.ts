@@ -19,6 +19,11 @@ export const AiStatus = "ai:status";
 export const AlertsShow = "alerts:show";
 
 /**
+ * Name of the custom event "calendar:status".
+ */
+export const CalendarStatus = "calendar:status";
+
+/**
  * Name of the custom event "capture:open".
  */
 export const CaptureOpen = "capture:open";
@@ -42,6 +47,11 @@ export const ListFocus = "list:focus";
  * Name of the custom event "mail:status".
  */
 export const MailStatus = "mail:status";
+
+/**
+ * Name of the custom event "meeting:status".
+ */
+export const MeetingStatus = "meeting:status";
 
 /**
  * Name of the custom event "push:status".

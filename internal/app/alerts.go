@@ -30,6 +30,15 @@ type AlertCard struct {
 	Source       string    `json:"source"`       // the item's Source
 	WaitingSince time.Time `json:"waitingSince"` // a nudge: when the reply was captured
 	People       []string  `json:"people"`       // a sweep: who replies are owed to; never nil
+
+	// A meeting heads-up (kind "heads-up"): DueAt is the start.
+	JoinURL  string `json:"joinUrl"`  // the online-meeting link, or ""
+	Location string `json:"location"` // the meeting's location, or ""
+	EntryID  string `json:"entryId"`  // opens the appointment in Outlook
+	// Meeting is the meeting session of a meeting card (Kind
+	// KindMeetingAsk or KindMeetingLive); Text is its subject, DueAt when it
+	// was noticed or started recording.
+	Meeting string `json:"meeting"`
 }
 
 // alertQueue holds the cards the alert window shows, oldest first. Its mutex

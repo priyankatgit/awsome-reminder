@@ -163,3 +163,38 @@ func TestProjectFor(t *testing.T) {
 		t.Fatal("MailKeyFor")
 	}
 }
+
+func TestCalendarSettings(t *testing.T) {
+	d := Defaults("windows").Calendar
+	if d.On || d.HeadsUp != 5*time.Minute || !d.SkipSolo || !d.MorningBrief || !d.MyDayMorning {
+		t.Fatalf("defaults %+v", d)
+	}
+	var s Settings
+	if err := json.Unmarshal([]byte(`{"calendar":{"on":true,"morningBrief":false}}`), &s); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Calendar.On || s.Calendar.MorningBrief || s.Calendar.HeadsUp != 5*time.Minute || !s.Calendar.MyDayMorning {
+		t.Fatalf("partial %+v", s.Calendar)
+	}
+	s.Calendar.HeadsUp = 0
+	b, _ := json.Marshal(s)
+	var back Settings
+	_ = json.Unmarshal(b, &back)
+	if back.Calendar != s.Calendar {
+		t.Fatalf("round trip %+v", back.Calendar)
+	}
+	a := Defaults("windows")
+	c := a
+	c.Calendar.On = true
+	if !a.Shared().Equal(c.Shared()) {
+		t.Fatal("the switch is per device")
+	}
+	c.Calendar.SkipSolo = false
+	if a.Shared().Equal(c.Shared()) {
+		t.Fatal("skip solo is shared")
+	}
+	c.Calendar.HeadsUp = 2 * time.Minute
+	if c.Validate() == nil {
+		t.Fatal("2 minutes is not an option")
+	}
+}

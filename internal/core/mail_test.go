@@ -255,3 +255,47 @@ func TestStaleDraftAfterRemoteThenMailSave(t *testing.T) {
 		t.Fatalf("the other computer's change was reverted: %+v", got)
 	}
 }
+
+func TestSaveCalendarSettings(t *testing.T) {
+	e := newEnv(t)
+	draft, _ := e.c.Settings() // the Settings form opens
+	if _, err := e.c.SaveCalendarSettings(func(c *settings.Calendar) { c.On = true }); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := e.c.Settings()
+	if !s.Calendar.On || !s.SharedUpdatedAt.Equal(draft.SharedUpdatedAt) {
+		t.Fatal("the switch is per device: saved, not stamped")
+	}
+	if _, err := e.c.SaveCalendarSettings(func(c *settings.Calendar) { c.HeadsUp = 10 * time.Minute; c.MorningBrief = false }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.c.SaveCalendarSettings(func(c *settings.Calendar) { c.HeadsUp = 3 * time.Minute }); err == nil {
+		t.Fatal("3 minutes is not an option")
+	}
+	draft.LeadTimes = []time.Duration{30 * time.Minute}
+	if note, err := e.c.SaveSettings(draft); err != nil || note != "" {
+		t.Fatalf("form save after a calendar save: %q %v", note, err)
+	}
+	s, _ = e.c.Settings()
+	if s.Calendar.HeadsUp != 10*time.Minute || s.Calendar.MorningBrief || !s.Calendar.On || s.LeadTimes[0] != 30*time.Minute {
+		t.Fatalf("got %+v", s)
+	}
+}
+
+func TestApplyRemoteSharedOldDocKeepsCalendar(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.c.SaveCalendarSettings(func(c *settings.Calendar) { c.HeadsUp = 15 * time.Minute }); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := e.c.Settings()
+	remote := s.Shared()
+	remote.Calendar = settings.CalendarShared{HeadsUp: -1}
+	remote.DefaultTime = "07:15"
+	if ok, err := e.c.ApplyRemoteShared(remote, e.now.Add(time.Hour), "dev-old"); err != nil || !ok {
+		t.Fatalf("applied=%v err=%v", ok, err)
+	}
+	got, _ := e.c.Settings()
+	if got.DefaultTime != "07:15" || got.Calendar.HeadsUp != 15*time.Minute {
+		t.Fatalf("got %+v", got.Calendar)
+	}
+}

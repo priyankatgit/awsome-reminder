@@ -10,6 +10,7 @@ import { mountAISection } from "./ai-settings";
 import { mountDataFolderSection } from "./data-folder-settings";
 import { mountSyncSection } from "./sync-settings";
 import { mountVoiceSection } from "./voice-settings";
+import { mountMeetingSection } from "./meeting-settings";
 import { mountAppearanceSection } from "./appearance-settings";
 import { SETTINGS_TABS, mountTabs } from "./settings-tabs";
 
@@ -412,6 +413,13 @@ const TEMPLATE = `
           <p class="field-error" id="end-of-day-error" role="alert" hidden></p>
         </div>
       </section>
+      <section class="settings-panel" data-tab="calendar">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
+        <section class="settings-sync settings-calendar" id="calendar-section"></section>
+      </section>
       <section class="settings-panel" data-tab="replies">
         <header class="settings-panel-head">
           <h2 class="settings-panel-title"></h2>
@@ -441,6 +449,13 @@ const TEMPLATE = `
           <p class="settings-panel-blurb"></p>
         </header>
         <section class="settings-sync settings-voice" id="voice-section"></section>
+      </section>
+      <section class="settings-panel" data-tab="meetings">
+        <header class="settings-panel-head">
+          <h2 class="settings-panel-title"></h2>
+          <p class="settings-panel-blurb"></p>
+        </header>
+        <section class="settings-sync settings-meetings" id="meeting-section"></section>
       </section>
       <section class="settings-panel" data-tab="push">
         <header class="settings-panel-head">
@@ -1055,13 +1070,13 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
   root.addEventListener("change", (e) => {
     const t = e.target as HTMLElement;
     if (!(t instanceof HTMLInputElement) || (t.type !== "text" && t.type !== "url") || t.id === "lead-add") return;
-    if (t.closest("#voice-section, #sync-section, #data-folder-section, #ai-section, #appearance-section, #email-section")) return;
+    if (t.closest("#voice-section, #sync-section, #data-folder-section, #ai-section, #appearance-section, #email-section, #calendar-section")) return;
     scheduleSave();
   });
   root.addEventListener("keydown", (e) => {
     const t = e.target as HTMLElement;
     if (e.key === "Enter" && t instanceof HTMLInputElement && (t.type === "text" || t.type === "url") && t.id !== "lead-add") {
-      if (t.closest("#voice-section, #sync-section, #data-folder-section, #ai-section, #appearance-section, #email-section")) return;
+      if (t.closest("#voice-section, #sync-section, #data-folder-section, #ai-section, #appearance-section, #email-section, #calendar-section")) return;
       scheduleSave(0);
     }
   });
@@ -1084,7 +1099,9 @@ export function mountSettings(root: HTMLElement, opts: { saveDelay?: number } = 
   mountAppearanceSection($("appearance-section"));
   mountSyncSection($("sync-section"));
   mountVoiceSection($("voice-section"));
+  mountMeetingSection($("meeting-section"));
   mountDataFolderSection($("data-folder-section"));
+  const calendarHost = document.getElementById("calendar-section"); if (calendarHost) void import("./calendar-settings").then((c) => c.mountCalendarSection(calendarHost)); // Calendar tab
   mountAISection($("ai-section"));
   const emailHost = document.getElementById("email-section"); if (emailHost) void import("./email-settings").then((e) => e.mountEmailSection(emailHost)); // Replies & email tab (client email watch)
 

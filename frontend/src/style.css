@@ -1217,6 +1217,18 @@ html[data-demo] .alert-app {
   height: var(--icon-size-inline);
 }
 
+/* Meeting notes: the ask card's reminder to tell the attendees. */
+.alert-meeting-hint {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+  line-height: var(--line-small);
+}
+
+.alert-card[data-when="meeting"] .alert-when {
+  color: var(--fg-muted);
+}
+
 .alert-error {
   margin: 0;
   color: var(--danger-text);
@@ -4049,4 +4061,9 @@ html[data-backdrop="solid"] .alert-app {
   .view-switch-btn {
     transition: none;
   }
+}
+
+/* Settings › Meetings: elements toggled with [hidden] (".btn" sets display). */
+.settings-meetings [hidden] {
+  display: none;
 }

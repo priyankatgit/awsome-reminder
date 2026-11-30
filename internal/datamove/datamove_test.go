@@ -773,3 +773,29 @@ func TestMkdirTrackedReturnsStatErrors(t *testing.T) {
 		t.Fatalf("created=%v err=%v", created, err)
 	}
 }
+
+func TestMoveCarriesMeetingNotes(t *testing.T) {
+	isolate(t)
+	src := newSource(t)
+	wav := filepath.Join(src.Meeting(), "sessions", "01JD00000000000000000000S1", "me-000.wav")
+	os.MkdirAll(filepath.Dir(wav), 0o755)
+	os.WriteFile(wav, []byte("RIFFaudio"), 0o644)
+	os.WriteFile(filepath.Join(src.Meeting(), "meeting.json"), []byte(`{"enabled":true}`), 0o644)
+	dst := newDest(t, "dst")
+	var last Progress
+	if err := Move(context.Background(), src, dst, func(p Progress) { last = p }); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dst.Meeting(), "sessions", "01JD00000000000000000000S1", "me-000.wav")); string(b) != "RIFFaudio" {
+		t.Fatal("queued recording not moved")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dst.Meeting(), "meeting.json")); string(b) != `{"enabled":true}` {
+		t.Fatal("meeting settings not moved")
+	}
+	if exists(src.Meeting()) {
+		t.Fatal("meeting audio left in the old folder")
+	}
+	if last.Done != last.Total {
+		t.Fatalf("progress %+v", last)
+	}
+}

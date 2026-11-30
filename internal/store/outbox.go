@@ -147,6 +147,13 @@ func (s *Store) EnqueueAll() error {
 	})
 }
 
+// EnqueueAttachments queues every attachment of one type (live or not).
+func (s *Store) EnqueueAttachments(mime string) error {
+	_, err := s.db.Exec(`INSERT INTO outbox(kind,id,seq) SELECT 'attachment', id, 1 FROM attachments WHERE mime=?
+		ON CONFLICT(kind,id) DO UPDATE SET seq = outbox.seq + 1`, mime)
+	return err
+}
+
 // Meta reads a meta value; ok is false when the key is absent.
 func (s *Store) Meta(key string) (string, bool, error) {
 	var v string

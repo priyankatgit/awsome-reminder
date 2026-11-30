@@ -280,6 +280,7 @@ func (s *Syncer) PushShared(ctx context.Context, d cloudsync.SharedDoc) error {
 		"push_enabled": d.Shared.PushEnabled, "push_server": d.Shared.PushServer, "push_topic": d.Shared.PushTopic,
 		"push_replies": d.Shared.PushReplies, "push_hide_text": d.Shared.PushHideText, "push_grace_ms": d.Shared.PushGrace.Milliseconds(),
 		"mail":       settings.Settings{}.Mail.WithShared(d.Shared.Mail).Shared(), // a deep copy
+		"calendar":   d.Shared.Calendar,
 		"updated_at": ms(d.UpdatedAt), "updated_by": d.UpdatedBy,
 	}) {
 		s.shared[k] = v
@@ -364,6 +365,15 @@ func leads(d doc, k string) []time.Duration {
 func mailShared(d doc) settings.MailShared {
 	m, _ := d["mail"].(settings.MailShared)
 	return settings.Settings{}.Mail.WithShared(m).Shared()
+}
+
+// calendarShared reads the calendar settings; HeadsUp -1 when missing.
+func calendarShared(d doc) settings.CalendarShared {
+	c, ok := d["calendar"].(settings.CalendarShared)
+	if !ok {
+		return settings.CalendarShared{HeadsUp: -1}
+	}
+	return c
 }
 
 func boolean(d doc, k string) bool {
@@ -461,6 +471,7 @@ func (s *Syncer) PullShared(ctx context.Context) (*cloudsync.SharedDoc, error) {
 			PushReplies: boolean(d, "push_replies"), PushHideText: boolean(d, "push_hide_text"),
 			PushGrace: time.Duration(i64(d, "push_grace_ms")) * time.Millisecond,
 			Mail:      mailShared(d),
+			Calendar:  calendarShared(d),
 		},
 		UpdatedAt: tm(d, "updated_at"), UpdatedBy: str(d, "updated_by"),
 	}, nil

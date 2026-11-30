@@ -88,3 +88,16 @@ func TestOpenURLAllowList(t *testing.T) {
 		t.Error("opener error swallowed")
 	}
 }
+
+func TestAttRouteMarkdownContentType(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "01ABC.md")
+	if err := os.WriteFile(file, []byte("# t"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := attMiddleware(fakePather{paths: map[string]string{"01ABC": file}})(http.NotFoundHandler())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/att/01ABC", nil))
+	if rec.Code != 200 || rec.Body.String() != "# t" || rec.Header().Get("Content-Type") != "text/markdown; charset=utf-8" {
+		t.Fatalf("%d %q %q", rec.Code, rec.Body.String(), rec.Header().Get("Content-Type"))
+	}
+}

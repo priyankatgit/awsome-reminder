@@ -33,7 +33,7 @@ export interface Status {
     "download": number;
 
     /**
-     * last install or engine error, "" if none
+     * last install error, "" if none
      */
     "error": string;
 

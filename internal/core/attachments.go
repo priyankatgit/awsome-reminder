@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/oklog/ulid/v2"
 	"golang.org/x/image/webp"
@@ -25,7 +26,23 @@ var (
 	ErrNotWebP         = errors.New("image must be WebP")
 	ErrImageTooLarge   = errors.New("image too large after compression (max 2 MB)")
 	ErrBadAttachmentID = errors.New("bad attachment id")
+	ErrNotText         = errors.New("text attachment must be UTF-8 (max 2 MB)")
 )
+
+// Attachment types. Images are WebP; a meeting transcript is Markdown.
+const (
+	MimeWebP     = "image/webp"
+	MimeMarkdown = "text/markdown"
+)
+
+// attFile is the file name of an attachment: its ID plus the extension of
+// its type.
+func attFile(id, mime string) string {
+	if mime == MimeMarkdown {
+		return id + ".md"
+	}
+	return id + ".webp"
+}
 
 const (
 	maxAttachmentBytes = 2 << 20
@@ -70,21 +87,44 @@ func (c *Core) AddAttachment(itemID string, data []byte) (model.Attachment, erro
 	}
 	id := ulid.Make().String()
 	sum := sha256.Sum256(data)
-	path := filepath.Join(dir, id+".webp")
+	return c.addAttachment(itemID, dir, model.Attachment{
+		ID: id, ItemID: itemID, Mime: MimeWebP, SHA256: hex.EncodeToString(sum[:]),
+		Width: cfg.Width, Height: cfg.Height, Bytes: len(data),
+	}, data)
+}
+
+// AddTextAttachment stores a Markdown file (a meeting transcript) for an
+// item. Like an image it starts out unreferenced until the description
+// links it as att:<id>.
+func (c *Core) AddTextAttachment(itemID string, data []byte) (model.Attachment, error) {
+	if err := checkText(data); err != nil {
+		return model.Attachment{}, err
+	}
+	if _, err := c.st.Get(itemID); err != nil {
+		return model.Attachment{}, fmt.Errorf("item %s: %w", itemID, err)
+	}
+	dir := c.attachmentDir()
+	if dir == "" {
+		return model.Attachment{}, errors.New("attachment directory not set")
+	}
+	sum := sha256.Sum256(data)
+	return c.addAttachment(itemID, dir, model.Attachment{
+		ID: ulid.Make().String(), ItemID: itemID, Mime: MimeMarkdown, SHA256: hex.EncodeToString(sum[:]), Bytes: len(data),
+	}, data)
+}
+
+// addAttachment writes the file of a, then its row (stamped now).
+func (c *Core) addAttachment(itemID, dir string, a model.Attachment, data []byte) (model.Attachment, error) {
+	path := filepath.Join(dir, attFile(a.ID, a.Mime))
 	if err := writeFileAtomic(path, data); err != nil {
 		return model.Attachment{}, err
 	}
-	var a model.Attachment
-	err = c.write(func() error {
+	err := c.write(func() error {
 		if _, err := c.st.Get(itemID); err != nil {
 			return fmt.Errorf("item %s: %w", itemID, err)
 		}
 		now := c.now().UTC()
-		a = model.Attachment{
-			ID: id, ItemID: itemID, Mime: "image/webp", SHA256: hex.EncodeToString(sum[:]),
-			Width: cfg.Width, Height: cfg.Height, Bytes: len(data),
-			CreatedAt: now, UpdatedAt: now, UpdatedBy: c.st.DeviceID(), UnreferencedSince: &now,
-		}
+		a.CreatedAt, a.UpdatedAt, a.UpdatedBy, a.UnreferencedSince = now, now, c.st.DeviceID(), &now
 		return c.st.PutAttachment(a)
 	})
 	if err != nil {
@@ -92,6 +132,53 @@ func (c *Core) AddAttachment(itemID string, data []byte) (model.Attachment, erro
 		return model.Attachment{}, err
 	}
 	return a, nil
+}
+
+// checkText validates a text attachment: UTF-8, at most 2 MB.
+func checkText(data []byte) error {
+	if len(data) > maxAttachmentBytes || !utf8.Valid(data) {
+		return ErrNotText
+	}
+	return nil
+}
+
+// SetLocalOnly sets the per-device policy that keeps attachments of some
+// types off the sync (fn reports whether a type stays here); nil syncs all.
+func (c *Core) SetLocalOnly(fn func(mime string) bool) {
+	c.mu.Lock()
+	c.localOnly = fn
+	c.mu.Unlock()
+}
+
+func (c *Core) isLocalOnly(mime string) bool {
+	c.mu.Lock()
+	fn := c.localOnly
+	c.mu.Unlock()
+	return fn != nil && fn(mime)
+}
+
+// RequeueAttachments queues every attachment of a type for push again (the
+// local-only policy for it was just lifted), then notifies listeners so
+// sync runs.
+func (c *Core) RequeueAttachments(mime string) error {
+	if err := c.st.EnqueueAttachments(mime); err != nil {
+		return err
+	}
+	c.changed()
+	return nil
+}
+
+// AttachmentText returns the content of a live text attachment.
+func (c *Core) AttachmentText(id string) (string, error) {
+	path, err := c.AttachmentPath(id)
+	if err != nil {
+		return "", err
+	}
+	if filepath.Ext(path) != ".md" {
+		return "", fmt.Errorf("attachment %s is not text: %w", id, store.ErrNotFound)
+	}
+	b, err := os.ReadFile(path)
+	return string(b), err
 }
 
 // checkWebP validates image bytes: WebP, at most 2 MB.
@@ -183,7 +270,7 @@ func (c *Core) AttachmentPath(id string) (string, error) {
 	if a.Deleted {
 		return "", fmt.Errorf("attachment %s: %w", id, store.ErrNotFound)
 	}
-	path := filepath.Join(c.attachmentDir(), id+".webp")
+	path := filepath.Join(c.attachmentDir(), attFile(id, a.Mime))
 	if _, err := os.Stat(path); err != nil {
 		return "", fmt.Errorf("attachment %s: %w", id, store.ErrNotFound)
 	}
@@ -211,7 +298,7 @@ func (c *Core) SweepAttachments() (int, error) {
 			// Remove the file first; a failed removal leaves the row live so a
 			// later sweep retries it.
 			if dir != "" {
-				if err := os.Remove(filepath.Join(dir, a.ID+".webp")); err != nil && !errors.Is(err, os.ErrNotExist) {
+				if err := os.Remove(filepath.Join(dir, attFile(a.ID, a.Mime))); err != nil && !errors.Is(err, os.ErrNotExist) {
 					errs = append(errs, err)
 					continue
 				}

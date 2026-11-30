@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -147,4 +148,54 @@ func TestDryRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dry run: %v", err)
 	}
+}
+
+// TestDryRunCalendar reads today's and tomorrow's meetings, read-only, and
+// logs counts and timings only. AR_OUTLOOK_DRYRUN=1, like TestDryRun.
+func TestDryRunCalendar(t *testing.T) {
+	if os.Getenv("AR_OUTLOOK_DRYRUN") != "1" {
+		t.Skip("set AR_OUTLOOK_DRYRUN=1 to read the real Outlook (read-only)")
+	}
+	l := time.Now()
+	from := time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, time.Local)
+	f, err := jetDate(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("restrict date format sample: %q", f) // a date, nothing private
+	ctx, cancel := context.WithTimeout(context.Background(), mailwatch.PollTimeout)
+	defer cancel()
+	start := time.Now()
+	ms, err := New().Meetings(ctx, from, from.AddDate(0, 0, 2))
+	if errors.Is(err, mailwatch.ErrNotRunning) {
+		t.Skip("Outlook (classic) is not running (and was not started)")
+	}
+	if err != nil {
+		t.Fatalf("calendar: %v", err)
+	}
+	today, solo, allDay, join, recurringKeys := 0, 0, 0, 0, map[string]int{}
+	for _, m := range ms {
+		if m.Start.Before(from.AddDate(0, 0, 1)) {
+			today++
+		}
+		if m.Solo {
+			solo++
+		}
+		if m.AllDay {
+			allDay++
+		}
+		if m.JoinURL != "" {
+			join++
+		}
+		gid, _, _ := strings.Cut(m.Key, "|")
+		recurringKeys[gid]++
+	}
+	series := 0
+	for _, n := range recurringKeys {
+		if n > 1 {
+			series++
+		}
+	}
+	t.Logf("calendar: %d occurrences in %dms (today %d, solo %d, all-day %d, with a join link %d, series seen twice %d)",
+		len(ms), time.Since(start).Milliseconds(), today, solo, allDay, join, series)
 }

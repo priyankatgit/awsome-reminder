@@ -304,3 +304,44 @@ func (c *Core) SetMailProject(key, tag string) error {
 		return nil
 	})
 }
+
+// SaveCalendarSettings changes the calendar settings: fn edits a copy of
+// the stored ones, which are validated and saved, the shared part stamped
+// when it changed. It is the only writer of Settings.Calendar.
+func (c *Core) SaveCalendarSettings(fn func(*settings.Calendar)) (settings.Calendar, error) {
+	var out settings.Calendar
+	err := c.write(func() error {
+		old, err := c.st.LoadSettings(runtime.GOOS)
+		if err != nil {
+			return err
+		}
+		next := old
+		fn(&next.Calendar)
+		out = next.Calendar
+		if err := next.Calendar.Validate(); err != nil {
+			return err
+		}
+		if next.Calendar == old.Calendar {
+			return errUnchanged
+		}
+		if next.Calendar.Shared() == old.Calendar.Shared() {
+			return c.st.SaveSettings(next)
+		}
+		next.SharedUpdatedAt, next.SharedUpdatedBy = nextStamp(c.now(), old.SharedUpdatedAt), c.st.DeviceID()
+		if err := c.st.SaveSettingsShared(next); err != nil {
+			return err
+		}
+		return c.extendMailChain(old.SharedUpdatedAt, old.SharedUpdatedBy, next.SharedUpdatedAt, next.SharedUpdatedBy)
+	})
+	if err != nil {
+		return settings.Calendar{}, err
+	}
+	return out, nil
+}
+
+// WasNotified reports whether an alert with this key already fired (the
+// meeting heads-ups use the same log as the scheduler).
+func (c *Core) WasNotified(key string) (bool, error) { return c.st.WasNotified(key) }
+
+// MarkNotified records that an alert fired.
+func (c *Core) MarkNotified(key string, at time.Time) error { return c.st.MarkNotified(key, at) }

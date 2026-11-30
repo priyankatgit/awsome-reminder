@@ -776,3 +776,84 @@ html[data-vt] .panel {
     animation: none;
   }
 }
+
+/* Meeting notes: the Transcript section (panel/transcript.ts). */
+.panel-transcript {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+}
+
+.panel-transcript[hidden] {
+  display: none;
+}
+
+.panel-transcript-summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  cursor: pointer;
+  list-style: revert;
+}
+
+.panel-transcript-count {
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+}
+
+.panel-transcript-tools {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin-top: var(--space-2);
+}
+
+.panel-transcript-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.panel-transcript-note:empty {
+  display: none;
+}
+
+.panel-transcript-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 360px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.panel-transcript-line {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: var(--space-2);
+  font-size: var(--text-small);
+  line-height: var(--line-small);
+}
+
+.panel-transcript-time {
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+}
+
+.panel-transcript-who {
+  color: var(--fg-muted);
+  font-weight: var(--weight-medium);
+}
+
+.panel-transcript-line[data-who="me"] .panel-transcript-who {
+  color: var(--accent);
+}
+
+.panel-transcript-text mark {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: inherit;
+  border-radius: 2px;
+}

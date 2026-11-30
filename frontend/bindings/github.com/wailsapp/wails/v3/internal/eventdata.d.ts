@@ -22,6 +22,12 @@ import type * as datamove$0 from "../../../../../awesome-reminder/internal/datam
 import type * as mailwatch$0 from "../../../../../awesome-reminder/internal/mailwatch/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as meeting$0 from "../../../../../awesome-reminder/internal/meeting/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as meetwatch$0 from "../../../../../awesome-reminder/internal/meetwatch/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as push$0 from "../../../../../awesome-reminder/internal/push/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -32,11 +38,13 @@ declare module "@wailsio/runtime" {
         interface CustomEvents {
             "ai:status": ai$0.Status;
             "alerts:show": app$0.AlertCard[] | null;
+            "calendar:status": meetwatch$0.Status;
             "capture:open": void;
             "capture:wake": void;
             "items:changed": void;
             "list:focus": string;
             "mail:status": mailwatch$0.Status;
+            "meeting:status": meeting$0.Status;
             "push:status": push$0.Status;
             "reply:open": app$0.ReplyPrefill;
             "setup:done": app$0.SetupDone;

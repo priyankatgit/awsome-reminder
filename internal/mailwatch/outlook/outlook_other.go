@@ -6,8 +6,10 @@ package outlook
 
 import (
 	"context"
+	"time"
 
 	"awesome-reminder/internal/mailwatch"
+	"awesome-reminder/internal/myday"
 )
 
 // Reader is the COM reader's stand-in off Windows.
@@ -20,3 +22,8 @@ func (*Reader) Poll(context.Context, func(mailwatch.Conn) error) error {
 	return mailwatch.ErrUnsupported
 }
 func (*Reader) Display(context.Context, string) error { return mailwatch.ErrUnsupported }
+
+// Meetings reports mailwatch.ErrUnsupported.
+func (*Reader) Meetings(context.Context, time.Time, time.Time) ([]myday.Meeting, error) {
+	return nil, mailwatch.ErrUnsupported
+}

@@ -86,6 +86,8 @@ func sharedSet(d cloudsync.SharedDoc) bson.D {
 		{Key: "mail_category", Value: d.Shared.Mail.Category}, {Key: "mail_company_domains", Value: strsOut(d.Shared.Mail.CompanyDomains)},
 		{Key: "mail_grace_ms", Value: d.Shared.Mail.Grace.Milliseconds()}, {Key: "mail_rules", Value: mailRulesOut(d.Shared.Mail.Rules)},
 		{Key: "mail_projects", Value: mailProjectsOut(d.Shared.Mail.Projects)},
+		{Key: "cal_heads_up_ms", Value: d.Shared.Calendar.HeadsUp.Milliseconds()}, {Key: "cal_skip_solo", Value: d.Shared.Calendar.SkipSolo},
+		{Key: "cal_morning_brief", Value: d.Shared.Calendar.MorningBrief}, {Key: "cal_my_day_morning", Value: d.Shared.Calendar.MyDayMorning},
 		{Key: "updated_at", Value: dt(d.UpdatedAt)}, {Key: "updated_by", Value: d.UpdatedBy},
 	}
 }
@@ -220,6 +222,7 @@ func decodeShared(r bson.Raw) *cloudsync.SharedDoc {
 				Grace: time.Duration(rInt(r, "mail_grace_ms")) * time.Millisecond,
 				Rules: rMailRules(r), Projects: rMailProjects(r),
 			},
+			Calendar: rCalendar(r),
 		},
 		UpdatedAt: rTimeZero(r, "updated_at"), UpdatedBy: rStr(r, "updated_by"),
 	}

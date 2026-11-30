@@ -443,7 +443,7 @@ func (e *Engine) pushOne(ctx context.Context, en store.OutboxEntry) error {
 		e.logf("sync: dropping outbox entry of unknown kind %q", en.Kind)
 	}
 	switch {
-	case errors.Is(err, core.ErrAttachmentFileMissing), errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, core.ErrAttachmentFileMissing), errors.Is(err, core.ErrAttachmentLocalOnly), errors.Is(err, store.ErrNotFound):
 		e.logf("sync: dropping %s %s: %v", en.Kind, en.ID, err)
 	case err != nil:
 		return fmt.Errorf("push %s %s: %w", en.Kind, en.ID, err)

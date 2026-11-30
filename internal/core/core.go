@@ -42,6 +42,8 @@ type Core struct {
 	mu       sync.Mutex
 	onChange func()
 	attDir   string // guarded by mu
+	// localOnly reports attachment types that never sync (guarded by mu).
+	localOnly func(mime string) bool
 }
 
 // New creates a Core. loc is the user's local zone, used to parse input and
@@ -613,6 +615,7 @@ func (c *Core) SaveSettings(s settings.Settings) (note string, err error) {
 		// copy is never saved, so the form can't revert a change made in
 		// the email section while it was open.
 		s.Mail = old.Mail
+		s.Calendar = old.Calendar // likewise CalendarService's
 		if err := s.Validate(); err != nil {
 			return err
 		}

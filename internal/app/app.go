@@ -111,10 +111,12 @@ func Run(opts Options) error {
 
 	var (
 		win    *wailsWindows
+		meet   *meetingRunner // meeting notes (registerMeeting)
 		tray   *application.SystemTray
 		svc    *Service
 		badges *badgeWiring
-		mail   *MailService // the client email watch (Outlook)
+		mail   *MailService     // the client email watch (Outlook)
+		cal    *CalendarService // the Outlook calendar (My day, heads-ups)
 		// Second-instance requests can arrive before win is assigned below;
 		// they are held until ApplicationStarted.
 		launches launchQueue
@@ -221,10 +223,14 @@ func Run(opts Options) error {
 		cancel()
 		sched.Wait()
 		pushCtl.wait() // the reconciler and the control listener
+		meet.wait()    // stops (and queues) a recording, joins a transcription
 		syncCtl.Stop() // joins the opener and the engine's cycle in flight
 		badges.Stop()  // joins a refresh in flight, closes the taskbar window
 		if mail != nil {
 			mail.wait() // a poll in flight writes to the store
+		}
+		if cal != nil {
+			cal.wait()
 		}
 	}()
 
@@ -272,8 +278,13 @@ func Run(opts Options) error {
 	vs := registerVoice(app, win, lay.Voice())
 	// Reads classic Outlook only while a source is switched on and Outlook
 	// is already running; never starts it.
-	mail = newMailService(c, svc, outlook.New(), func(name string, data any) { emit(name, data) })
+	ol := outlook.New() // the one COM thread, shared by the mail watch and the calendar
+	mail = newMailService(c, svc, ol, func(name string, data any) { emit(name, data) })
+	cal = newCalendarService(c, svc, ol, func(name string, data any) { emit(name, data) })
+	svc.d.Meetings = cal.w // My day's meetings
+	app.RegisterService(application.NewService(cal))
 	app.RegisterService(application.NewService(mail))
+	meet = registerMeeting(app, c, svc, vs.m, lay.Meeting(), func() { badges.StatusChanged() })
 	// Local AI: promise checks and summaries (Settings › AI).
 	_ = registerAI(app, lay.AI(), c.Item)
 	win.onAlertsClosed = svc.alertsClosed
@@ -307,6 +318,7 @@ func Run(opts Options) error {
 		Tray:           wailsBadgeTray{app, tray},
 		Debounce:       badgeDebounce,
 		Sync:           syncCtl.Status,
+		Meeting:        meet.tooltip,
 	})
 
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
@@ -334,6 +346,8 @@ func Run(opts Options) error {
 		syncCtl.Start(ctx)
 		pushCtl.start(ctx)
 		mail.start(ctx)
+		cal.start(ctx)
+		meet.start(ctx)
 		// Bring the export up to date with the database at startup (it may
 		// be missing, or older than changes made by an earlier run).
 		exp.Trigger()

@@ -37,6 +37,12 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "--wake-helper" {
 		os.Exit(wakehelper.Run(os.Args[2:]))
 	}
+	// Meeting capture self-test (manual check): records into the given
+	// folder and writes its report to selftest.txt there (a GUI exe has no
+	// console). It touches no data folder.
+	if len(os.Args) > 1 && os.Args[1] == "--meeting-capture-test" {
+		os.Exit(meetingSelfTest(os.Args[2:]))
+	}
 	args := app.WaitForParent(os.Args[1:])
 	res := paths.Resolve()
 	if res.State != paths.StateReady {

@@ -48,7 +48,10 @@ type badgeDeps struct {
 	Tray           badgeTray
 	Debounce       time.Duration
 	Sync           func() cloudsync.Status // nil = sync off
-	Now            func() time.Time        // nil = time.Now
+	// Meeting is the meeting notes line ("● Transcribing meeting"), shown
+	// ahead of the sync text; nil or "" = none.
+	Meeting func() string
+	Now     func() time.Time // nil = time.Now
 	// NewTicker starts the syncing-animation ticker (nil = time.NewTicker).
 	// The returned func releases it.
 	NewTicker func(d time.Duration) (<-chan time.Time, func())
@@ -192,7 +195,13 @@ func (w *badgeWiring) tooltip(st cloudsync.Status) string {
 	if w.d.ReplyHotkeyErr != nil {
 		replyErr = w.d.ReplyHotkeyErr()
 	}
-	return pendingTooltip(w.shown, syncTooltip(st, now()), w.d.HotkeyErr(), replyErr)
+	syncText := syncTooltip(st, now())
+	if w.d.Meeting != nil {
+		if m := w.d.Meeting(); m != "" {
+			syncText = strings.TrimSuffix(m+" — "+syncText, " — ")
+		}
+	}
+	return pendingTooltip(w.shown, syncText, w.d.HotkeyErr(), replyErr)
 }
 
 // render shows the last count and the current sync status on the tray: the

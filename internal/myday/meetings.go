@@ -33,6 +33,11 @@ type Meeting struct {
 	// JoinURL is the online-meeting link; "" when there is none.
 	JoinURL string `json:"joinUrl"`
 	AllDay  bool   `json:"allDay"`
+	// Solo: an appointment with no one else invited (no heads-up when
+	// Settings › Calendar skips them).
+	Solo bool `json:"solo"`
+	// EntryID opens the appointment in Outlook.
+	EntryID string `json:"entryId"`
 }
 
 // Calendar is what a MeetingsSource read.
