@@ -50,3 +50,14 @@
 - [ ] **L5** App: `MeetingService.Live(session)`, the `meeting:live` event, `transcript:<id>` focus.
 - [ ] **L6** Frontend: live Transcript mode with auto-scroll; card labels and buttons.
 - [ ] **L7** Measurement: greedy Small on the recorded test audio; CPU while live. Then review, merge, the suite, build, push.
+
+## Rulings from the real-audio check
+
+`TestRealLive` feeds the 60 s capture recording (synthetic speech from the speakers; the mic hears it too, like a call without a headset) through the live loop with Base, at twice real time.
+
+10. **Live chunks are at most 8 s** (`voice.ChunkOnSilenceMax`, cut at the quietest point in the last third). With 30 s chunks, continuous speech showed about 38 s late; with 8 s chunks a line shows about 8–12 s after it was said.
+11. **Me waits for Others:** a Me chunk is transcribed only once Others has been read past its end, so the echo guard has the matching Others line to compare with. Without this, an echo was shown before its original.
+12. **The loopback pads to wall-clock time on every tick** (nothing playing delivers no packets), so Others never lags and never holds Me back.
+13. **The live preview always drops whisper's silence phrases** ("Thank you.", "you", …): the mic's echo noise made Base say "Thank you." on stretches over 3 s. The final transcript keeps the usual rule (under 1.5 s of speech).
+
+**Result after the rulings:** 7 Others lines in sentence-sized pieces, 0 echoed Me lines (before: 4 garbled or echoed Me lines).

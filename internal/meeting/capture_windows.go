@@ -276,6 +276,12 @@ func (c *winCapture) loopbackOnce(device string, first *bool, ready chan<- error
 			return nil
 		case <-tick.C:
 		}
+		// Nothing playing delivers no packets: keep the timeline at wall-clock
+		// time (Write pads a gap over 0.5 s), so the live view's Others
+		// stream never lags behind Me's.
+		if err := c.others.Write(time.Now(), nil); err != nil {
+			return err
+		}
 		for {
 			var n uint32
 			if err := acc.GetNextPacketSize(&n); err != nil {

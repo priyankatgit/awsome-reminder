@@ -36,7 +36,6 @@ type Chunk struct {
 const (
 	chunkWindow   = SampleRate * 30 / 1000 // 30 ms RMS windows
 	chunkMax      = 30 * SampleRate
-	chunkCutFrom  = 20 * SampleRate // a long run of speech is cut at its quietest point after this
 	chunkPreRoll  = 300 * SampleRate / 1000
 	chunkHang     = 700 * SampleRate / 1000
 	chunkJoinGap  = 2 * SampleRate // regions closer than this share a chunk
@@ -48,7 +47,13 @@ const (
 
 // ChunkOnSilence splits pcm (16 kHz mono) into chunks of at most 30 s that
 // hold speech, cut at pauses. Silence-only stretches are left out.
-func ChunkOnSilence(pcm []int16) []Chunk {
+func ChunkOnSilence(pcm []int16) []Chunk { return ChunkOnSilenceMax(pcm, chunkMax) }
+
+// ChunkOnSilenceMax is ChunkOnSilence with chunks of at most maxSamples (a
+// long run of speech is cut at its quietest point in its last third): the
+// live meeting view uses short chunks so lines show soon.
+func ChunkOnSilenceMax(pcm []int16, maxSamples int) []Chunk {
+	maxLen, cutFrom := maxSamples, maxSamples*2/3
 	nw := len(pcm) / chunkWindow
 	if nw == 0 {
 		return nil
@@ -112,7 +117,7 @@ func ChunkOnSilence(pcm []int16) []Chunk {
 	}
 	var cur *Chunk
 	for _, r := range regions {
-		if cur != nil && r.start-cur.End <= chunkJoinGap && r.end-cur.Start <= chunkMax {
+		if cur != nil && r.start-cur.End <= chunkJoinGap && r.end-cur.Start <= maxLen {
 			cur.End, cur.SpeechMs = r.end, cur.SpeechMs+r.speechMs
 			continue
 		}
@@ -122,8 +127,8 @@ func ChunkOnSilence(pcm []int16) []Chunk {
 		// A region longer than 30 s is cut at its quietest window between
 		// 20 and 30 s from the chunk's start, repeatedly.
 		start := r.start
-		for r.end-start > chunkMax {
-			lo, hi := (start+chunkCutFrom)/chunkWindow, (start+chunkMax)/chunkWindow
+		for r.end-start > maxLen {
+			lo, hi := (start+cutFrom)/chunkWindow, (start+maxLen)/chunkWindow
 			cut := hi
 			best := math.Inf(1)
 			for w := lo; w < hi && w < nw; w++ {
@@ -131,7 +136,7 @@ func ChunkOnSilence(pcm []int16) []Chunk {
 					best, cut = rms[w], w
 				}
 			}
-			end := min(cut*chunkWindow, start+chunkMax)
+			end := min(cut*chunkWindow, start+maxLen)
 			emit(Chunk{start, end, speechIn(start, end)})
 			start = end
 		}
@@ -381,5 +386,9 @@ func (m *Manager) TranscribeLive(ctx context.Context, pcm []int16, prev string, 
 	if err != nil {
 		return "", err
 	}
-	return DropPromptEcho(DropHallucination(CleanMeetingText(raw), speechMs), speechMs), nil
+	// Without a headset the mic hears the meeting's sound as low noise, which
+	// the small live model reads as "Thank you." whatever its length: in the
+	// preview a known hallucination is always dropped (the final transcript
+	// keeps the usual rule).
+	return DropPromptEcho(DropHallucination(CleanMeetingText(raw), 0), speechMs), nil
 }

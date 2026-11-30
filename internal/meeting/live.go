@@ -70,6 +70,8 @@ const (
 	liveBehind   = 60 * time.Second        // more waiting than this: skip ahead
 	liveCatchUp  = 30 * time.Second        // ... to this much before the end
 	liveEchoNear = 20 * time.Second
+	// liveChunkMax: a long run of speech shows in pieces of at most this.
+	liveChunkMax = 8 * time.Second
 )
 
 // Live transcribes a recording while it goes on.
@@ -119,13 +121,13 @@ func (l *Live) Step(ctx context.Context) error {
 		l.cur, l.prev = map[string]int64{}, map[string]string{}
 	}
 	var jobs []liveChunk
-	for _, s := range []struct {
-		who string
-		b   *LiveBuffer
-	}{{WhoOthers, l.Others}, {WhoMe, l.Me}} {
-		if s.b != nil {
-			jobs = append(jobs, l.ready(s.who, s.b)...)
-		}
+	hold := int64(-1) // Me's chunks wait until Others is read past them
+	if l.Others != nil {
+		jobs = append(jobs, l.ready(WhoOthers, l.Others, -1)...)
+		hold = l.cur[WhoOthers]
+	}
+	if l.Me != nil {
+		jobs = append(jobs, l.ready(WhoMe, l.Me, hold)...)
 	}
 	var lastErr error
 	for _, j := range jobs {
@@ -159,8 +161,9 @@ func (l *Live) Step(ctx context.Context) error {
 }
 
 // ready cuts one stream's waiting audio into the chunks that are done (a
-// pause follows them) and moves its cursor past them, and past silence.
-func (l *Live) ready(who string, b *LiveBuffer) []liveChunk {
+// pause follows them, and they end by hold when hold >= 0) and moves its
+// cursor past them, and past silence.
+func (l *Live) ready(who string, b *LiveBuffer, hold int64) []liveChunk {
 	start, pcm := b.From(l.cur[who])
 	if behind := len(pcm) - int(liveBehind.Seconds())*Rate; behind > 0 {
 		skip := len(pcm) - int(liveCatchUp.Seconds())*Rate
@@ -170,7 +173,10 @@ func (l *Live) ready(who string, b *LiveBuffer) []liveChunk {
 	limit := len(pcm) - int(liveSettle.Seconds()*Rate)
 	var out []liveChunk
 	next := start
-	for _, c := range voice.ChunkOnSilence(pcm) {
+	if hold >= 0 {
+		limit = min(limit, int(hold-start))
+	}
+	for _, c := range voice.ChunkOnSilenceMax(pcm, int(liveChunkMax.Seconds())*Rate) {
 		if c.End > limit {
 			next = start + int64(c.Start) // speech still going on: wait for it
 			l.cur[who] = next
