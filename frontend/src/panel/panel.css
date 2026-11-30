@@ -798,6 +798,16 @@ html[data-vt] .panel {
   list-style: revert;
 }
 
+.panel-transcript-live {
+  color: var(--remind-text);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+}
+
+.panel-transcript-live[hidden] {
+  display: none;
+}
+
 .panel-transcript-count {
   color: var(--fg-muted);
   font-size: var(--text-small);

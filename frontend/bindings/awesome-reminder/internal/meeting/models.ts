@@ -24,6 +24,25 @@ export interface Config {
      * sync transcripts" is its opposite, on by default).
      */
     "syncTranscripts": boolean;
+
+    /**
+     * Live shows a live transcript while the meeting records (the small Base
+     * speech model, a one-time 148 MB download when another is chosen).
+     */
+    "live": boolean;
+}
+
+/**
+ * Line is one line of the merged script.
+ */
+export interface Line {
+    "at": string;
+
+    /**
+     * WhoMe or WhoOthers
+     */
+    "who": string;
+    "text": string;
 }
 
 /**
@@ -66,6 +85,17 @@ export interface Session {
      * noticed (asking) or recording since
      */
     "start": string;
+
+    /**
+     * Phase is what the meeting card says: PhaseRecording, PhaseLive (the
+     * live transcript has lines) or PhaseTranscribing (after the call).
+     */
+    "phase": string;
+
+    /**
+     * ItemID is the meeting task (created when recording starts).
+     */
+    "itemId": string;
 }
 
 /**

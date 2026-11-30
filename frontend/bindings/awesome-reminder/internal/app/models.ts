@@ -3,6 +3,9 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as meeting$0 from "../meeting/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as push$0 from "../push/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -93,6 +96,13 @@ export interface AlertCard {
      * was noticed or started recording.
      */
     "meeting": string;
+
+    /**
+     * Phase is a meeting card's phase (meeting.Phase*); Progress its
+     * transcription percent after the call.
+     */
+    "phase": string;
+    "progress": number;
 }
 
 /**
@@ -134,6 +144,14 @@ export interface FolderOption {
     "path": string;
     "free": number;
     "freeText": string;
+}
+
+/**
+ * MeetingLiveLine is one live transcript line of a session (its task ID).
+ */
+export interface MeetingLiveLine {
+    "session": string;
+    "line": meeting$0.Line;
 }
 
 /**

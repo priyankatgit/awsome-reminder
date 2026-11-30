@@ -14,6 +14,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as meeting$0 from "../meeting/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as voice$0 from "../voice/models.js";
 
 /**
  * Answer answers a meeting's ask card: "transcribe", "skip" or "always".
@@ -23,10 +26,40 @@ export function Answer(session: string, answer: string): $CancellablePromise<voi
 }
 
 /**
+ * CancelLiveModel stops the live model's download.
+ */
+export function CancelLiveModel(): $CancellablePromise<void> {
+    return $Call.ByID(2722754320);
+}
+
+/**
  * Config returns the Meetings settings.
  */
 export function Config(): $CancellablePromise<meeting$0.Config> {
     return $Call.ByID(2714525509);
+}
+
+/**
+ * LiveModel reports the live transcript's model (its download).
+ */
+export function LiveModel(): $CancellablePromise<voice$0.LiveStatus> {
+    return $Call.ByID(8022466);
+}
+
+/**
+ * LiveTranscript is the live transcript of a meeting so far (its session,
+ * which is also its task's ID), in time order; empty once another meeting
+ * has started.
+ */
+export function LiveTranscript(session: string): $CancellablePromise<meeting$0.Line[] | null> {
+    return $Call.ByID(3883001811, session);
+}
+
+/**
+ * Recording is the session being recorded now ("" if none).
+ */
+export function Recording(): $CancellablePromise<string> {
+    return $Call.ByID(1540753762);
 }
 
 /**

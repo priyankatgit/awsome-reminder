@@ -49,6 +49,16 @@ export const ListFocus = "list:focus";
 export const MailStatus = "mail:status";
 
 /**
+ * Name of the custom event "meeting:live".
+ */
+export const MeetingLive = "meeting:live";
+
+/**
+ * Name of the custom event "meeting:live-model".
+ */
+export const MeetingLiveModel = "meeting:live-model";
+
+/**
  * Name of the custom event "meeting:status".
  */
 export const MeetingStatus = "meeting:status";

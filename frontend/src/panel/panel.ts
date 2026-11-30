@@ -332,8 +332,32 @@ async function load(): Promise<boolean> {
   shown = item;
   root.removeAttribute("aria-busy");
   fill(switched);
-  transcript.show(transcriptId);
+  if (transcriptId !== null || !(item.tags ?? []).includes("meeting")) transcript.show(transcriptId);
+  else void showLiveTranscript(item.id, my);
   return true;
+}
+
+/**
+ * A meeting task without its transcript file yet: the live transcript while
+ * it records, or what the live view caught until the file is ready.
+ */
+async function showLiveTranscript(id: string, my: number): Promise<void> {
+  let rec = "";
+  let lines = 0;
+  try {
+    rec = await api.meeting.recording();
+    if (rec !== id) lines = (await api.meeting.liveTranscript(id)).length;
+  } catch {
+    // no backend (plain-browser preview): nothing live
+  }
+  if (my !== loadSeq || openId !== id) return;
+  if (rec === id || lines > 0) transcript.showLive(id, rec === id);
+  else transcript.show(null);
+}
+
+/** Opens the Transcript section of the item on show (the meeting card's Open). */
+export function openTranscript(): void {
+  transcript.open();
 }
 
 function scheduleRefresh(): void {

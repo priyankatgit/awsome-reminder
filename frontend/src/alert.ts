@@ -47,14 +47,24 @@ export function sweepText(people: string[]): string {
   return `${n} ${n === 1 ? "person is" : "people are"} still waiting on you — ${people.join(", ")}`;
 }
 
-/** A meeting card's line: "Transcribe this meeting? · Teams call" or "Transcribing · Teams call". */
+/**
+ * A meeting card's line, saying what really happens: "Transcribe this meeting? · Teams call",
+ * "Recording · Teams call", "Live transcript · Teams call" or, after the call, "Transcribing · Teams call".
+ */
 export function meetingText(c: AlertCard): string {
-  return c.kind === "meeting-ask" ? `Transcribe this meeting? · ${c.text}` : `Transcribing · ${c.text}`;
+  if (c.kind === "meeting-ask") return `Transcribe this meeting? · ${c.text}`;
+  if (c.kind === "meeting-done") return `Transcribing · ${c.text}`;
+  return c.phase === "live" ? `Live transcript · ${c.text}` : `Recording · ${c.text}`;
+}
+
+/** A meeting card kind. */
+export function isMeetingCard(c: AlertCard): boolean {
+  return c.kind === "meeting-ask" || c.kind === "meeting-live" || c.kind === "meeting-done";
 }
 
 /** What the card says: the item's text, or for the sweep, who is waiting. */
 function cardText(c: AlertCard): string {
-  if (c.kind === "meeting-ask" || c.kind === "meeting-live") return meetingText(c);
+  if (isMeetingCard(c)) return meetingText(c);
   return c.kind === "sweep" ? sweepText(c.people) : c.text;
 }
 
@@ -83,6 +93,7 @@ export function whenLabel(c: AlertCard, now: Date): { text: string; state: WhenS
   if (c.kind === "heads-up") return { text: meetingWhen(c, now), state: "soon" };
   if (c.kind === "meeting-ask") return { text: `meeting · ${timeLabel(new Date(c.dueAt), now)}`, state: "meeting" };
   if (c.kind === "meeting-live") return { text: `● recording · ${spanLabel(now.getTime() - new Date(c.dueAt).getTime())}`, state: "meeting" };
+  if (c.kind === "meeting-done") return { text: `transcribing… ${c.progress ?? 0}%`, state: "meeting" };
   const due = new Date(c.dueAt);
   const at = timeLabel(due, now);
   const diff = due.getTime() - now.getTime();
@@ -166,7 +177,7 @@ export function mountAlert(root: HTMLElement): void {
 
     const head = el("div", "alert-head");
     const bell = el("span", "alert-bell");
-    const isMeeting = card.kind === "meeting-ask" || card.kind === "meeting-live";
+    const isMeeting = isMeetingCard(card);
     bell.innerHTML = isMeeting ? icons.video : card.kind === "mail" ? icons.mail : card.kind === "brief" || card.kind === "heads-up" ? icons.calendarDay : card.kind ? icons.reply : icons.bell;
     const when = el("span", "alert-when");
     when.id = `${id}-when`;
@@ -329,7 +340,13 @@ export function mountAlert(root: HTMLElement): void {
           btn("Always for Teams", false, () => api.meeting.answer(session, "always")),
         );
       } else {
-        actions.replaceChildren(btn("Stop", true, () => api.meeting.stop(), icons.stop));
+        // Open shows the task with its (live) transcript; the card stays.
+        const openBtn = el("button", "btn btn-ghost alert-btn");
+        openBtn.type = "button";
+        openBtn.append(el("span", undefined, "Open"));
+        openBtn.addEventListener("click", () => void api.openList(`transcript:${session}`).catch(() => undefined));
+        if (card.kind === "meeting-live") actions.replaceChildren(btn("Stop", true, () => api.meeting.stop(), icons.stop), openBtn);
+        else actions.replaceChildren(openBtn);
       }
       close.setAttribute("aria-label", card.kind === "meeting-ask" ? `Not this one: ${label}` : `Hide: ${label}`);
     }
@@ -450,6 +467,7 @@ export function mountAlert(root: HTMLElement): void {
         v.close.setAttribute("aria-label", `Dismiss: ${label}`);
       }
       v.card = card;
+      v.when.textContent = whenLabel(card, new Date()).text; // a meeting card's progress
       const want: ChildNode | null = prev ? prev.nextSibling : stack.firstChild;
       if (want !== v.node) stack.insertBefore(v.node, want);
       prev = v.node;

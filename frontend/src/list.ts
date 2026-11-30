@@ -21,6 +21,9 @@ import { personLabel } from "./reply-mode";
 import { mountSyncPill } from "./sync-pill";
 import { needsRefetch, showMarkers } from "./sync-status";
 
+/** A list focus that opens a meeting task with its (live) transcript: "transcript:<id>". */
+const TRANSCRIPT_FOCUS = "transcript:";
+
 const REFRESH_DEBOUNCE_MS = 50;
 const RETICK_MS = 60_000; // relative times and the Upcoming horizon move on
 const TOAST_MS = 5_000;
@@ -767,6 +770,22 @@ export function mountList(root: HTMLElement): void {
   function focusItem(id: string): void {
     if (id === MY_DAY_FOCUS) {
       void switchMode("myday");
+      return;
+    }
+    // A meeting card's Open: the task, with its panel and (live) transcript.
+    if (id.startsWith(TRANSCRIPT_FOCUS)) {
+      const itemId = id.slice(TRANSCRIPT_FOCUS.length);
+      const open = () => {
+        showItem(itemId);
+        void openDetails(findRow(itemId)).then(async () => (await loadPanel()).openTranscript());
+      };
+      if (mode === "myday") {
+        void settleEdit().then((ok) => {
+          if (!ok) return;
+          setMode("list", true);
+          open();
+        });
+      } else open();
       return;
     }
     // Opened for an item (an alert's Open): show it in the list, once an

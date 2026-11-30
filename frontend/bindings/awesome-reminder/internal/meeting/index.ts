@@ -7,6 +7,7 @@ export {
 
 export type {
     Config,
+    Line,
     QueueStatus,
     Session,
     Status

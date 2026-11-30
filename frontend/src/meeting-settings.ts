@@ -1,7 +1,7 @@
 // Settings › Meetings: meeting notes (internal/meeting). Like Voice, every
 // control saves at once through MeetingService. The pure helpers are tested;
 // mountMeetingSection draws them.
-import { api, errorText, onMeetingStatus, type MeetingConfig, type MeetingStatus } from "./api";
+import { api, errorText, events, on as onEvent, onMeetingStatus, type LiveModelStatus, type MeetingConfig, type MeetingStatus } from "./api";
 
 export const MEETING_HELP =
   "Notices when a Teams meeting starts and, with your OK, records your microphone and the meeting's sound on this computer, " +
@@ -12,6 +12,23 @@ export const MODE_HELP = {
   always: "Starts by itself in every Teams meeting and shows \"Transcribing\" with a Stop button while it records.",
 } as const;
 export const KEEP_HELP = "Off: the recording is deleted as soon as its transcript is saved.";
+export const LIVE_HELP =
+  "Shows what is said while the meeting goes on, from a small, fast speech model (Base). The first time, it downloads 148 MB unless Base is already your speech model. The full transcript is still made after the call with your chosen model.";
+
+/** The live model's line under the switch, or "" when ready (or off). */
+export function liveModelText(s: LiveModelStatus | null, on: boolean): string {
+  if (!s || !on) return "";
+  const mb = (n: number) => `${Math.round(n / 1e6)} MB`;
+  switch (s.state) {
+    case "installing":
+      return `Downloading the live speech model… ${mb(s.done)} of ${mb(s.total)}`;
+    case "absent":
+      return s.error ? `Download failed: ${s.error} Turn it off and on to try again.` : `Needs a one-time download of ${mb(s.download)}.`;
+    case "unavailable":
+      return "Set up dictation in Settings › Voice first.";
+  }
+  return "";
+}
 export const NOSYNC_HELP = "The meeting task syncs like any other; its transcript stays on this computer.";
 export const UNSUPPORTED = "Meeting notes need Windows: they listen for Teams' audio there.";
 
@@ -52,6 +69,14 @@ const TEMPLATE = `
 </div>
 <div class="field">
   <div class="field-row field-switch">
+    <label class="field-label" for="meeting-live">Live transcript during the call</label>
+    <input class="switch" id="meeting-live" type="checkbox" role="switch" aria-describedby="meeting-live-help meeting-live-model" />
+  </div>
+  <p class="field-help" id="meeting-live-help"></p>
+  <p class="field-help" id="meeting-live-model" role="status" hidden></p>
+</div>
+<div class="field">
+  <div class="field-row field-switch">
     <label class="field-label" for="meeting-keep">Keep audio for 7 days</label>
     <input class="switch" id="meeting-keep" type="checkbox" role="switch" aria-describedby="meeting-keep-help" />
   </div>
@@ -78,6 +103,8 @@ export function mountMeetingSection(host: HTMLElement): void {
   const on = $<HTMLInputElement>("meeting-on");
   const mode = $<HTMLSelectElement>("meeting-mode");
   const keep = $<HTMLInputElement>("meeting-keep");
+  const live = $<HTMLInputElement>("meeting-live");
+  const liveModel = $("meeting-live-model");
   const nosync = $<HTMLInputElement>("meeting-nosync");
   const modeHelp = $("meeting-mode-help");
   const status = $("meeting-status");
@@ -86,9 +113,11 @@ export function mountMeetingSection(host: HTMLElement): void {
   const error = $("meeting-error");
   $("meeting-help").textContent = MEETING_HELP;
   $("meeting-keep-help").textContent = KEEP_HELP;
+  $("meeting-live-help").textContent = LIVE_HELP;
+  let model: LiveModelStatus | null = null;
   $("meeting-nosync-help").textContent = NOSYNC_HELP;
 
-  let cfg: MeetingConfig = { enabled: false, mode: "ask", keepAudio: false, syncTranscripts: false };
+  let cfg: MeetingConfig = { enabled: false, mode: "ask", keepAudio: false, syncTranscripts: false, live: false };
   let last: MeetingStatus | null = null;
 
   const showError = (msg: string) => {
@@ -100,8 +129,12 @@ export function mountMeetingSection(host: HTMLElement): void {
     mode.value = cfg.mode === "always" ? "always" : "ask";
     modeHelp.textContent = MODE_HELP[mode.value as "ask" | "always"];
     keep.checked = cfg.keepAudio;
+    live.checked = cfg.live;
+    const lm = liveModelText(model, cfg.live);
+    liveModel.textContent = lm;
+    liveModel.hidden = lm === "";
     nosync.checked = !cfg.syncTranscripts;
-    for (const c of [mode, keep, nosync]) c.disabled = !cfg.enabled;
+    for (const c of [mode, keep, nosync, live]) c.disabled = !cfg.enabled;
     const text = statusText(last, cfg);
     statusLine.textContent = text;
     status.hidden = text === "";
@@ -124,6 +157,7 @@ export function mountMeetingSection(host: HTMLElement): void {
   on.addEventListener("change", () => void save({ ...cfg, enabled: on.checked }));
   mode.addEventListener("change", () => void save({ ...cfg, mode: mode.value }));
   keep.addEventListener("change", () => void save({ ...cfg, keepAudio: keep.checked }));
+  live.addEventListener("change", () => void save({ ...cfg, live: live.checked }));
   nosync.addEventListener("change", () => void save({ ...cfg, syncTranscripts: !nosync.checked }));
   stop.addEventListener("click", () => {
     api.meeting.stop().catch((err) => showError(errorText(err)));
@@ -136,16 +170,21 @@ export function mountMeetingSection(host: HTMLElement): void {
         const u = $("meeting-unsupported");
         u.textContent = UNSUPPORTED;
         u.hidden = false;
-        for (const c of [on, mode, keep, nosync]) c.disabled = true;
+        for (const c of [on, mode, keep, nosync, live]) c.disabled = true;
         return;
       }
       cfg = await api.meeting.config();
+      model = await api.meeting.liveModel();
       last = await api.meeting.status();
       draw();
     } catch (err) {
       showError(errorText(err));
     }
   })();
+  onEvent<LiveModelStatus>(events.meetingLiveModel, (s) => {
+    model = s;
+    draw();
+  });
   onMeetingStatus((s) => {
     last = s;
     // "Always for Teams" on a card changes the mode: follow it, so the next

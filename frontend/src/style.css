@@ -3643,6 +3643,11 @@ html[data-backdrop="solid"] .alert-app {
 .row-wrote {
   color: var(--fg-muted);
 }
+/* The Outlook actions show only for items from Outlook ([hidden] otherwise; the display below would win). */
+.panel-mail[hidden] {
+  display: none;
+}
+
 .panel-mail {
   display: flex;
   flex-direction: column;

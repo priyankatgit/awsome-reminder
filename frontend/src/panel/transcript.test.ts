@@ -4,12 +4,21 @@ vi.hoisted(() => {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
 });
 
+const liveHandler = vi.hoisted(() => ({ fn: null as ((d: unknown) => void) | null }));
+
 const api = vi.hoisted(() => ({
-  meeting: { transcript: vi.fn(async (_id: string) => "# Meeting: Teams call (Tue 1 Dec, 11:30)\n\n[11:30] Others: Can you send the deck?\n\n[11:32] Me: I'll send the deck by Friday.\n") },
+  meeting: {
+    liveTranscript: vi.fn(async (_s: string) => [{ at: "2026-12-01T18:23:10Z", who: "Others", text: "Shall we start?" }]),
+    transcript: vi.fn(async (_id: string) => "# Meeting: Teams call (Tue 1 Dec, 11:30)\n\n[11:30] Others: Can you send the deck?\n\n[11:32] Me: I'll send the deck by Friday.\n") },
 }));
 
 vi.mock("../api", () => ({
   api,
+  events: { meetingLive: "meeting:live" },
+  on: (_n: string, fn: (d: unknown) => void) => {
+    liveHandler.fn = fn;
+    return () => {};
+  },
   errorText: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
 
@@ -93,5 +102,36 @@ describe("transcript section errors", () => {
     await tick();
     expect(writeText).not.toHaveBeenCalled();
     expect(t.root.querySelector(".panel-transcript-note")!.textContent).toContain("kept on the computer");
+  });
+});
+
+describe("live transcript", () => {
+  it("opens by itself, adds lines as they come, and follows the newest", async () => {
+    const t = mountTranscript();
+    document.body.replaceChildren(t.root);
+    const list = t.root.querySelector<HTMLElement>(".panel-transcript-lines")!;
+    t.showLive("S1", true);
+    await tick();
+    expect((t.root as HTMLDetailsElement).open).toBe(true);
+    expect(t.root.querySelector<HTMLElement>(".panel-transcript-live")!.hidden).toBe(false);
+    expect(t.root.querySelectorAll(".panel-transcript-line").length).toBe(1);
+    expect(t.root.querySelector(".panel-transcript-note")!.textContent).toContain("updates as people speak");
+    // Pretend the list overflows and the reader is at the end: a new line keeps the end in view.
+    Object.defineProperty(list, "scrollHeight", { configurable: true, get: () => 500 });
+    Object.defineProperty(list, "clientHeight", { configurable: true, get: () => 100 });
+    list.scrollTop = 400;
+    liveHandler.fn!({ session: "S1", line: { at: "2026-12-01T18:23:20Z", who: "Me", text: "Yes, let's." } });
+    liveHandler.fn!({ session: "OTHER", line: { at: "2026-12-01T18:23:30Z", who: "Me", text: "not this meeting" } });
+    const lines = Array.from(t.root.querySelectorAll(".panel-transcript-line")).map((li) => li.querySelector(".panel-transcript-text")!.textContent);
+    expect(lines).toEqual(["Shall we start?", "Yes, let's."]);
+    expect(list.scrollTop).toBe(500);
+    // Scrolled up to read: a new line leaves the reader where they are.
+    list.scrollTop = 100;
+    liveHandler.fn!({ session: "S1", line: { at: "2026-12-01T18:23:40Z", who: "Others", text: "Great." } });
+    expect(list.scrollTop).toBe(100);
+    // The call ends: no "● Live" badge, the preview note.
+    t.showLive("S1", false);
+    expect(t.root.querySelector<HTMLElement>(".panel-transcript-live")!.hidden).toBe(true);
+    expect(t.root.querySelector(".panel-transcript-note")!.textContent).toContain("full transcript is on its way");
   });
 });

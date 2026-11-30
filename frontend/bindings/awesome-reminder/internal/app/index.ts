@@ -22,6 +22,7 @@ export type {
     AlertCard,
     DataFolderInfo,
     FolderOption,
+    MeetingLiveLine,
     PushInfo,
     ReplyPrefill,
     SetupDone,

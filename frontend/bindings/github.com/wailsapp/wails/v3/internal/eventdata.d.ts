@@ -44,6 +44,8 @@ declare module "@wailsio/runtime" {
             "items:changed": void;
             "list:focus": string;
             "mail:status": mailwatch$0.Status;
+            "meeting:live": app$0.MeetingLiveLine;
+            "meeting:live-model": voice$0.LiveStatus;
             "meeting:status": meeting$0.Status;
             "push:status": push$0.Status;
             "reply:open": app$0.ReplyPrefill;

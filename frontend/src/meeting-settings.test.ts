@@ -2,11 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MeetingConfig, MeetingStatus } from "./api";
 
 const h = vi.hoisted(() => ({
-  cfg: { enabled: false, mode: "ask", keepAudio: false, syncTranscripts: false } as MeetingConfig,
+  cfg: { enabled: false, mode: "ask", keepAudio: false, syncTranscripts: false, live: false } as MeetingConfig,
   saved: [] as MeetingConfig[],
   supported: true,
   fail: "",
   listener: null as ((s: MeetingStatus) => void) | null,
+  model: null as ((s: unknown) => void) | null,
 }));
 
 const api = vi.hoisted(() => ({
@@ -19,12 +20,18 @@ const api = vi.hoisted(() => ({
       h.saved.push(c);
     }),
     stop: vi.fn(async () => {}),
+    liveModel: async () => ({ state: "absent", download: 148e6, done: 0, total: 0, error: "" }),
   },
 }));
 
 vi.mock("./api", () => ({
   api,
   errorText: (e: unknown) => (e instanceof Error ? e.message : String(e)),
+  events: { meetingLiveModel: "meeting:live-model" },
+  on: (_name: string, fn: (s: unknown) => void) => {
+    h.model = fn;
+    return () => {};
+  },
   onMeetingStatus: (fn: (s: MeetingStatus) => void) => {
     h.listener = fn;
     return () => {};
@@ -52,12 +59,13 @@ async function mount(): Promise<HTMLElement> {
   mountMeetingSection(host);
   await tick();
   await tick();
+  await tick();
   return host;
 }
 
 describe("meeting settings", () => {
   beforeEach(() => {
-    h.cfg = { enabled: false, mode: "ask", keepAudio: false, syncTranscripts: false };
+    h.cfg = { enabled: false, mode: "ask", keepAudio: false, syncTranscripts: false, live: false };
     h.saved = [];
     h.supported = true;
     h.fail = "";
@@ -90,9 +98,9 @@ describe("meeting settings", () => {
     nosync.dispatchEvent(new Event("change"));
     await tick();
     expect(h.saved).toEqual([
-      { enabled: true, mode: "ask", keepAudio: false, syncTranscripts: false },
-      { enabled: true, mode: "always", keepAudio: false, syncTranscripts: false },
-      { enabled: true, mode: "always", keepAudio: false, syncTranscripts: true },
+      { enabled: true, mode: "ask", keepAudio: false, syncTranscripts: false, live: false },
+      { enabled: true, mode: "always", keepAudio: false, syncTranscripts: false, live: false },
+      { enabled: true, mode: "always", keepAudio: false, syncTranscripts: true, live: false },
     ]);
   });
 
@@ -127,7 +135,7 @@ describe("meeting settings", () => {
 });
 
 describe("statusText", () => {
-  const on: MeetingConfig = { enabled: true, mode: "ask", keepAudio: false, syncTranscripts: false };
+  const on: MeetingConfig = { enabled: true, mode: "ask", keepAudio: false, syncTranscripts: false, live: false };
   it("reports the queue", () => {
     expect(statusText(status({ queue: { pending: 1, current: "S1", progress: 40, paused: "" } }), on)).toBe("Transcribing 1 meeting… 40%");
     expect(statusText(status({ queue: { pending: 2, current: "S1", progress: 0, paused: "set up Voice in Settings to transcribe" } }), on)).toBe(
@@ -141,7 +149,7 @@ describe("statusText", () => {
 
 describe("meeting settings follow the card", () => {
   it("Always for Teams chosen on a card is not undone by the next change here", async () => {
-    h.cfg = { enabled: true, mode: "ask", keepAudio: false, syncTranscripts: false };
+    h.cfg = { enabled: true, mode: "ask", keepAudio: false, syncTranscripts: false, live: false };
     h.saved = [];
     h.fail = "";
     document.body.innerHTML = '<section id="s"></section>';
@@ -149,12 +157,40 @@ describe("meeting settings follow the card", () => {
     mountMeetingSection(host);
     await tick();
     await tick();
-    h.listener!(status({ config: { enabled: true, mode: "always", keepAudio: false, syncTranscripts: false } }));
+    h.listener!(status({ config: { enabled: true, mode: "always", keepAudio: false, syncTranscripts: false, live: false } }));
     expect(host.querySelector<HTMLSelectElement>("#meeting-mode")!.value).toBe("always");
     const keep = host.querySelector<HTMLInputElement>("#meeting-keep")!;
     keep.checked = true;
     keep.dispatchEvent(new Event("change"));
     await tick();
-    expect(h.saved.at(-1)).toEqual({ enabled: true, mode: "always", keepAudio: true, syncTranscripts: false });
+    expect(h.saved.at(-1)).toEqual({ enabled: true, mode: "always", keepAudio: true, syncTranscripts: false, live: false });
+  });
+});
+
+describe("live transcript switch", () => {
+  it("turning it on saves live and shows the download", async () => {
+    h.supported = true;
+    h.cfg = { enabled: true, mode: "ask", keepAudio: false, syncTranscripts: false, live: false };
+    h.saved = [];
+    h.fail = "";
+    document.body.innerHTML = '<section id="s"></section>';
+    const host = document.querySelector<HTMLElement>("#s")!;
+    mountMeetingSection(host);
+    await tick();
+    await tick();
+    await tick();
+    const live = host.querySelector<HTMLInputElement>("#meeting-live")!;
+    expect(host.querySelector("#meeting-error")!.textContent).toBe("");
+    expect(host.querySelector<HTMLInputElement>("#meeting-on")!.checked).toBe(true);
+    expect(live.checked).toBe(false);
+    expect(host.querySelector<HTMLElement>("#meeting-live-model")!.hidden).toBe(true);
+    live.checked = true;
+    live.dispatchEvent(new Event("change"));
+    await tick();
+    expect(h.saved.at(-1)).toEqual({ enabled: true, mode: "ask", keepAudio: false, syncTranscripts: false, live: true });
+    h.model!({ state: "installing", download: 0, done: 74e6, total: 148e6, error: "" });
+    expect(host.querySelector("#meeting-live-model")!.textContent).toBe("Downloading the live speech model… 74 MB of 148 MB");
+    h.model!({ state: "ready", download: 0, done: 0, total: 0, error: "" });
+    expect(host.querySelector<HTMLElement>("#meeting-live-model")!.hidden).toBe(true);
   });
 });

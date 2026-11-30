@@ -5,7 +5,8 @@ import "../bindings/events/index.js"; // registers typed event data
 import { AIService, CalendarService, MailService, MeetingService, Service, SetupService, VoiceService } from "../bindings/awesome-reminder/internal/app/index.js";
 import type { Status as GenCalendarStatus } from "../bindings/awesome-reminder/internal/meetwatch/models.js";
 import type { Calendar as GenCalendarSettings } from "../bindings/awesome-reminder/internal/settings/models.js";
-import type { Config as MeetingConfig, Status as GenMeetingStatus } from "../bindings/awesome-reminder/internal/meeting/models.js";
+import type { Config as MeetingConfig, Line as GenMeetingLine, Status as GenMeetingStatus } from "../bindings/awesome-reminder/internal/meeting/models.js";
+import type { LiveStatus as LiveModelStatus } from "../bindings/awesome-reminder/internal/voice/models.js";
 import type { Status as AIStatus } from "../bindings/awesome-reminder/internal/ai/models.js";
 import type { Excluded as MailExcluded, Status as GenMailStatus } from "../bindings/awesome-reminder/internal/mailwatch/models.js";
 import type { Mail as GenMailSettings, MailProject, MailRule } from "../bindings/awesome-reminder/internal/settings/models.js";
@@ -47,7 +48,7 @@ function pcmBase64(pcm: Int16Array): string {
  * "brief" the morning brief, "mail" the client email summary ("5 client emails are waiting on you", internal/app/mail.go),
  * "meeting-ask" / "meeting-live" a meeting card (internal/app/meeting.go).
  */
-export type AlertKind = "" | "nudge" | "sweep" | "brief" | "mail" | "heads-up" | "meeting-ask" | "meeting-live";
+export type AlertKind = "" | "nudge" | "sweep" | "brief" | "mail" | "heads-up" | "meeting-ask" | "meeting-live" | "meeting-done";
 
 /** Settings › Calendar (internal/settings Calendar); headsUp in nanoseconds, 0 = off. */
 export type CalendarSettings = Omit<GenCalendarSettings, "headsUp"> & { headsUp: number };
@@ -133,12 +134,16 @@ function myDay(d: GenDay): MyDay {
  * never null. A sweep card has itemId "" and lists the people replies are
  * owed to.
  */
-export type AlertCard = Omit<GenAlertCard, "tags" | "people" | "kind" | "meeting"> & {
+export type AlertCard = Omit<GenAlertCard, "tags" | "people" | "kind" | "meeting" | "phase" | "progress"> & {
   tags: string[];
   people: string[];
   kind: AlertKind;
-  /** A meeting card's session ID. */
+  /** A meeting card's session ID (also its task's ID). */
   meeting?: string;
+  /** A meeting card's phase: "recording", "live" or "transcribing". */
+  phase?: string;
+  /** After the call: the transcription's percent. */
+  progress?: number;
 };
 
 /** Machine sync state (internal/cloudsync State). */
@@ -397,6 +402,13 @@ export const api = {
     stop: (): Promise<void> => MeetingService.Stop(),
     /** A transcript attachment's Markdown. */
     transcript: (attId: string): Promise<string> => MeetingService.Transcript(attId),
+    /** The live transcript of a meeting so far (its task ID), in time order. */
+    liveTranscript: async (session: string): Promise<MeetingLine[]> => (await MeetingService.LiveTranscript(session)) ?? [],
+    /** The meeting being recorded now ("" if none). */
+    recording: (): Promise<string> => MeetingService.Recording(),
+    /** The live transcript model's download state. */
+    liveModel: (): Promise<LiveModelStatus> => MeetingService.LiveModel(),
+    cancelLiveModel: (): Promise<void> => MeetingService.CancelLiveModel(),
   },
   /** Client email watch, classic Outlook (internal/app/mail.go). */
   mail: {
@@ -444,6 +456,10 @@ export const events = {
   calendarStatus: "calendar:status",
   /** MeetingStatus, whenever the recorder or the transcription queue changes. */
   meetingStatus: "meeting:status",
+  /** MeetingLiveLine: a new live transcript line ({ session, line }). */
+  meetingLive: "meeting:live",
+  /** voice.LiveStatus: the live transcript model's download. */
+  meetingLiveModel: "meeting:live-model",
   setupProgress: "setup:progress",
   setupDone: "setup:done",
 } as const;
@@ -516,3 +532,8 @@ function meetingStatus(s: GenMeetingStatus): MeetingStatus {
 export function onMeetingStatus(cb: (s: MeetingStatus) => void): () => void {
   return on<GenMeetingStatus>(events.meetingStatus, (s) => cb(meetingStatus(s)));
 }
+
+/** One line of a meeting's live transcript (internal/meeting Line). */
+export type MeetingLine = Omit<GenMeetingLine, "at"> & { at: string };
+
+export type { LiveModelStatus };

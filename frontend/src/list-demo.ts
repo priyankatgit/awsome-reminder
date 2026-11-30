@@ -100,6 +100,7 @@ export function installDemo(): void {
         `![canary graph](att:${DEMO_ATT})`,
       ].join("\n"),
     }),
+    item("m2", "Meeting: Sprint review (now)", ["meeting"], 200, { description: "_● Recording · live transcript below_" }),
     item("m1", "Meeting: Teams call (Tue 1 Dec, 11:30)", ["meeting"], 300, {
       description: [
         "**Summary**",
@@ -394,6 +395,25 @@ function installPanelDemo(all: () => Item[], patch: (id: string, p: Partial<Item
       if (url) img.src = url;
     }
   }).observe(document.body, { childList: true, subtree: true });
+  // The demo meeting's live transcript, growing like a call.
+  const demoSay: [string, string][] = [
+    ["Others", "Morning everyone, shall we start with the sprint review?"],
+    ["Me", "Sure. The login fix shipped yesterday."],
+    ["Others", "Great. What about the payment timeout?"],
+    ["Me", "I'll look into the payment timeout today."],
+    ["Others", "Thanks. Let's move the demo to Thursday."],
+  ];
+  const demoLive: { at: string; who: string; text: string }[] = [];
+  let demoT = Date.now() - 5 * 60_000;
+  const sayNext = () => {
+    const [who, text] = demoSay[demoLive.length % demoSay.length];
+    demoT += 20_000;
+    const line = { at: new Date(demoT).toISOString(), who, text };
+    demoLive.push(line);
+    emitLocal(events.meetingLive, { session: "m2", line });
+  };
+  for (let i = 0; i < 3; i++) sayNext();
+  window.setInterval(sayNext, 4000);
   let meetingCfg = { enabled: true, mode: "ask", keepAudio: false, syncTranscripts: false };
   const set = async (id: string, p: Partial<Item>) => {
     get(id);
@@ -423,6 +443,11 @@ function installPanelDemo(all: () => Item[], patch: (id: string, p: Partial<Item
         if (id !== DEMO_TRANSCRIPT) throw new Error("this transcript is kept on the computer that recorded the meeting");
         return DEMO_TRANSCRIPT_MD;
       },
+      // m2 is recording now: its live transcript grows every few seconds.
+      recording: async () => "m2",
+      liveTranscript: async (s: string) => (s === "m2" ? [...demoLive] : []),
+      liveModel: async () => ({ state: "ready", download: 0, done: 0, total: 0, error: "" }),
+      cancelLiveModel: async () => undefined,
     },
     itemDetail: async (id: string) => ({
       item: get(id),
@@ -601,7 +626,8 @@ function installAlertDemo(): void {
     card("sweep|today", "", [], 0, { itemId: "", kind: "sweep", people: ["Priya", "Sam", "Someone"] }),
   ];
   const meetingCards: AlertCard[] = [
-    card("meeting-live:S0", "Sprint review", [], -12, { itemId: "", kind: "meeting-live", meeting: "S0" }),
+    card("meeting-done:S9", "Standup", [], -40, { itemId: "", kind: "meeting-done", meeting: "S9", progress: 40 }),
+    card("meeting-live:m2", "Sprint review", [], -12, { itemId: "", kind: "meeting-live", meeting: "m2", phase: "live" }),
     card("meeting-ask:S1", "Teams call", [], -1, { itemId: "", kind: "meeting-ask", meeting: "S1" }),
   ];
   const mode = new URLSearchParams(location.search).get("demo");

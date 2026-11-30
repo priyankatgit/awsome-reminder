@@ -297,8 +297,8 @@ describe("meeting cards", () => {
     expect(whenLabel(live, now)).toEqual({ text: "● recording · 12 min", state: "meeting" });
     const root = await mount([live]);
     const node = root.querySelector<HTMLElement>(".alert-card")!;
-    expect(node.querySelector(".alert-text")!.textContent).toBe("Transcribing · Teams call");
-    expect(buttons(node).map((b) => b.textContent)).toEqual(["Stop"]);
+    expect(node.querySelector(".alert-text")!.textContent).toBe("Recording · Teams call");
+    expect(buttons(node).map((b) => b.textContent)).toEqual(["Stop", "Open"]);
     buttons(node)[0].click();
     await tick();
     expect(api.meeting.stop).toHaveBeenCalled();
@@ -307,5 +307,26 @@ describe("meeting cards", () => {
     again.querySelector<HTMLButtonElement>(".alert-close")!.click();
     await tick();
     expect(api.dismissAlert).toHaveBeenCalledWith("meeting-live:S1");
+  });
+});
+
+describe("meeting card phases", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("says Live transcript once lines come, and Open shows the task's transcript without closing the card", async () => {
+    const live = card({ key: "meeting-live:S1", itemId: "", kind: "meeting-live", meeting: "S1", text: "Teams call", phase: "live" });
+    const root = await mount([live]);
+    const node = root.querySelector<HTMLElement>(".alert-card")!;
+    expect(node.querySelector(".alert-text")!.textContent).toBe("Live transcript · Teams call");
+    buttons(node)[1].click();
+    await tick();
+    expect(api.openList).toHaveBeenCalledWith("transcript:S1");
+    expect(api.dismissAlert).not.toHaveBeenCalled();
+    expect(root.querySelector(".alert-card")).not.toBeNull();
+  });
+
+  it("after the call reads Transcribing with its progress", () => {
+    const done = card({ key: "meeting-done:S1", itemId: "", kind: "meeting-done", meeting: "S1", text: "Teams call", progress: 40 });
+    expect(whenLabel(done, new Date()).text).toBe("transcribing… 40%");
   });
 });
