@@ -46,7 +46,7 @@ const MIN = 60_000;
 const at = (h: number, m = 0) => new Date(2026, 10, 30, h, m);
 
 function item(id: string, text: string, extra: Partial<Item> = {}): Item {
-  const now = Date.now();
+  const now = at(14).getTime(); // the clock the tests fake, not the real time of day
   return {
     id,
     kind: "reminder",
