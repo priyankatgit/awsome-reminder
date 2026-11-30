@@ -209,3 +209,15 @@ The watcher never reopens a closed item. Moving the email to another folder (oth
   - Deleting, archiving or completing the email clears its item.
   - client-system alerts never appear.
   - No security prompt appears, and Outlook doesn't stutter.
+
+## Ruling, 1 Dec: category emails skip the grace period
+
+The user asked for this after two tagged emails that arrived at 23:03 and 23:43 would only have shown at 13:00 the next working day.
+
+Tagging an email with the category (by hand or with an Outlook rule) is a deliberate "remind me", so `Decide` now treats a category email differently:
+- It is owed as soon as it arrives (`At = Received`), with no grace period and no working-hours count.
+- It also counts when the user is only in Cc.
+- A reply in the conversation still closes it, and a completed Outlook flag still skips it.
+
+Untagged mail from outside the company keeps the grace period. Settings › Email says so in the category help and under "Wait before reminding".
+

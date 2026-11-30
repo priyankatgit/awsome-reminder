@@ -110,6 +110,8 @@ type Verdict struct {
 // Decide is the full owed decision: a client email (category, or outside the
 // company with no exclude rule), addressed to the user in To, with no reply
 // of theirs in the conversation since, and past the grace period at now.
+// An email the user tagged with the category is a deliberate "remind me":
+// it is owed at once, with no grace period, even when they are only in Cc.
 // sentAfter reports a reply in the conversation sent after the given time.
 func (c Config) Decide(h Header, d Details, sentAfter func(conv string, after time.Time) bool, now time.Time) Verdict {
 	sender := strings.ToLower(strings.TrimSpace(d.SenderAddr))
@@ -137,7 +139,7 @@ func (c Config) Decide(h Header, d Details, sentAfter func(conv string, after ti
 			break
 		}
 	}
-	if !direct {
+	if !direct && !byCat {
 		v.Client = false
 		return v
 	}
@@ -145,7 +147,11 @@ func (c Config) Decide(h Header, d Details, sentAfter func(conv string, after ti
 		v.Client = false
 		return v
 	}
-	v.At = c.Hours.Add(h.Received, c.Grace)
+	if byCat {
+		v.At = h.Received // tagged on purpose: no grace period
+	} else {
+		v.At = c.Hours.Add(h.Received, c.Grace)
+	}
 	v.Owed = !v.At.After(now)
 	return v
 }
