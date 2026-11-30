@@ -92,6 +92,7 @@ func (u meetingUI) LiveLine(id string, l meeting.Line) {
 func (u meetingUI) Transcribing(m meeting.Session) {
 	u.svc.showMeetingCard(meetingCard(KindMeetingDone, m))
 }
+func (u meetingUI) Done(id string) { u.svc.dropMeetingCard(KindMeetingDone + ":" + id) }
 func (u meetingUI) Changed(st meeting.Status) {
 	u.emit(EventMeetingStatus, st)
 	u.changed()
@@ -283,8 +284,28 @@ func registerMeeting(app *application.App, c *core.Core, svc *Service, vm *voice
 		Calendar: meetingCalendar(svc),
 		// The live transcript: on in Settings and its model downloaded.
 		Live:      vm,
-		LiveReady: func() bool { return ms.Config().Live && vm.LiveStatus().State == "ready" },
+		// Live is the user's consent to its model: if the file has gone (a
+		// model switch away from Base removes it), it downloads again, and the
+		// next meeting has the live view.
+		LiveReady: func() bool {
+			if !ms.Config().Live {
+				return false
+			}
+			st := vm.LiveStatus()
+			if st.State == "absent" && st.Error == "" {
+				if err := vm.InstallLive(); err != nil {
+					log.Printf("meeting: live model: %v", err)
+				}
+			}
+			return st.State == "ready"
+		},
 	})
+	// Live on but its model gone (removed by a model switch): fetch it again.
+	if ms.cfg.Live && vm.LiveStatus().State == "absent" {
+		if err := vm.InstallLive(); err != nil {
+			log.Printf("meeting: live model: %v", err)
+		}
+	}
 	ms.runner = &meetingRunner{svc: ms}
 	app.RegisterService(application.NewService(ms))
 	return ms.runner

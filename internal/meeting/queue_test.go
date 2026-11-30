@@ -546,3 +546,23 @@ func TestQueueProgressMovesWithinASegment(t *testing.T) {
 		t.Fatalf("last %q", last)
 	}
 }
+
+func TestQueueReplacesTheRecordingLine(t *testing.T) {
+	items := newFakeItems()
+	block := make(chan struct{})
+	w := &fakeWhisper{onCall: func(string) { <-block }}
+	q := NewQueue(QueueConfig{Dir: t.TempDir(), Transcriber: w, Items: items})
+	j := recordJob(t, q, "s1", start, Rate)
+	if err := q.StartTask(&j, true); err != nil {
+		t.Fatal(err)
+	}
+	if d := items.desc["s1"]; d != StatusRecordingLive {
+		t.Fatalf("while recording %q", d)
+	}
+	q.Add(j) // the call ends
+	if d, _, _ := items.Description("s1"); d != ProgressDescription(0) {
+		t.Fatalf("after the call %q", d)
+	}
+	close(block)
+	runUntil(t, q, func() bool { _, err := os.Stat(q.SessionDir("s1")); return os.IsNotExist(err) })
+}

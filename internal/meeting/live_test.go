@@ -131,7 +131,7 @@ func TestIsEcho(t *testing.T) {
 		want bool
 	}{
 		{Line{At: t0.Add(time.Second), Who: WhoMe, Text: "can you send the release notes by thursday"}, true},
-		{Line{At: t0.Add(2 * time.Second), Who: WhoMe, Text: "You send the release notes Thursday."}, true},
+		{Line{At: t0.Add(time.Second), Who: WhoMe, Text: "You send the release notes Thursday."}, true},
 		{Line{At: t0.Add(time.Minute), Who: WhoMe, Text: "Can you send the release notes by Thursday?"}, false}, // too far apart
 		{Line{At: t0.Add(time.Second), Who: WhoMe, Text: "Yes, I'll do it tomorrow."}, false},
 		{Line{At: t0.Add(time.Second), Who: WhoMe, Text: "Sure, by Thursday."}, false}, // too short to tell
@@ -153,5 +153,20 @@ func TestMergeDropsTheEcho(t *testing.T) {
 	}
 	if strings.Join(got, "|") != "Others:Can you send the release notes by Thursday?|Me:Yes, I will send them on Thursday morning." {
 		t.Fatalf("%q", got)
+	}
+}
+
+func TestIsEchoKeepsRealReplies(t *testing.T) {
+	cases := [][2]string{
+		{"What do you think?", "I think we should ship it on Friday, and you know, the team can do the rest after that."},
+		{"Can you do that by Friday?", "Yes I can do that, but only if you can send me the numbers by Thursday."},
+		{"Is that okay with you?", "Yes, that is okay with me, I will take that and get back to you."},
+		{"Can you send the release notes to the client by Thursday?", "Yes, I'll send the release notes by Thursday."},
+	}
+	for _, c := range cases {
+		o := []Line{{At: t0, Who: WhoOthers, Text: c[0]}}
+		if IsEcho(Line{At: t0.Add(3 * time.Second), Who: WhoMe, Text: c[1]}, o) {
+			t.Errorf("reply %q to %q taken for an echo", c[1], c[0])
+		}
 	}
 }

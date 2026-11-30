@@ -42,6 +42,8 @@ type UI interface {
 	LiveLine(id string, l Line)
 	// Transcribing is the card after the call, until the task is filed.
 	Transcribing(s Session)
+	// Done withdraws that card (the task is filed, or will not be).
+	Done(id string)
 	Changed(st Status) // anything changed (tray tooltip, Settings)
 }
 
@@ -363,12 +365,15 @@ func (r *Recorder) stop(now time.Time, reason string) {
 	}
 	j := Job{ID: r.session.ID, Subject: r.subjectForJob(), Start: r.session.Start, End: now, Me: me, Others: others, ItemID: r.session.ItemID}
 	log.Printf("meeting: recording stopped (%s) after %v", reason, now.Sub(r.session.Start).Round(time.Second))
-	if err := r.c.Queue.Add(j); err != nil {
-		log.Printf("meeting: queue: %v", err)
-	}
+	// The card first: a short job can be filed (and its card dropped) before
+	// Add returns.
 	s := r.session
 	s.Phase = PhaseTranscribing
 	r.c.UI.Transcribing(s)
+	if err := r.c.Queue.Add(j); err != nil {
+		log.Printf("meeting: queue: %v", err)
+		r.c.UI.Done(s.ID) // no job will drop it
+	}
 }
 
 // subjectForJob is the session's subject, "" for the default (so the task

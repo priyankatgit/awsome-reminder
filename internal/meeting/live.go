@@ -69,7 +69,7 @@ const (
 	liveSettle   = 1500 * time.Millisecond // a chunk is ready once this much audio follows it
 	liveBehind   = 60 * time.Second        // more waiting than this: skip ahead
 	liveCatchUp  = 30 * time.Second        // ... to this much before the end
-	liveEchoNear = 20 * time.Second
+	liveEchoNear = 1500 * time.Millisecond // an echo starts with its original; a reply after the question
 	// liveChunkMax: a long run of speech shows in pieces of at most this.
 	liveChunkMax = 8 * time.Second
 )
@@ -193,17 +193,46 @@ func (l *Live) ready(who string, b *LiveBuffer, hold int64) []liveChunk {
 	return out
 }
 
-// echoShare is how much of the shorter line must be in the other for a Me
-// line to be the speakers heard by the microphone (ruling 5).
+// echoShare is how much of each line's content words the two must share for
+// a Me line to be the speakers heard by the microphone (ruling 5); lines
+// with fewer content words than echoMinWords are never judged.
 const (
 	echoShare    = 0.6
-	echoMinWords = 4
+	echoMinWords = 3
 )
 
+// stopwords are left out when comparing lines: an answer shares them with
+// any question ("Can you do that?" / "Yes I can do that").
+var stopwords = map[string]bool{}
+
+func init() {
+	for _, w := range strings.Fields(`a an the and or but so if then of to in on at by for with from up about into over
+		i me my we us our you your he him his she her it its they them their this that these those there here
+		is am are was were be been being do does did have has had will would can could shall should may might must
+		not no yes yeah ok okay just also too very really what which who whom whose when where why how all any some
+		as than i'll i'm i've we'll we're you'll you're it's that's let's don't can't won't`) {
+		stopwords[w] = true
+	}
+}
+
+// contentWords is the distinct non-stopwords of s.
+func contentWords(s string) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range words(s) {
+		if !stopwords[w] {
+			out[w] = true
+		}
+	}
+	return out
+}
+
 // IsEcho reports whether a Me line is the meeting's sound picked up by the
-// microphone: most of its words are in an Others line said within ±20 s.
+// microphone: it and an Others line starting within ±1.5 s share most of each
+// other's content words. An answer that echoes a few words of the
+// question ("Can you do that by Friday?" / "Yes, I can do that by Friday,
+// if you send the numbers") is not an echo.
 func IsEcho(me Line, others []Line) bool {
-	mw := words(me.Text)
+	mw := contentWords(me.Text)
 	if len(mw) < echoMinWords {
 		return false
 	}
@@ -211,21 +240,17 @@ func IsEcho(me Line, others []Line) bool {
 		if d := me.At.Sub(o.At); d > liveEchoNear || d < -liveEchoNear {
 			continue
 		}
-		ow := words(o.Text)
+		ow := contentWords(o.Text)
 		if len(ow) < echoMinWords {
 			continue
 		}
-		set := map[string]bool{}
-		for _, w := range ow {
-			set[w] = true
-		}
 		n := 0
-		for _, w := range mw {
-			if set[w] {
+		for w := range mw {
+			if ow[w] {
 				n++
 			}
 		}
-		if float64(n) >= echoShare*float64(min(len(mw), len(ow))) {
+		if float64(n) >= echoShare*float64(len(mw)) && float64(n) >= echoShare*float64(len(ow)) {
 			return true
 		}
 	}

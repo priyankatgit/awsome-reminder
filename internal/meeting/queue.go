@@ -161,6 +161,10 @@ func (q *Queue) Add(j Job) error {
 	if err := q.SaveJob(j); err != nil {
 		return err
 	}
+	// The call is over: the task no longer says "Recording".
+	if j.ItemID != "" && q.c.Items != nil {
+		q.progress(j.ItemID, ProgressDescription(0))
+	}
 	q.Kick()
 	return nil
 }
@@ -308,6 +312,11 @@ func (q *Queue) process(ctx context.Context, j Job) error {
 
 	// The task first, so the user sees the meeting at once. It takes the
 	// job's ID, so a crash before job.json records it cannot make a second.
+	if j.ItemID != "" {
+		// Filed when recording started (or by an earlier attempt): its status
+		// line says where it is now, also after a crash mid-recording.
+		q.progress(j.ItemID, ProgressDescription(j.Progress))
+	}
 	if j.ItemID == "" {
 		id, err := q.c.Items.AddMeetingTask(j.ID, title, []string{Tag}, nil, ProgressDescription(0))
 		if err != nil {

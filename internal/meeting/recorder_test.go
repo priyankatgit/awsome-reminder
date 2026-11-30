@@ -63,6 +63,7 @@ func (u *fakeUI) Live(s Session)            { u.add("live:" + s.Subject) }
 func (u *fakeUI) Unlive(string)             { u.add("unlive") }
 func (u *fakeUI) LiveLine(_ string, l Line) { u.add("line:" + l.Text) }
 func (u *fakeUI) Transcribing(s Session)    { u.add("transcribing:" + s.Subject) }
+func (u *fakeUI) Done(string)               {}
 func (u *fakeUI) Changed(st Status)         { u.mu.Lock(); u.last = st; u.mu.Unlock() }
 
 func TestRecorderStartStopQueuesJob(t *testing.T) {
