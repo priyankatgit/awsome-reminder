@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { attLinkId, renderMarkdown, toggleChecklistLine } from "./markdown";
+import { attLinkId, itemLinkId, renderMarkdown, toggleChecklistLine } from "./markdown";
 
 const ID = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
@@ -139,5 +139,19 @@ describe("transcript links", () => {
     expect(links[0].getAttribute("href")).toBe(`#att-${ID}`);
     expect(attLinkId(links[0].getAttribute("href")!)).toBe(ID);
     expect(attLinkId("#att-nope")).toBeNull();
+  });
+});
+
+describe("item links", () => {
+  it("renders [task](item:<id>) as an in-page link and nothing else", async () => {
+    const ID2 = "01JD00000000000000000000T1";
+    const root = document.createElement("div");
+    root.innerHTML = await renderMarkdown(`- [ ] Send the deck ([task](item:${ID2})) [bad](item:x)`);
+    const links = root.querySelectorAll("a");
+    expect(links.length).toBe(1);
+    expect(links[0].getAttribute("href")).toBe(`#item-${ID2}`);
+    expect(itemLinkId(links[0].getAttribute("href")!)).toBe(ID2);
+    expect(itemLinkId(`#att-${ID2}`)).toBeNull();
+    expect(root.querySelector("input[type=checkbox]")).not.toBeNull();
   });
 });

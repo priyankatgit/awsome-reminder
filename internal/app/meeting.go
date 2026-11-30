@@ -17,6 +17,7 @@ import (
 	"awesome-reminder/internal/meeting"
 	"awesome-reminder/internal/model"
 	"awesome-reminder/internal/myday"
+	"awesome-reminder/internal/parser"
 	"awesome-reminder/internal/store"
 )
 
@@ -248,7 +249,7 @@ func (m *MeetingService) ServiceShutdown() error {
 
 // registerMeeting builds meeting notes on c and binds MeetingService. Its
 // cards go through svc; changed re-renders the tray tooltip.
-func registerMeeting(app *application.App, c *core.Core, svc *Service, transcriber meeting.Transcriber, dir string, changed func()) *meetingRunner {
+func registerMeeting(app *application.App, c *core.Core, svc *Service, transcriber meeting.Transcriber, mai meeting.MeetingAI, dir string, changed func()) *meetingRunner {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		log.Printf("meeting dir: %v", err)
 	}
@@ -257,6 +258,9 @@ func registerMeeting(app *application.App, c *core.Core, svc *Service, transcrib
 	emit := func(name string, data any) { app.Event.Emit(name, data) }
 	ms.queue = meeting.NewQueue(meeting.QueueConfig{
 		Dir: dir, Transcriber: transcriber, Items: meetingItems{c}, Config: ms.Config, Due: meetingDue(c),
+		// Phase 2: summary, action items and decisions from the local AI, or
+		// the promise rules on what the user said when it is not set up.
+		Extractor: &meeting.Extractor{AI: mai, Times: meetingTimes(c)},
 		OnStatus: func(meeting.QueueStatus) {
 			if ms.rec != nil {
 				emit(EventMeetingStatus, ms.rec.Status())
@@ -312,5 +316,28 @@ func meetingCalendar(s *Service) meeting.CalendarInfo {
 		cal := s.meetings(now.Add(-6*time.Hour), now.Add(time.Hour))
 		m, ok := currentMeeting(cal.Meetings, now)
 		return m.Subject, m.End, ok
+	}
+}
+
+// meetingTimes are the time settings due phrases said in a meeting resolve
+// with: a date without a time lands at the end of the working day
+// (Settings › Reminders), and "next week" is the configured day.
+func meetingTimes(c *core.Core) func() parser.Config {
+	return func() parser.Config {
+		s, err := c.Settings()
+		if err != nil {
+			return parser.Config{Loc: time.Local}
+		}
+		cfg := s.ParserConfig(time.Local)
+		eod := parser.Clock{Hour: 17}
+		if h, m, ok := strings.Cut(s.EndOfDay, ":"); ok {
+			if a, err := strconv.Atoi(h); err == nil {
+				if b, err := strconv.Atoi(m); err == nil {
+					eod = parser.Clock{Hour: a, Minute: b}
+				}
+			}
+		}
+		cfg.EndOfDay, cfg.DefaultTime, cfg.NextWeekTime = eod, eod, eod
+		return cfg
 	}
 }

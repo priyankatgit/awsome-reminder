@@ -284,9 +284,11 @@ func Run(opts Options) error {
 	svc.d.Meetings = cal.w // My day's meetings
 	app.RegisterService(application.NewService(cal))
 	app.RegisterService(application.NewService(mail))
-	meet = registerMeeting(app, c, svc, vs.m, lay.Meeting(), func() { badges.StatusChanged() })
-	// Local AI: promise checks and summaries (Settings › AI).
-	_ = registerAI(app, lay.AI(), c.Item)
+	// Local AI: promise checks and summaries (Settings › AI). It is registered
+	// before meeting notes: services shut down in reverse, so a meeting being
+	// summarized stops (and retries next start) before the AI engine does.
+	aiSvc := registerAI(app, lay.AI(), c.Item)
+	meet = registerMeeting(app, c, svc, vs.m, aiSvc.m, lay.Meeting(), func() { badges.StatusChanged() })
 	win.onAlertsClosed = svc.alertsClosed
 	// A settings window closed while recording a hotkey must not leave the
 	// global hotkey released.

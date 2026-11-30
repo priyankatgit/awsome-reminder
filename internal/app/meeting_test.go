@@ -97,3 +97,18 @@ func TestCurrentMeeting(t *testing.T) {
 		t.Fatal("a meeting 2 h away matched")
 	}
 }
+
+func TestMeetingTimesUseEndOfDay(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	c := core.New(st, time.Now, time.Local)
+	s, _ := c.Settings()
+	s.EndOfDay = "18:30"
+	if _, err := c.SaveSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	cfg := meetingTimes(c)()
+	if cfg.EndOfDay.Hour != 18 || cfg.EndOfDay.Minute != 30 || cfg.DefaultTime != cfg.EndOfDay || cfg.Loc == nil {
+		t.Fatalf("%+v", cfg)
+	}
+}

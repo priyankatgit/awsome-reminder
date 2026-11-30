@@ -12,7 +12,7 @@ import { icons } from "../icons";
 import type { Autosaver } from "./autosave";
 import * as fmt from "./format";
 import { ACCEPT, checkImageType, checkInputSize, compressImage } from "./images";
-import { attLinkId, renderMarkdown, toggleChecklistLine } from "./markdown";
+import { attLinkId, itemLinkId, renderMarkdown, toggleChecklistLine } from "./markdown";
 
 export interface EditorOptions {
   /** id of the visible label that names the textarea. */
@@ -271,6 +271,12 @@ export function mountEditor(host: HTMLElement, opts: EditorOptions): Description
       if (att) {
         // A transcript link: the panel opens its Transcript section.
         preview.dispatchEvent(new CustomEvent("transcript:open", { bubbles: true, detail: att }));
+        return;
+      }
+      const item = href ? itemLinkId(href) : null;
+      if (item) {
+        // A meeting's action item, or its meeting task: show it in the list.
+        api.openList(item).then(() => showError(""), (err) => showError(`Couldn't open the task: ${errorText(err)}`));
         return;
       }
       if (href) api.openURL(href).then(() => showError(""), (err) => showError(`Couldn't open the link: ${errorText(err)}`));

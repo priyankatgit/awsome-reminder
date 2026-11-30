@@ -21,6 +21,16 @@ export function attLinkId(href: string): string | null {
   return ATT_HREF.test(href) ? href.slice(5) : null;
 }
 
+// A link to another item (a meeting's action item and its meeting task),
+// `[task](item:<ULID>)`, renders with this in-page href; the panel opens it.
+const ITEM_REF = new RegExp(`^item:(${ULID})$`);
+const ITEM_HREF = new RegExp(`^#item-${ULID}$`);
+
+/** The item ID of an in-page item link's href, or null. */
+export function itemLinkId(href: string): string | null {
+  return ITEM_HREF.test(href) ? href.slice(6) : null;
+}
+
 const ALLOWED_TAGS = [
   "a", "blockquote", "br", "code", "del", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "img", "input",
   "li", "ol", "p", "pre", "strong", "table", "tbody", "td", "th", "thead", "tr", "ul",
@@ -44,6 +54,8 @@ async function load(): Promise<Render> {
       link(token) {
         const att = ATT_REF.exec(token.href);
         if (att) return `<a href="#att-${att[1]}">${this.parser.parseInline(token.tokens)}</a>`;
+        const item = ITEM_REF.exec(token.href);
+        if (item) return `<a href="#item-${item[1]}">${this.parser.parseInline(token.tokens)}</a>`;
         // false falls back to marked's own link renderer
         return SAFE_HREF.test(token.href) ? false : this.parser.parseInline(token.tokens);
       },
@@ -60,7 +72,7 @@ async function load(): Promise<Render> {
   const purify = createDOMPurify(window);
   purify.addHook("uponSanitizeAttribute", (node, data) => {
     const v = data.attrValue.trim();
-    if (data.attrName === "href" && !SAFE_HREF.test(v) && !ATT_HREF.test(v)) data.keepAttr = false;
+    if (data.attrName === "href" && !SAFE_HREF.test(v) && !ATT_HREF.test(v) && !ITEM_HREF.test(v)) data.keepAttr = false;
     if (data.attrName === "src" && !(node.nodeName === "IMG" && ATT_SRC.test(v))) data.keepAttr = false;
     if (data.attrName === "type" && v.toLowerCase() !== "checkbox") data.keepAttr = false;
   });
