@@ -237,3 +237,44 @@ func TestTranscribeLongWaitsForDictation(t *testing.T) {
 		t.Fatalf("cancel: %v", err)
 	}
 }
+
+// greedyFake records whether the greedy path was used.
+type greedyFake struct {
+	longEngine
+	greedy int
+}
+
+func (g *greedyFake) TranscribeGreedy(ctx context.Context, wav []byte, prompt string) (string, error) {
+	g.greedy++
+	return g.longEngine.Transcribe(ctx, wav, prompt)
+}
+
+func TestTranscribeLiveIsGreedyAndLow(t *testing.T) {
+	g := &greedyFake{longEngine: longEngine{texts: []string{" Hello [MUSIC] there. "}}}
+	m := readyManager(t, g, time.Millisecond)
+	text, err := m.TranscribeLive(context.Background(), tone(secs(3), 0.3), "earlier words", 3000)
+	if err != nil || text != "Hello there." {
+		t.Fatalf("%q %v", text, err)
+	}
+	if g.greedy != 1 || len(g.low) == 0 || !g.low[0] || !strings.HasSuffix(g.prompts[0], "earlier words") {
+		t.Fatalf("greedy %d, low %v, prompt %q", g.greedy, g.low, g.prompts)
+	}
+	if text, _ := m.TranscribeLive(context.Background(), tone(100, 0.3), "", 10); text != "" || g.greedy != 1 {
+		t.Fatal("a too-short chunk went to the engine")
+	}
+}
+
+func TestGreedyFieldsKeepTheRest(t *testing.T) {
+	got := map[string]string{}
+	for _, f := range greedyFields {
+		got[f[0]] = f[1]
+	}
+	if got["beam_size"] != "1" || got["best_of"] != "1" || got["language"] != "en" || got["temperature_inc"] != "0.2" {
+		t.Fatalf("%v", got)
+	}
+	for _, f := range decodeFields {
+		if f[0] == "beam_size" && f[1] != "5" {
+			t.Fatal("decodeFields changed")
+		}
+	}
+}

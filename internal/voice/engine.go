@@ -331,6 +331,30 @@ func (s *ServerEngine) Warm(ctx context.Context) error {
 
 // Transcribe sends wav to the server and returns its text.
 func (s *ServerEngine) Transcribe(ctx context.Context, wav []byte, prompt string) (string, error) {
+	return s.transcribe(ctx, wav, prompt, decodeFields)
+}
+
+// greedyFields decode with one beam and one candidate: about 3x faster than
+// decodeFields, for the live meeting view (the final transcript uses beam
+// search). The temperature fallback and the rest stay.
+var greedyFields = func() [][2]string {
+	out := make([][2]string, len(decodeFields))
+	for i, f := range decodeFields {
+		switch f[0] {
+		case "beam_size", "best_of":
+			f[1] = "1"
+		}
+		out[i] = f
+	}
+	return out
+}()
+
+// TranscribeGreedy is Transcribe with greedy decoding (greedyFields).
+func (s *ServerEngine) TranscribeGreedy(ctx context.Context, wav []byte, prompt string) (string, error) {
+	return s.transcribe(ctx, wav, prompt, greedyFields)
+}
+
+func (s *ServerEngine) transcribe(ctx context.Context, wav []byte, prompt string, fields [][2]string) (string, error) {
 	p, err := s.acquire(ctx)
 	if err != nil {
 		return "", err
@@ -347,7 +371,7 @@ func (s *ServerEngine) Transcribe(ctx context.Context, wav []byte, prompt string
 		return "", err
 	}
 	_ = mw.WriteField("response_format", "json")
-	for _, f := range decodeFields {
+	for _, f := range fields {
 		_ = mw.WriteField(f[0], f[1])
 	}
 	if prompt != "" {

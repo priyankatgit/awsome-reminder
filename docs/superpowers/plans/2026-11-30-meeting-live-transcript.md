@@ -14,10 +14,20 @@
    - A chunk is ready when it ends at least 1.5 s before the newest audio (the speaker paused), or when the pending audio has reached 25 s (cut then).
    - Ready chunks are transcribed oldest first, Me and Others interleaved by time, and the cursor moves past them.
    - Pending silence is skipped.
-4. **Speed during the call:** live chunks use greedy decoding (beam 1, best-of 1, sent per request to the same whisper-server and model) at below-normal priority. They wait while the user dictates, like the long transcription does.
-   - A falling-behind guard: when more than 60 s of a stream is waiting, the oldest audio is skipped in the live view (the line "… (skipped to keep up)" marks it).
-   - The final transcript after the call is made again from the WAV files with beam 5. The live view is a preview and the file is the record.
-   - With one model on disk at a time, "Base for live, Small for final" would mean keeping two models; it is not done unless the measurement below says greedy Small cannot keep up.
+4. **Speed during the call: live chunks always use Base with greedy decoding.**
+   - **Measured** (`TestRealLiveSpeed`, 49 s of speech, i7-11850H):
+
+     | Model | Greedy | Beam 5 |
+     |---|---|---|
+     | Large v3 Turbo (the user's model) | 0.76× real time | 0.84× |
+     | Base | 0.06× | 0.09× |
+
+     With both streams talking, Turbo cannot keep up during a call, and it would load the CPU while Teams runs. Base greedy is about 16× faster than real time, so two streams use roughly 12 % of the engine's threads.
+   - **Its own engine:** Base runs in a separate whisper-server with 4 threads at below-normal priority. It exits 30 s after the call. Its model file is in `voice/live/`, outside `models/` (where only the chosen model is kept), and is downloaded once (148 MB) when the user turns on **Live transcript** in Settings › Meetings. When the chosen model is Base itself, its file and engine are used, with no download.
+   - Live chunks wait while the user dictates, like the long transcription.
+   - **Falling behind:** when more than 60 s of a stream is waiting, the live view skips ahead to the last 30 s (logged).
+   - **The final transcript** after the call is made again from the WAV files with the chosen model and beam 5. The live view is a preview; the file is the record.
+   - **Off by default:** Live transcript is off until the user turns it on, because it downloads 148 MB. While it is off, the card says "Recording" and points to the switch.
 5. **Echo guard** (no headset): a Me line whose words overlap an Others line's by 60 % or more (by word count, over the shorter line), within ±20 s, is the speakers heard by the mic, so it is dropped. This applies to both the live view and the final transcript (`Merge`). A real Me line that is a near-copy of what someone just said ("can you send it?" said back) is rare, and the cost of keeping echoes is doubling the whole meeting.
 6. **The live view** is the task's Transcript section in a live mode:
    - it opens by itself when the panel shows the recording meeting;

@@ -331,3 +331,55 @@ func (m *Manager) TranscribeLong(ctx context.Context, wavPath string, onProgress
 	log.Printf("voice: long transcription of %v in %d chunk(s) took %v", total.Round(time.Second), len(chunks), time.Since(start).Round(time.Second))
 	return pieces, nil
 }
+
+// greedyEngine is an engine that can decode greedily (ServerEngine).
+type greedyEngine interface {
+	TranscribeGreedy(ctx context.Context, wav []byte, prompt string) (string, error)
+}
+
+// TranscribeLive transcribes one chunk of a meeting while it is still going
+// on (the live view): 16 kHz mono pcm holding speechMs of speech, prompted
+// with prev (the stream's last text). It decodes greedily, at below-normal
+// priority, and waits while the user dictates, like TranscribeLong. ""
+// means nothing worth showing was said.
+func (m *Manager) TranscribeLive(ctx context.Context, pcm []int16, prev string, speechMs int) (string, error) {
+	if len(pcm) < MinSamples {
+		return "", nil
+	}
+	var (
+		e      Engine
+		prompt string
+	)
+	for {
+		if err := m.waitDictationQuiet(ctx); err != nil {
+			return "", err
+		}
+		var err error
+		if e, err = m.engine(); err != nil {
+			return "", err
+		}
+		m.mu.Lock()
+		if m.dictBusy > 0 {
+			m.mu.Unlock()
+			continue
+		}
+		if p, ok := e.(lowPriority); ok {
+			p.SetLowPriority(true)
+		}
+		prompt = BuildPrompt(m.cfg.Words, prev)
+		m.mu.Unlock()
+		break
+	}
+	wav := EncodeWAV(pcm)
+	var raw string
+	var err error
+	if g, ok := e.(greedyEngine); ok {
+		raw, err = g.TranscribeGreedy(ctx, wav, prompt)
+	} else {
+		raw, err = e.Transcribe(ctx, wav, prompt)
+	}
+	if err != nil {
+		return "", err
+	}
+	return DropPromptEcho(DropHallucination(CleanMeetingText(raw), speechMs), speechMs), nil
+}
