@@ -62,7 +62,7 @@ func TestRealLiveSpeed(t *testing.T) {
 		w := EncodeWAV(pcm[ch.Start:ch.End])
 		audio += samplesDur(ch.End - ch.Start)
 		s := time.Now()
-		if _, err := g.TranscribeGreedy(ctx, w, ""); err != nil {
+		if _, _, err := g.TranscribeGreedy(ctx, w, ""); err != nil {
 			t.Fatal(err)
 		}
 		greedy += time.Since(s)

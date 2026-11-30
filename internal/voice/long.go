@@ -339,15 +339,24 @@ func (m *Manager) TranscribeLong(ctx context.Context, wavPath string, onProgress
 
 // greedyEngine is an engine that can decode greedily (ServerEngine).
 type greedyEngine interface {
-	TranscribeGreedy(ctx context.Context, wav []byte, prompt string) (string, error)
+	TranscribeGreedy(ctx context.Context, wav []byte, prompt string) (string, Confidence, error)
 }
+
+// Below these, a strict live chunk is taken for noise or an echo (see
+// Confidence; meeting live transcript plan, ruling 14).
+const (
+	minLiveLogprob  = -0.3
+	minLiveWordProb = 0.7
+)
 
 // TranscribeLive transcribes one chunk of a meeting while it is still going
 // on (the live view): 16 kHz mono pcm holding speechMs of speech, prompted
 // with prev (the stream's last text). It decodes greedily, at below-normal
 // priority, and waits while the user dictates, like TranscribeLong. ""
-// means nothing worth showing was said.
-func (m *Manager) TranscribeLive(ctx context.Context, pcm []int16, prev string, speechMs int) (string, error) {
+// means nothing worth showing was said. strict (the microphone stream,
+// which hears the meeting's sound without a headset) also drops text whisper
+// was unsure of: that is noise or a quiet echo, not the user speaking.
+func (m *Manager) TranscribeLive(ctx context.Context, pcm []int16, prev string, speechMs int, strict bool) (string, error) {
 	if len(pcm) < MinSamples {
 		return "", nil
 	}
@@ -371,7 +380,7 @@ func (m *Manager) TranscribeLive(ctx context.Context, pcm []int16, prev string, 
 		if p, ok := e.(lowPriority); ok {
 			p.SetLowPriority(true)
 		}
-		prompt = BuildPrompt(m.cfg.Words, prev)
+		prompt = BuildLivePrompt(m.cfg.Words, prev)
 		m.mu.Unlock()
 		break
 	}
@@ -379,7 +388,17 @@ func (m *Manager) TranscribeLive(ctx context.Context, pcm []int16, prev string, 
 	var raw string
 	var err error
 	if g, ok := e.(greedyEngine); ok {
-		raw, err = g.TranscribeGreedy(ctx, wav, prompt)
+		var c Confidence
+		raw, c, err = g.TranscribeGreedy(ctx, wav, prompt)
+		if liveConfHook != nil && err == nil {
+			liveConfHook(raw, c, strict)
+		}
+		if err == nil && strict && (c.Logprob < minLiveLogprob || c.WordProb < minLiveWordProb) {
+			return "", nil
+		}
+		if err == nil && strict && loneWordNoise(raw) {
+			return "", nil
+		}
 	} else {
 		raw, err = e.Transcribe(ctx, wav, prompt)
 	}
@@ -391,4 +410,28 @@ func (m *Manager) TranscribeLive(ctx context.Context, pcm []int16, prev string, 
 	// preview a known hallucination is always dropped (the final transcript
 	// keeps the usual rule).
 	return DropPromptEcho(DropHallucination(CleanMeetingText(raw), 0), speechMs), nil
+}
+
+// The live path relies on the server engine's greedy, scored requests.
+var _ greedyEngine = (*ServerEngine)(nil)
+
+// liveConfHook, when set (tests), sees each live chunk's text and confidence.
+var liveConfHook func(text string, c Confidence, strict bool)
+
+// replyWords are the one-word lines a person really says in a meeting.
+var replyWords = map[string]bool{
+	"yes": true, "yeah": true, "yep": true, "no": true, "nope": true, "sure": true, "okay": true, "ok": true,
+	"right": true, "thanks": true, "great": true, "correct": true, "agreed": true, "exactly": true, "done": true,
+	"perfect": true, "fine": true, "cool": true, "hello": true, "hi": true, "bye": true,
+}
+
+// loneWordNoise reports a one-word line that is not a real reply ("I",
+// "The"): what the live model makes of mic noise even when it is sure.
+func loneWordNoise(raw string) bool {
+	f := strings.Fields(CleanMeetingText(raw))
+	if len(f) != 1 {
+		return false
+	}
+	w := strings.ToLower(strings.Trim(f[0], ".,!?;:'\""))
+	return !replyWords[w]
 }

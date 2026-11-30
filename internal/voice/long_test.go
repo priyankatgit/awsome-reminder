@@ -243,24 +243,26 @@ func TestTranscribeLongWaitsForDictation(t *testing.T) {
 type greedyFake struct {
 	longEngine
 	greedy int
+	conf   Confidence
 }
 
-func (g *greedyFake) TranscribeGreedy(ctx context.Context, wav []byte, prompt string) (string, error) {
+func (g *greedyFake) TranscribeGreedy(ctx context.Context, wav []byte, prompt string) (string, Confidence, error) {
 	g.greedy++
-	return g.longEngine.Transcribe(ctx, wav, prompt)
+	text, err := g.longEngine.Transcribe(ctx, wav, prompt)
+	return text, g.conf, err
 }
 
 func TestTranscribeLiveIsGreedyAndLow(t *testing.T) {
-	g := &greedyFake{longEngine: longEngine{texts: []string{" Hello [MUSIC] there. "}}}
+	g := &greedyFake{longEngine: longEngine{texts: []string{" Hello [MUSIC] there. "}}, conf: Confidence{Logprob: -0.05, WordProb: 0.95}}
 	m := readyManager(t, g, time.Millisecond)
-	text, err := m.TranscribeLive(context.Background(), tone(secs(3), 0.3), "earlier words", 3000)
+	text, err := m.TranscribeLive(context.Background(), tone(secs(3), 0.3), "earlier words", 3000, false)
 	if err != nil || text != "Hello there." {
 		t.Fatalf("%q %v", text, err)
 	}
 	if g.greedy != 1 || len(g.low) == 0 || !g.low[0] || !strings.HasSuffix(g.prompts[0], "earlier words") {
 		t.Fatalf("greedy %d, low %v, prompt %q", g.greedy, g.low, g.prompts)
 	}
-	if text, _ := m.TranscribeLive(context.Background(), tone(100, 0.3), "", 10); text != "" || g.greedy != 1 {
+	if text, _ := m.TranscribeLive(context.Background(), tone(100, 0.3), "", 10, false); text != "" || g.greedy != 1 {
 		t.Fatal("a too-short chunk went to the engine")
 	}
 }
@@ -312,7 +314,7 @@ func TestLiveEngineIsBaseOfItsOwn(t *testing.T) {
 	if st := m.LiveStatus(); st.State != "absent" || st.Download != 3 {
 		t.Fatalf("live %+v", st)
 	}
-	if _, err := m.TranscribeLive(context.Background(), tone(secs(2), 0.3), "", 2000); !errors.Is(err, ErrNotReady) {
+	if _, err := m.TranscribeLive(context.Background(), tone(secs(2), 0.3), "", 2000, false); !errors.Is(err, ErrNotReady) {
 		t.Fatalf("live without its model: %v", err)
 	}
 	// The live model in its own folder (what InstallLive downloads).
@@ -321,7 +323,7 @@ func TestLiveEngineIsBaseOfItsOwn(t *testing.T) {
 	if st := m.LiveStatus(); st.State != "ready" {
 		t.Fatalf("live %+v", st)
 	}
-	text, err := m.TranscribeLive(context.Background(), tone(secs(2), 0.3), "", 2000)
+	text, err := m.TranscribeLive(context.Background(), tone(secs(2), 0.3), "", 2000, false)
 	if err != nil || text != "live words" {
 		t.Fatalf("%q %v", text, err)
 	}
@@ -330,5 +332,29 @@ func TestLiveEngineIsBaseOfItsOwn(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "models", "turbo.bin")); err != nil {
 		t.Fatal("the chosen model was touched")
+	}
+}
+
+func TestTranscribeLiveStrictDropsUnsureText(t *testing.T) {
+	g := &greedyFake{longEngine: longEngine{texts: []string{"I'll see you in the next video.", "I'll see you in the next video.", "I'll send the notes."}}}
+	m := readyManager(t, g, time.Millisecond)
+	g.conf = Confidence{Logprob: -0.47, WordProb: 0.75} // made up from a quiet echo
+	if text, _ := m.TranscribeLive(context.Background(), tone(secs(3), 0.3), "", 3000, true); text != "" {
+		t.Fatalf("strict kept %q", text)
+	}
+	if text, _ := m.TranscribeLive(context.Background(), tone(secs(3), 0.3), "", 3000, false); text == "" {
+		t.Fatal("not strict (the loopback stream) dropped it")
+	}
+	g.conf = Confidence{Logprob: -0.06, WordProb: 0.93} // the user speaking
+	if text, _ := m.TranscribeLive(context.Background(), tone(secs(3), 0.3), "", 3000, true); text != "I'll send the notes." {
+		t.Fatalf("strict dropped real speech: %q", text)
+	}
+}
+
+func TestLoneWordNoise(t *testing.T) {
+	for in, want := range map[string]bool{" I\n": true, "The.": true, "Yes.": false, " Sure!": false, "OK": false, "Send it.": false, "": false} {
+		if got := loneWordNoise(in); got != want {
+			t.Errorf("loneWordNoise(%q) = %v", in, got)
+		}
 	}
 }

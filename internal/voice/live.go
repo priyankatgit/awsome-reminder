@@ -153,7 +153,7 @@ func (m *Manager) liveEngine() (Engine, error) {
 		return e, nil
 	}
 	old := m.liveEng
-	m.liveEng = m.c.NewEngine(s.bin, s.server, EngineConfig{Bin: s.bin, Model: path, Threads: liveThreads, Env: s.env})
+	m.liveEng = m.c.NewEngine(s.bin, s.server, EngineConfig{Bin: s.bin, Model: path, Threads: liveThreads, Env: s.env, AudioCtx: liveAudioCtx})
 	m.liveFor = key
 	e := m.liveEng
 	m.mu.Unlock()
@@ -161,4 +161,14 @@ func (m *Manager) liveEngine() (Engine, error) {
 		old.Close()
 	}
 	return e, nil
+}
+
+// liveAudioCtx sizes the encoder to a live chunk: whisper otherwise pads
+// every request to 30 s, so an 8 s chunk would cost as much as 30 s. It is
+// the chunk's 20 ms frames plus a margin, in steps of 64, at most 1,500
+// (the full 30 s).
+func liveAudioCtx(wavBytes int) int {
+	frames := (wavBytes - 44) / 2 / (SampleRate / 50)
+	n := (frames + 64 + 63) / 64 * 64
+	return min(max(n, 128), 1500)
 }

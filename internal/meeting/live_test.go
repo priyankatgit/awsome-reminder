@@ -28,7 +28,7 @@ type fakeLive struct {
 	text  func(n int) string
 }
 
-func (f *fakeLive) TranscribeLive(_ context.Context, pcm []int16, _ string, _ int) (string, error) {
+func (f *fakeLive) TranscribeLive(_ context.Context, pcm []int16, _ string, _ int, _ bool) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, len(pcm))

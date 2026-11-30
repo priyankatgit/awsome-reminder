@@ -60,7 +60,7 @@ func (b *LiveBuffer) From(off int64) (int64, []int16) {
 
 // LiveTranscriber is the live model (voice.Manager.TranscribeLive).
 type LiveTranscriber interface {
-	TranscribeLive(ctx context.Context, pcm []int16, prev string, speechMs int) (string, error)
+	TranscribeLive(ctx context.Context, pcm []int16, prev string, speechMs int, strict bool) (string, error)
 }
 
 // Live timing (rulings 3 and 4).
@@ -131,7 +131,9 @@ func (l *Live) Step(ctx context.Context) error {
 	}
 	var lastErr error
 	for _, j := range jobs {
-		text, err := l.T.TranscribeLive(ctx, j.pcm, l.prev[j.who], j.speechMs)
+		// Strict for the mic: without a headset it hears the meeting too, and
+		// an unsure line from it is that sound, not the user (ruling 14).
+		text, err := l.T.TranscribeLive(ctx, j.pcm, l.prev[j.who], j.speechMs, j.who == WhoMe)
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()

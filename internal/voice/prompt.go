@@ -110,3 +110,17 @@ func promptKey(s string) string {
 	}, s)
 	return strings.Join(strings.Fields(s), " ")
 }
+
+// BuildLivePrompt is the prompt of a live meeting chunk: "Words I use" and
+// the stream's previous line, without the fixed reminder passage, which the
+// small live model echoes into noise ("Book a cab to …").
+func BuildLivePrompt(words, recent string) string {
+	var parts []string
+	if w := strings.TrimSpace(words); w != "" {
+		parts = append(parts, "Words I use: "+strings.TrimSuffix(w, ".")+".")
+	}
+	if r := lastChars(strings.Join(strings.Fields(recent), " "), maxRecentLen); r != "" {
+		parts = append(parts, r)
+	}
+	return strings.Join(parts, " ")
+}

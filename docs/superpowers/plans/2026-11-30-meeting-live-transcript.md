@@ -61,3 +61,15 @@
 13. **The live preview always drops whisper's silence phrases** ("Thank you.", "you", …): the mic's echo noise made Base say "Thank you." on stretches over 3 s. The final transcript keeps the usual rule (under 1.5 s of speech).
 
 **Result after the rulings:** 7 Others lines in sentence-sized pieces, 0 echoed Me lines (before: 4 garbled or echoed Me lines).
+14. **Mic chunks must be confident** (`TranscribeLive(…, strict)`). Live requests ask for `verbose_json`.
+    - **Measured on the recording:** real speech scored `avg_logprob` about −0.05 with word probability about 0.95. Text made up from the mic's echo noise scored −0.3 to −0.8 and 0.26 to 0.78.
+    - **Rule:** a Me chunk under −0.3 or 0.7 is dropped. The loopback (Others) is clean audio and is not filtered.
+    - **Tried and dropped:** an acoustic check (Me's loudness correlated with Others' at lags up to 600 ms). On the real recording the echo showed no consistent lag (−2.7 s to +2.8 s) and scores were 0.0–0.57, so it caught nothing reliably.
+15. **No fixed passage in live prompts:** live chunks are prompted only with "Words I use" and the stream's previous line (`BuildLivePrompt`). With the dictation passage, Base echoed it into noise ("Book a cab to the end."). In strict mode, a one-word line counts only if it is a real reply (yes, no, sure, okay, thanks, …); noise came out as a confident "I" or "The".
+16. **The encoder is sized to the chunk** (`audio_ctx` = the chunk's 20 ms frames plus a margin): whisper otherwise encodes 30 s for every 8 s chunk. This halved the live engine's CPU.
+
+**Result on the 60 s recording (the mic hears only the speakers: the worst case):**
+- Others: 8 of 8 lines exact.
+- Me: 1 made-up line left (it was 4).
+- Delay: a line shows about 6–8 s after it was said.
+- CPU: the live engine used 60 CPU-seconds for 60 s of meeting, about one core (6 % of the i7-11850H's 16 threads), at below-normal priority. It was 99 s before the encoder sizing.

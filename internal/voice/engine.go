@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,6 +42,9 @@ type EngineConfig struct {
 	Env          []string      // added to the app's environment
 	Idle         time.Duration // ServerEngine: exit after this long unused (default 30 s)
 	StartTimeout time.Duration // ServerEngine: give up loading after this (default 60 s)
+	// AudioCtx, when set, gives the encoder context (in 20 ms frames) for a
+	// greedy request of a WAV of n bytes; 0 keeps the full 30 s.
+	AudioCtx func(wavBytes int) int
 }
 
 const (
@@ -349,56 +353,30 @@ var greedyFields = func() [][2]string {
 	return out
 }()
 
-// TranscribeGreedy is Transcribe with greedy decoding (greedyFields).
-func (s *ServerEngine) TranscribeGreedy(ctx context.Context, wav []byte, prompt string) (string, error) {
-	return s.transcribe(ctx, wav, prompt, greedyFields)
+// Confidence is how sure whisper was of a transcription: the mean log
+// probability of its tokens (avg_logprob over the segments) and the mean
+// probability of its words. Real speech scores about -0.05 and 0.95; text
+// made up from noise or a quiet echo -0.3 to -0.7 and 0.3 to 0.8.
+type Confidence struct {
+	Logprob, WordProb float64
+}
+
+// TranscribeGreedy is Transcribe with greedy decoding (greedyFields), with
+// whisper's confidence.
+func (s *ServerEngine) TranscribeGreedy(ctx context.Context, wav []byte, prompt string) (string, Confidence, error) {
+	fields := greedyFields
+	if s.c.AudioCtx != nil {
+		if n := s.c.AudioCtx(len(wav)); n > 0 {
+			fields = append(slices.Clone(greedyFields), [2]string{"audio_ctx", strconv.Itoa(n)})
+		}
+	}
+	return s.transcribeScored(ctx, wav, prompt, fields)
 }
 
 func (s *ServerEngine) transcribe(ctx context.Context, wav []byte, prompt string, fields [][2]string) (string, error) {
-	p, err := s.acquire(ctx)
+	b, err := s.request(ctx, wav, prompt, "json", fields)
 	if err != nil {
 		return "", err
-	}
-	defer s.release(p)
-
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-	fw, err := mw.CreateFormFile("file", "audio.wav")
-	if err != nil {
-		return "", err
-	}
-	if _, err := fw.Write(wav); err != nil {
-		return "", err
-	}
-	_ = mw.WriteField("response_format", "json")
-	for _, f := range fields {
-		_ = mw.WriteField(f[0], f[1])
-	}
-	if prompt != "" {
-		_ = mw.WriteField("prompt", prompt)
-	}
-	if err := mw.Close(); err != nil {
-		return "", err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.base+"/inference", &body)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		return "", fmt.Errorf("voice: speech engine request failed: %w", err)
-	}
-	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return "", err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("voice: speech engine error (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(b)))
 	}
 	var out struct {
 		Text  string `json:"text"`
@@ -411,6 +389,97 @@ func (s *ServerEngine) transcribe(ctx context.Context, wav []byte, prompt string
 		return "", fmt.Errorf("voice: speech engine error: %s", out.Error)
 	}
 	return out.Text, nil
+}
+
+// transcribeScored is transcribe with the verbose reply, for the confidence.
+func (s *ServerEngine) transcribeScored(ctx context.Context, wav []byte, prompt string, fields [][2]string) (string, Confidence, error) {
+	b, err := s.request(ctx, wav, prompt, "verbose_json", fields)
+	if err != nil {
+		return "", Confidence{}, err
+	}
+	var out struct {
+		Text     string `json:"text"`
+		Error    string `json:"error"`
+		Segments []struct {
+			AvgLogprob float64 `json:"avg_logprob"`
+			Words      []struct {
+				Probability float64 `json:"probability"`
+			} `json:"words"`
+		} `json:"segments"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		return "", Confidence{}, fmt.Errorf("voice: unexpected speech engine reply: %w", err)
+	}
+	if out.Error != "" {
+		return "", Confidence{}, fmt.Errorf("voice: speech engine error: %s", out.Error)
+	}
+	c := Confidence{Logprob: 0, WordProb: 1}
+	var lp, wp float64
+	var nw int
+	for _, sg := range out.Segments {
+		lp += sg.AvgLogprob
+		for _, w := range sg.Words {
+			wp += w.Probability
+			nw++
+		}
+	}
+	if n := len(out.Segments); n > 0 {
+		c.Logprob = lp / float64(n)
+	}
+	if nw > 0 {
+		c.WordProb = wp / float64(nw)
+	}
+	return out.Text, c, nil
+}
+
+// request posts one transcription and returns the reply body.
+func (s *ServerEngine) request(ctx context.Context, wav []byte, prompt, format string, fields [][2]string) ([]byte, error) {
+	p, err := s.acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer s.release(p)
+
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	fw, err := mw.CreateFormFile("file", "audio.wav")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := fw.Write(wav); err != nil {
+		return nil, err
+	}
+	_ = mw.WriteField("response_format", format)
+	for _, f := range fields {
+		_ = mw.WriteField(f[0], f[1])
+	}
+	if prompt != "" {
+		_ = mw.WriteField("prompt", prompt)
+	}
+	if err := mw.Close(); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.base+"/inference", &body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("voice: speech engine request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("voice: speech engine error (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(b)))
+	}
+	return b, nil
 }
 
 // SetLowPriority runs the server below normal priority (a meeting
