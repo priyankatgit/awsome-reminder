@@ -66,6 +66,8 @@ type Config struct {
 	// DictationQuiet is how long TranscribeLong waits after a dictation
 	// (default 20 s).
 	DictationQuiet time.Duration
+	// OnLiveStatus reports the live model's download (LiveStatus).
+	OnLiveStatus func(LiveStatus)
 }
 
 // Manager owns the voice files, the consented install and the engine.
@@ -90,6 +92,13 @@ type Manager struct {
 
 	dictBusy int       // dictations in flight (Warm, Transcribe*)
 	dictLast time.Time // when the last one ended
+
+	liveEng        Engine // the live engine when the chosen model is not Base
+	liveFor        string
+	liveInstalling bool
+	liveCancel     context.CancelFunc
+	liveDone       int64
+	liveErr        string
 }
 
 // NewManager fills in defaults.
@@ -529,10 +538,14 @@ func (m *Manager) transcribeRaw(ctx context.Context, pcmB64, recent string) (str
 func (m *Manager) Close() {
 	m.CancelInstall()
 	m.CancelModelSwitch()
+	m.CancelLive()
 	m.mu.Lock()
-	e := m.eng
+	e, le := m.eng, m.liveEng
 	m.mu.Unlock()
 	if e != nil {
 		e.Close()
+	}
+	if le != nil {
+		le.Close()
 	}
 }

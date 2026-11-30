@@ -3,6 +3,7 @@ package voice
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -276,5 +277,58 @@ func TestGreedyFieldsKeepTheRest(t *testing.T) {
 		if f[0] == "beam_size" && f[1] != "5" {
 			t.Fatal("decodeFields changed")
 		}
+	}
+}
+
+func TestLiveEngineIsBaseOfItsOwn(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "models"), 0o755)
+	os.WriteFile(filepath.Join(dir, "models", "turbo.bin"), []byte("abcd"), 0o644)
+	os.WriteFile(filepath.Join(dir, "voice.json"), []byte(`{"model":"turbo"}`), 0o644)
+	var made []EngineConfig
+	main, live := &longEngine{}, &longEngine{texts: []string{"live words"}}
+	var statuses []LiveStatus
+	m := NewManager(Config{
+		Dir: dir, GOOS: "darwin", GOARCH: "arm64",
+		LookPath:       func(n string) (string, error) { return "/bin/" + n, nil },
+		RuntimeMissing: func() []string { return nil },
+		NewEngine: func(_ string, _ bool, c EngineConfig) Engine {
+			made = append(made, c)
+			if strings.Contains(c.Model, "live") {
+				return live
+			}
+			return main
+		},
+		Models: []ModelSpec{
+			{ID: ModelBase, Label: "Base", File: "base.bin", Asset: Asset{Size: 3}},
+			{ID: "turbo", Label: "Turbo", File: "turbo.bin", Asset: Asset{Size: 4}},
+		},
+		DictationQuiet: time.Millisecond,
+		OnLiveStatus:   func(s LiveStatus) { statuses = append(statuses, s) },
+	})
+	if st := m.Status(); st.State != "ready" || st.Model != "turbo" {
+		t.Fatalf("%+v", st)
+	}
+	if st := m.LiveStatus(); st.State != "absent" || st.Download != 3 {
+		t.Fatalf("live %+v", st)
+	}
+	if _, err := m.TranscribeLive(context.Background(), tone(secs(2), 0.3), "", 2000); !errors.Is(err, ErrNotReady) {
+		t.Fatalf("live without its model: %v", err)
+	}
+	// The live model in its own folder (what InstallLive downloads).
+	os.MkdirAll(filepath.Join(dir, "live"), 0o755)
+	os.WriteFile(filepath.Join(dir, "live", "base.bin"), []byte("abc"), 0o644)
+	if st := m.LiveStatus(); st.State != "ready" {
+		t.Fatalf("live %+v", st)
+	}
+	text, err := m.TranscribeLive(context.Background(), tone(secs(2), 0.3), "", 2000)
+	if err != nil || text != "live words" {
+		t.Fatalf("%q %v", text, err)
+	}
+	if len(made) != 1 || made[0].Threads != liveThreads || filepath.Base(filepath.Dir(made[0].Model)) != "live" {
+		t.Fatalf("engines %+v", made)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "models", "turbo.bin")); err != nil {
+		t.Fatal("the chosen model was touched")
 	}
 }

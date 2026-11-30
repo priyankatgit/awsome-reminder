@@ -355,7 +355,7 @@ func (m *Manager) TranscribeLive(ctx context.Context, pcm []int16, prev string, 
 			return "", err
 		}
 		var err error
-		if e, err = m.engine(); err != nil {
+		if e, err = m.liveEngine(); err != nil {
 			return "", err
 		}
 		m.mu.Lock()
