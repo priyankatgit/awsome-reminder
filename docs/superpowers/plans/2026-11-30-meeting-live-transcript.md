@@ -1,0 +1,42 @@
+# Meeting notes: live transcript, plan and rulings
+
+**Why:** in a real Teams call (30 Nov 2026) the user saw nothing while they spoke. The task was created only after the call, and the card said "Transcribing" while it was only recording. Both streams carried speech-level audio at the same moments: the mic picks up the speakers (no headset), so the other people's words would also show as "Me".
+
+**Goal:**
+- The #meeting task appears in the list as soon as recording starts.
+- A live transcript, refreshed every few seconds, can be opened from the card and from the task. It stays scrolled to the newest line.
+- The card says what is really happening: Recording / Live transcript during the call, Transcribing… after it.
+
+## Rulings
+1. **The task is created when recording starts,** with its final title (`Meeting: Teams call (Tue 1 Dec, 23:53)`, so it never changes) and the meeting's ID. The description is the status line `_● Recording · live transcript_`. Due is the end of day of the start. The queue later finds the task by that ID. Status lines starting `_● Recording` count as ours: they are replaced, and user text below them is kept.
+2. **Live audio comes from the capture itself:** every sample the WAV writers put on the timeline (padding included) also goes to a per-stream `LiveBuffer` (the last 3 minutes, with absolute offsets). The live view and the files therefore share one timeline.
+3. **The live loop** runs every 4 s while recording. For each stream it takes the audio after its cursor and cuts it with `voice.ChunkOnSilence`.
+   - A chunk is ready when it ends at least 1.5 s before the newest audio (the speaker paused), or when the pending audio has reached 25 s (cut then).
+   - Ready chunks are transcribed oldest first, Me and Others interleaved by time, and the cursor moves past them.
+   - Pending silence is skipped.
+4. **Speed during the call:** live chunks use greedy decoding (beam 1, best-of 1, sent per request to the same whisper-server and model) at below-normal priority. They wait while the user dictates, like the long transcription does.
+   - A falling-behind guard: when more than 60 s of a stream is waiting, the oldest audio is skipped in the live view (the line "… (skipped to keep up)" marks it).
+   - The final transcript after the call is made again from the WAV files with beam 5. The live view is a preview and the file is the record.
+   - With one model on disk at a time, "Base for live, Small for final" would mean keeping two models; it is not done unless the measurement below says greedy Small cannot keep up.
+5. **Echo guard** (no headset): a Me line whose words overlap an Others line's by 60 % or more (by word count, over the shorter line), within ±20 s, is the speakers heard by the mic, so it is dropped. This applies to both the live view and the final transcript (`Merge`). A real Me line that is a near-copy of what someone just said ("can you send it?" said back) is rare, and the cost of keeping echoes is doubling the whole meeting.
+6. **The live view** is the task's Transcript section in a live mode:
+   - it opens by itself when the panel shows the recording meeting;
+   - new lines arrive through the `meeting:live` event;
+   - it stays scrolled to the newest line unless the user has scrolled up (as `keepEndInView` does in the capture box);
+   - search and Copy work on the lines so far.
+   - After the call, the section shows "Transcribing…" until the transcript file is attached, then the file.
+7. **Cards:**
+   - During the call: "Recording · Teams call" until the first live line, then "Live transcript · Teams call". The time label reads `● recording · 12 min`. Buttons: **Open** (the list, with the task's panel and live transcript open) and **Stop**.
+   - After the call: a card "Transcribing · Teams call" with `transcribing… 40%` (from the queue) and **Open**. It goes away when the task is filed; × hides it.
+   - The tray line stays "● Transcribing meeting" during the call.
+8. **Opening from the card:** `OpenList("transcript:<id>")` makes the list show the item, open its panel and open the Transcript section.
+9. **Live lines are not saved:** they live in memory for the session and are dropped when the final transcript is filed. A restart mid-call loses the preview, not the recording.
+
+## Tasks
+- [ ] **L1** `voice.Manager.TranscribeLive(ctx, pcm, prev)`, which uses greedy decoding through `ServerEngine.TranscribeWith`.
+- [ ] **L2** `meeting/live.go`: `LiveBuffer`, `Live` (the loop, chunk readiness, skip-ahead, echo guard), with tests using a fake transcriber.
+- [ ] **L3** `EchoFilter` in `Merge`; `SegmentWriter.OnSamples`; the Capturer tap.
+- [ ] **L4** Recorder: task at start (`Queue.StartTask`), the live loop, card states, done card; queue progress to the done card.
+- [ ] **L5** App: `MeetingService.Live(session)`, the `meeting:live` event, `transcript:<id>` focus.
+- [ ] **L6** Frontend: live Transcript mode with auto-scroll; card labels and buttons.
+- [ ] **L7** Measurement: greedy Small on the recorded test audio; CPU while live. Then review, merge, the suite, build, push.
