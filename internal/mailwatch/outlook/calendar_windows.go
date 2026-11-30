@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"syscall"
 	"time"
@@ -28,13 +29,12 @@ const (
 )
 
 var (
-	kernel32             = syscall.NewLazyDLL("kernel32.dll")
-	procGetDateFormatEx  = kernel32.NewProc("GetDateFormatEx")
-	procGetTimeFormatEx  = kernel32.NewProc("GetTimeFormatEx")
-	dateShortDate        = uintptr(1) // DATE_SHORTDATE
-	timeNoSeconds        = uintptr(2) // TIME_NOSECONDS
-	errNoDateFormat      = errors.New("could not format a date for Outlook")
-	errCalendarTruncated = errors.New("calendar read stopped at the occurrence limit")
+	kernel32            = syscall.NewLazyDLL("kernel32.dll")
+	procGetDateFormatEx = kernel32.NewProc("GetDateFormatEx")
+	procGetTimeFormatEx = kernel32.NewProc("GetTimeFormatEx")
+	dateShortDate       = uintptr(1) // DATE_SHORTDATE
+	timeNoSeconds       = uintptr(2) // TIME_NOSECONDS
+	errNoDateFormat     = errors.New("could not format a date for Outlook")
 )
 
 // jetDate writes t (local time) the way Outlook's Restrict reads dates: the
@@ -111,10 +111,11 @@ func (ss *Session) Meetings(from, to time.Time) ([]myday.Meeting, error) {
 		method = "GetNext"
 		if err != nil {
 			s.release()
-			if errors.Is(classify("", err), mailwatch.ErrBlocked) {
-				return nil, mailwatch.ErrBlocked
+			var oe *ole.OleError
+			if errors.As(err, &oe) { // a real COM failure (busy, blocked…), not the end of the list
+				return nil, classify("Items."+method, err)
 			}
-			return out, nil // the end of the list
+			return out, nil // no object: the end of the list
 		}
 		m, keep, stop, err := meeting(&s, appt, to)
 		s.release()
@@ -128,7 +129,8 @@ func (ss *Session) Meetings(from, to time.Time) ([]myday.Meeting, error) {
 			out = append(out, m)
 		}
 	}
-	return out, errCalendarTruncated
+	log.Printf("outlook: calendar read stopped at %d occurrences", maxOccurrences)
+	return out, nil
 }
 
 // meeting reads one appointment. keep is false for declined or cancelled
@@ -149,7 +151,10 @@ func meeting(s *scope, appt *ole.IDispatch, to time.Time) (m myday.Meeting, keep
 	if resp == olResponseDeclined || status == olMeetingCanceled || status == olMeetingReceivedAndCanceled {
 		return m, false, false, nil
 	}
-	gid, _ := str(appt, "GlobalAppointmentID")
+	gid, err := str(appt, "GlobalAppointmentID")
+	if err != nil {
+		return m, false, false, classify("GlobalAppointmentID", err) // a changing key would alert twice
+	}
 	if gid == "" {
 		gid, _ = str(appt, "EntryID")
 	}
@@ -169,7 +174,12 @@ func meeting(s *scope, appt *ole.IDispatch, to time.Time) (m myday.Meeting, keep
 	m.Solo = solo
 	m.JoinURL = JoinURL(m.Location)
 	if m.JoinURL == "" && !m.AllDay {
-		if body, err := str(appt, "Body"); err == nil {
+		body, err := str(appt, "Body")
+		if err != nil {
+			if c := classify("Body", err); errors.Is(c, mailwatch.ErrBlocked) {
+				return m, false, false, c // never prompt again and again
+			}
+		} else {
 			m.JoinURL = JoinURL(strings.ToValidUTF8(body, ""))
 		}
 	}

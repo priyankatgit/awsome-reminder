@@ -2,6 +2,7 @@ package meetwatch
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -17,6 +18,8 @@ type env struct {
 	st       settings.Settings
 	meetings []myday.Meeting
 	running  bool
+	readErr  error
+	stErr    error
 	reads    int
 	notified map[string]bool
 	fired    []HeadsUp
@@ -32,9 +35,17 @@ func newEnv(t *testing.T) *env {
 			if !e.running {
 				return nil, mailwatch.ErrNotRunning
 			}
+			if e.readErr != nil {
+				return nil, e.readErr
+			}
 			return overlapping(e.meetings, from, to), nil
 		},
-		Settings:     func() (settings.Settings, error) { return e.st, nil },
+		Settings: func() (settings.Settings, error) {
+			if e.stErr != nil {
+				return settings.Settings{}, e.stErr
+			}
+			return e.st, nil
+		},
 		Notified:     func(k string) (bool, error) { return e.notified[k], nil },
 		MarkNotified: func(k string, _ time.Time) error { e.notified[k] = true; return nil },
 		Now:          func() time.Time { return e.now },
@@ -179,5 +190,71 @@ func TestStatusCountsToday(t *testing.T) {
 	e.poll()
 	if s := e.w.Status(); s.State != StateWatching || s.Today != 2 {
 		t.Fatalf("status %+v", s)
+	}
+}
+
+func TestBlockedStopsReading(t *testing.T) {
+	e := newEnv(t)
+	e.readErr = mailwatch.ErrBlocked
+	_ = e.w.PollOnce(context.Background())
+	reads := e.reads
+	_ = e.w.PollOnce(context.Background())
+	if e.reads != reads || e.w.Status().State != StateBlocked {
+		t.Fatalf("reads %d status %+v", e.reads, e.w.Status())
+	}
+}
+
+func TestBusyOutlookKeepsTodaysCopyAndStatus(t *testing.T) {
+	e := newEnv(t)
+	e.meeting("a", at(10, 0), 30)
+	e.poll()
+	e.now = e.now.Add(2 * time.Minute)
+	e.readErr = fmt.Errorf("Outlook was busy")
+	cal, _ := e.w.Meetings(context.Background(), at(0, 0), at(0, 0).AddDate(0, 0, 1))
+	if cal.State != myday.CalendarOK || len(cal.Meetings) != 1 {
+		t.Fatalf("busy: %+v", cal)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	e.readErr = context.Canceled
+	_, _ = e.w.Meetings(ctx, at(0, 0), at(0, 0).AddDate(0, 0, 1))
+	if e.w.Status().State != StateWatching {
+		t.Fatalf("a caller's short wait must not change the status: %+v", e.w.Status())
+	}
+}
+
+func TestSettingsErrorKeepsSwitch(t *testing.T) {
+	e := newEnv(t)
+	e.poll()
+	e.stErr = fmt.Errorf("disk busy")
+	if _, on := e.w.settings(); !on {
+		t.Fatal("one failed read keeps the last switch")
+	}
+}
+
+func TestNoHeadsUpFromYesterdaysRead(t *testing.T) {
+	e := newEnv(t)
+	e.meeting("a", at(9, 30).AddDate(0, 0, 1), 30) // tomorrow
+	e.poll()
+	e.running = false // Outlook closed overnight
+	e.now = at(9, 26).AddDate(0, 0, 1)
+	e.w.Check()
+	if len(e.fired) != 0 {
+		t.Fatal("yesterday's copy may be stale: no heads-up from it")
+	}
+}
+
+func TestOffClearsCache(t *testing.T) {
+	e := newEnv(t)
+	e.meeting("a", at(9, 30), 30)
+	e.poll()
+	e.st.Calendar.On = false
+	e.w.settings()
+	e.st.Calendar.On = true
+	e.running = false
+	e.now = at(9, 26)
+	e.w.Check()
+	if len(e.fired) != 0 {
+		t.Fatal("switching off drops the copy")
 	}
 }

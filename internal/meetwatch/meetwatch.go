@@ -38,6 +38,7 @@ const (
 	StateWaiting     = "waiting"  // Outlook (classic) is not running
 	StateWatching    = "watching" // the last read worked
 	StateError       = "error"
+	StateBlocked     = "blocked" // programmatic access refused; stopped for this run
 	StateUnsupported = "unsupported"
 )
 
@@ -80,6 +81,8 @@ type Watcher struct {
 	cacheDay string          // the local date the cache was read on
 	readAt   time.Time       // when the cache was read
 	status   Status
+	lastOn   bool // the switch at the last successful settings read
+	blocked  bool // Outlook refused programmatic access: no more reads this run
 }
 
 // New creates a watcher; Run starts it.
@@ -124,27 +127,65 @@ func (w *Watcher) midnight(t time.Time) time.Time {
 }
 
 // on reports the calendar switch, and the settings.
+// A failed settings read keeps the last known switch, so one bad read
+// doesn't stop the watcher. Turning it off drops the cached meetings.
 func (w *Watcher) settings() (settings.Settings, bool) {
 	st, err := w.d.Settings()
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if err != nil {
-		return st, false
+		return settings.Defaults("windows"), w.lastOn && !w.blocked
 	}
-	return st, st.Calendar.On
+	w.lastOn = st.Calendar.On
+	if !w.lastOn {
+		w.cache, w.cacheDay = nil, ""
+	}
+	return st, w.lastOn && !w.blocked
 }
 
 // PollOnce reads today's and tomorrow's meetings into the cache.
 func (w *Watcher) PollOnce(ctx context.Context) error {
 	if _, on := w.settings(); !on {
-		w.setStatus(func(s *Status) { *s = Status{State: StateOff} })
+		w.mu.Lock()
+		blocked := w.blocked
+		w.mu.Unlock()
+		if !blocked {
+			w.setStatus(func(s *Status) { *s = Status{State: StateOff} })
+		}
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, pollTimeout)
+	rctx, cancel := context.WithTimeout(ctx, pollTimeout)
 	defer cancel()
+	err := w.read(rctx, true)
+	if err != nil && rctx.Err() != nil && ctx.Err() == nil {
+		w.setStatus(func(s *Status) {
+			s.State, s.Error = StateError, "Reading the Outlook calendar took too long; trying again in 5 minutes"
+		})
+	}
+	return err
+}
+
+// read reads today's and tomorrow's meetings into the cache and sets the
+// status. A failure of the caller's own context (My day's short wait while
+// the COM thread is busy) leaves the status alone; without report (My day's
+// reads) leaves the status alone on any other failure too.
+func (w *Watcher) read(ctx context.Context, report bool) error {
 	now := w.d.Now()
 	from := w.midnight(now)
 	start := time.Now()
 	ms, err := w.d.Read(ctx, from, from.AddDate(0, 0, 2))
 	switch {
+	case err != nil && ctx.Err() != nil:
+		return err
+	case err != nil && !report && !errors.Is(err, mailwatch.ErrNotRunning) && !errors.Is(err, mailwatch.ErrBlocked):
+		return err
+	case errors.Is(err, mailwatch.ErrBlocked):
+		w.mu.Lock()
+		w.blocked = true
+		w.mu.Unlock()
+		log.Printf("meetwatch: Outlook blocked programmatic access; stopped until the app restarts")
+		w.setStatus(func(s *Status) { s.State, s.Error = StateBlocked, mailwatch.ErrBlocked.Error() })
+		return err
 	case errors.Is(err, mailwatch.ErrNotRunning):
 		w.setStatus(func(s *Status) { s.State, s.Error = StateWaiting, "" })
 		return err
@@ -201,11 +242,15 @@ func (w *Watcher) Meetings(ctx context.Context, from, to time.Time) (myday.Calen
 	if day == today && now.Sub(at) < fresh {
 		return myday.Calendar{State: myday.CalendarOK, Meetings: overlapping(cached, from, to)}, nil
 	}
-	if err := w.PollOnce(ctx); err != nil {
+	if err := w.read(ctx, false); err != nil {
 		if day != today {
 			cached = nil
 		}
-		return myday.Calendar{State: myday.CalendarOutlookClosed, Meetings: overlapping(cached, from, to)}, nil
+		if errors.Is(err, mailwatch.ErrNotRunning) || len(cached) == 0 && day != today {
+			return myday.Calendar{State: myday.CalendarOutlookClosed, Meetings: overlapping(cached, from, to)}, nil
+		}
+		// Outlook is open but busy (or the wait was short): today's copy stands.
+		return myday.Calendar{State: myday.CalendarOK, Meetings: overlapping(cached, from, to)}, nil
 	}
 	w.mu.Lock()
 	cached = slices.Clone(w.cache)
@@ -231,6 +276,9 @@ func (w *Watcher) due(st settings.Settings, now time.Time) ([]HeadsUp, time.Time
 	}
 	w.mu.Lock()
 	ms := slices.Clone(w.cache)
+	if w.cacheDay != w.midnight(now).Format(time.DateOnly) {
+		ms = nil // yesterday's read of "tomorrow" may be stale: wait for today's
+	}
 	w.mu.Unlock()
 	var fire []HeadsUp
 	var next time.Time
@@ -295,7 +343,12 @@ func (w *Watcher) Run(ctx context.Context) {
 			lastPoll = now
 		} else if !on {
 			lastPoll = time.Time{}
-			w.setStatus(func(s *Status) { *s = Status{State: StateOff} })
+			w.mu.Lock()
+			blocked := w.blocked
+			w.mu.Unlock()
+			if !blocked {
+				w.setStatus(func(s *Status) { *s = Status{State: StateOff} })
+			}
 		}
 		var tick <-chan time.Time
 		var timer *time.Timer

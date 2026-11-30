@@ -49,6 +49,13 @@ func TestMeetingHeadsUpCard(t *testing.T) {
 	if c.Kind != KindMeeting || c.Text != "Sprint review" || c.JoinURL == "" || c.Location != "Room 4" || c.EntryID != "EID1" || c.ItemID != "" {
 		t.Fatalf("card %+v", c)
 	}
+	moved := hu
+	moved.Key = "meet|abc|2"
+	h.svc.showMeeting(moved)
+	if cards := h.svc.PendingAlerts(); len(cards) != 1 || cards[0].Key != "meet|abc|2" {
+		t.Fatalf("rescheduled: %+v", cards)
+	}
+	c = h.svc.PendingAlerts()[0]
 	h.svc.DismissAlert(c.Key)
 	if len(h.svc.PendingAlerts()) != 0 {
 		t.Fatal("dismiss")

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -122,6 +123,9 @@ func (s *Service) showMeeting(h meetwatch.HeadsUp) {
 	if slices.ContainsFunc(q.cards, func(o AlertCard) bool { return o.Key == c.Key }) {
 		return
 	}
+	// A rescheduled meeting's new heads-up replaces its earlier card.
+	same := c.Key[:strings.LastIndex(c.Key, "|")+1]
+	q.cards = slices.DeleteFunc(q.cards, func(o AlertCard) bool { return o.Kind == KindMeeting && strings.HasPrefix(o.Key, same) })
 	q.cards = append(q.cards, c)
 	s.d.Windows.ShowAlerts()
 	s.emitAlertsLocked()

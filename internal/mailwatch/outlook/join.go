@@ -6,10 +6,11 @@ import "regexp"
 // https only.
 var joinRe = regexp.MustCompile(`https://(?:` +
 	`teams\.microsoft\.com/l/meetup-join/[^\s<>"']+|` +
+	`teams\.microsoft\.com/meet/[^\s<>"']+|` +
 	`teams\.live\.com/meet/[^\s<>"']+|` +
 	`(?:[a-z0-9-]+\.)?zoom\.us/j/[^\s<>"']+|` +
 	`meet\.google\.com/[a-z0-9-]+|` +
-	`[a-z0-9-]+\.webex\.com/[^\s<>"']+)`)
+	`(?:[a-z0-9-]+\.)+webex\.com/[^\s<>"']+)`)
 
 // JoinURL returns the first online-meeting link in the given texts (the
 // location first, then the body), or "".
