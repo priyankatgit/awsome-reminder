@@ -316,3 +316,14 @@ These need the user's own classic Outlook. The plan is [my-day-promises](superpo
 | PR4 | Kept | Reply in the same thread: the promise clears as Replied within 5 minutes. A new email to the same person in another thread shows "You wrote to <Name> since" on the row; Done closes it. | |
 | PR5 | Quiet | Outlook doesn't stutter while the first scan reads sent mail (at most 25 emails per check). | |
 | PR6 | With local AI | Settings › AI installed, "Use AI to check promises" on. "I'll look into it" (no date) to a client becomes a promise due in 2 working days, named by the model; "will do, thanks" doesn't. A new email in another thread that sends what was promised clears it as Replied within a few polls. | |
+
+### Meeting notes: live transcript
+
+Plan and measurements: [meeting-live-transcript](superpowers/plans/2026-11-30-meeting-live-transcript.md). Turn on Settings › Meetings › **Live transcript during the call** (it downloads the Base speech model, 148 MB, once, unless Base is your speech model).
+
+| # | Check | How | Windows 11 |
+|---|---|---|---|
+| MN7 | Task at once | Start a Teams call and choose Transcribe: within seconds the list shows "Meeting: Teams call (…)" #meeting, with "● Recording · live transcript below". | |
+| MN8 | Live view | The card says "Recording · Teams call", then "Live transcript · Teams call" once someone has spoken. **Open** shows the task with its Transcript section open; new lines appear a few seconds after they are said and the view stays at the newest line (scroll up to read: it stays put). | |
+| MN9 | Without a headset | With the laptop's speakers and mic, the others' words show as Others only (not again as Me). Your own words show as Me. | |
+| MN10 | After the call | Leave the call: the card becomes "Transcribing · Teams call" with a percent; the task fills in its transcript, summary and action items; the card goes away. Teams audio stayed smooth during the call. | |
