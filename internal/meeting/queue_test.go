@@ -423,7 +423,9 @@ func TestQueueOutcomeErrorRetries(t *testing.T) {
 	}
 	// After maxFails failures: the rules, and the task is filed.
 	runUntil(t, q, func() bool { _, err := os.Stat(q.SessionDir("s1")); return os.IsNotExist(err) })
-	if x.calls != maxFails || !strings.Contains(items.desc["s1"], "From the rules") {
+	// maxFails counted attempts; one more is possible when the first
+	// runUntil cancels the queue mid-call (a cancelled attempt isn't counted).
+	if x.calls < maxFails || x.calls > maxFails+1 || !strings.Contains(items.desc["s1"], "From the rules") {
 		t.Fatalf("%d attempts, description %q", x.calls, items.desc["s1"])
 	}
 }
