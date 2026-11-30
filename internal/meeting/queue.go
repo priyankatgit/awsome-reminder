@@ -119,7 +119,7 @@ type QueueConfig struct {
 	OnStatus func(QueueStatus)
 	// OnFiled is told when a job is done (filed, or dropped with its task).
 	OnFiled func(id string)
-	Retry    time.Duration // wait after a failed attempt (default 2 min)
+	Retry   time.Duration // wait after a failed attempt (default 2 min)
 }
 
 // Queue transcribes recorded meetings one at a time, oldest first, and

@@ -34,10 +34,10 @@ const (
 
 // UI shows the meeting cards (the alert window, in the app).
 type UI interface {
-	Ask(s Session)     // "Transcribe this meeting?"
-	Unask(id string)   // withdraw it
-	Live(s Session)    // the card while recording (again when Phase changes)
-	Unlive(id string)  // recording over
+	Ask(s Session)    // "Transcribe this meeting?"
+	Unask(id string)  // withdraw it
+	Live(s Session)   // the card while recording (again when Phase changes)
+	Unlive(id string) // recording over
 	// LiveLine is a new line of the live transcript.
 	LiveLine(id string, l Line)
 	// Transcribing is the card after the call, until the task is filed.
@@ -295,7 +295,9 @@ func (r *Recorder) start(now time.Time) {
 
 	r.liveMu.Lock()
 	r.liveLines, r.liveFor, r.liveOn = nil, r.session.ID, true
-	if lc, ok := c.(interface{ Live() (*LiveBuffer, *LiveBuffer) }); ok && live {
+	if lc, ok := c.(interface {
+		Live() (*LiveBuffer, *LiveBuffer)
+	}); ok && live {
 		ctx, cancel := context.WithCancel(context.Background())
 		r.liveCancel = cancel
 		me, others := lc.Live()
