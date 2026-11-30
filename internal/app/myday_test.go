@@ -165,10 +165,9 @@ func TestBriefUsesTheDaySummary(t *testing.T) {
 		return "You have one task due at 16:00.", nil
 	})
 	h.svc.showAlerts([]scheduler.Alert{briefAlert("2026-11-30")})
-	cards := waitCards(t, h, "the brief", func(c []AlertCard) bool { return len(c) == 1 })
-	if cards[0].Text != "You have one task due at 16:00." {
-		t.Fatalf("text %q", cards[0].Text)
-	}
+	// Under heavy load the 200 ms wait may pass first: the summary then
+	// replaces the counts, so either way the card ends with it.
+	waitCards(t, h, "the summary", func(c []AlertCard) bool { return len(c) == 1 && c[0].Text == "You have one task due at 16:00." })
 	if len(got) < 2 || got[0] != "now 10:00" || got[1] != "due 16:00: send the report" {
 		t.Fatalf("lines %q", got)
 	}
@@ -216,7 +215,7 @@ func TestBriefDoesNotHoldOtherCards(t *testing.T) {
 	item := scheduler.Alert{Key: it.ID + "|due", ItemID: it.ID, Text: it.Text, DueAt: *it.DueAt}
 	start := time.Now()
 	h.svc.showAlerts([]scheduler.Alert{briefAlert("2026-11-30"), item})
-	if d := time.Since(start); d > 100*time.Millisecond {
+	if d := time.Since(start); d > time.Second { // store reads only; the summary would block 2 s
 		t.Fatalf("showAlerts blocked for %v", d)
 	}
 	if got := keys(h.svc.PendingAlerts()); len(got) != 1 || got[0] != it.ID+"|due" {
@@ -224,4 +223,29 @@ func TestBriefDoesNotHoldOtherCards(t *testing.T) {
 	}
 	close(release) // the brief lands next to it
 	waitCards(t, h, "the brief", func(c []AlertCard) bool { return len(c) == 2 })
+}
+
+func TestBriefStopsAtShutdown(t *testing.T) {
+	started := make(chan struct{})
+	h := briefWithAI(t, func(ctx context.Context, _ []string) (string, error) {
+		close(started)
+		<-ctx.Done()
+		return "", ctx.Err()
+	})
+	life, quit := context.WithCancel(context.Background())
+	h.svc.d.Life = life
+	briefWait = time.Minute // quitting comes first, whatever the load (restored by briefWithAI)
+	h.svc.showAlerts([]scheduler.Alert{briefAlert("2026-11-30")})
+	<-started
+	quit()
+	done := make(chan struct{})
+	go func() { h.svc.waitBriefs(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("waitBriefs did not return after shutdown")
+	}
+	if n := len(h.svc.PendingAlerts()); n != 0 || h.win.alertsShown != 0 {
+		t.Fatalf("a brief was shown while quitting: %d cards, %d shows", n, h.win.alertsShown)
+	}
 }

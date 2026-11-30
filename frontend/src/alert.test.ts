@@ -7,7 +7,7 @@ const h = vi.hoisted(() => {
     observe(): void {}
     disconnect(): void {}
   };
-  return { queue: [] as unknown[] };
+  return { queue: [] as unknown[], show: (_q: unknown) => {} };
 });
 
 const api = vi.hoisted(() => ({
@@ -33,7 +33,10 @@ vi.mock("./api", () => ({
   api,
   errorText: (e: unknown) => (e instanceof Error ? e.message : String(e)),
   events: { alertsShow: "alerts:show" },
-  on: () => () => {},
+  on: (name: string, cb: (q: unknown) => void) => {
+    if (name === "alerts:show") h.show = cb;
+    return () => {};
+  },
 }));
 
 import { mountAlert, whenLabel } from "./alert";
@@ -198,6 +201,19 @@ describe("morning brief card", () => {
   it("reads your day, with today's counts as the body", () => {
     const c = card({ key: "brief|2026-11-30", itemId: "", kind: "brief", text: "Your day: 3 due, 2 waiting" });
     expect(whenLabel(c, new Date())).toEqual({ text: "your day", state: "brief" });
+  });
+
+  it("shows a summary that replaces the counts while the card is up", async () => {
+    const counts = card({ key: "brief|2026-11-30", itemId: "", kind: "brief", text: "Your day: 3 due, 2 waiting" });
+    const root = await mount([counts]);
+    const node = root.querySelector<HTMLElement>(".alert-card")!;
+    h.show([{ ...counts, text: "You have three tasks due and two people waiting." }]);
+    await tick();
+    expect(root.querySelector(".alert-card")).toBe(node); // the same card, not a new one
+    const text = node.querySelector<HTMLElement>(".alert-text")!;
+    expect(text.textContent).toBe("You have three tasks due and two people waiting.");
+    expect(text.title).toBe("You have three tasks due and two people waiting.");
+    expect(node.querySelector(".alert-close")!.getAttribute("aria-label")).toBe("Dismiss: You have three tasks due and two people waiting.");
   });
 
   it("offers only Open My day, which opens it and dismisses the card", async () => {

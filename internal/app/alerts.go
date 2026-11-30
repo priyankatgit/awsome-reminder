@@ -115,7 +115,11 @@ func (s *Service) showAlerts(alerts []scheduler.Alert) {
 		case c.Kind == scheduler.KindBrief && s.d.BriefSummary != nil:
 			// Waits for the local AI's summary on its own, so the other
 			// cards of this batch show at once.
-			go s.showBrief(c)
+			s.briefs.Add(1)
+			go func() {
+				defer s.briefs.Done()
+				s.showBrief(c)
+			}()
 		default:
 			cards = append(cards, c)
 		}
@@ -135,6 +139,10 @@ var (
 // showBrief queues a brief card c (holding the counts) with the summary as
 // its text when the model writes it in time. The summary is never logged.
 func (s *Service) showBrief(c AlertCard) {
+	life := s.d.Life
+	if life.Err() != nil {
+		return // shutting down
+	}
 	lines, err := s.dayLines()
 	if err != nil {
 		log.Printf("alert %s: my day: %v", c.Key, err)
@@ -143,7 +151,7 @@ func (s *Service) showBrief(c AlertCard) {
 	}
 	res := make(chan string, 1)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), briefLate)
+		ctx, cancel := context.WithTimeout(life, briefLate)
 		defer cancel()
 		start := time.Now()
 		text, err := s.d.BriefSummary(ctx, lines)
@@ -157,15 +165,24 @@ func (s *Service) showBrief(c AlertCard) {
 	}()
 	select {
 	case text := <-res:
+		if life.Err() != nil {
+			return // no window may open while the app quits
+		}
 		if text != "" {
 			c.Text = text
 		}
 		s.queueCards([]AlertCard{c})
 	case <-time.After(briefWait):
+		if life.Err() != nil {
+			<-res
+			return
+		}
 		s.queueCards([]AlertCard{c})
-		if text := <-res; text != "" {
+		if text := <-res; text != "" && life.Err() == nil {
 			s.setCardText(c.Key, text)
 		}
+	case <-life.Done():
+		<-res // the summary's ctx is done too: it returns at once
 	}
 }
 

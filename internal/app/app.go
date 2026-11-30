@@ -222,6 +222,7 @@ func Run(opts Options) error {
 	defer func() {
 		cancel()
 		sched.Wait()
+		svc.waitBriefs() // a morning brief waiting for its summary
 		pushCtl.wait() // the reconciler and the control listener
 		meet.wait()    // stops (and queues) a recording, joins a transcription
 		syncCtl.Stop() // joins the opener and the engine's cycle in flight
@@ -269,6 +270,7 @@ func Run(opts Options) error {
 		Sync:          syncCtl,
 		Push:          pushCtl,
 		DataDir:       lay.Root,
+		Life:          ctx,
 		Restart:       func() { RequestRestart(); app.Quit() },
 	})
 	app.RegisterService(application.NewService(svc))
