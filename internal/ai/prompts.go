@@ -15,7 +15,7 @@ import (
 
 // PromptVersion changes whenever a prompt or schema below changes, so a
 // measurement in the plan can be matched to the prompts it used.
-const PromptVersion = 3
+const PromptVersion = 4
 
 // ErrUnavailable means local AI is not installed, or its switch for this
 // use is off; callers fall back (promise rules) or hide the feature.
