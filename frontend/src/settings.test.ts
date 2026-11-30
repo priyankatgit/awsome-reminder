@@ -60,6 +60,7 @@ vi.mock("./push-settings", () => ({
 vi.mock("./data-folder-settings", () => ({ mountDataFolderSection: () => {} }));
 vi.mock("./ai-settings", () => ({ mountAISection: () => {} }));
 vi.mock("./email-settings", () => ({ mountEmailSection: () => {} }));
+vi.mock("./calendar-settings", () => ({ mountCalendarSection: () => {} }));
 import { mountSettings } from "./settings";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
