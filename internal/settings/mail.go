@@ -130,6 +130,9 @@ func (p MailShared) Equal(q MailShared) bool {
 // lists, so equal choices compare equal.
 func (m Mail) normalize() Mail {
 	m.Category = strings.TrimSpace(m.Category)
+	if m.PromiseDays == 0 {
+		m.PromiseDays = 2 // a block from before promises
+	}
 	doms := []string{}
 	for _, d := range m.CompanyDomains {
 		d = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(d)), "@")

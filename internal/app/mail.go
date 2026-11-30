@@ -7,6 +7,7 @@ import (
 	"log"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -47,8 +48,9 @@ func newMailService(c *core.Core, svc *Service, r mailwatch.Reader, emit func(st
 		Reader: r, Items: c, Settings: c.Settings, GetMeta: c.SyncMeta, SetMeta: c.SetSyncMeta,
 		Now: c.Now, Loc: time.Local, DeviceID: c.DeviceID(),
 		// Off the watcher's goroutine, like showAlerts.
-		OnSummary: func(n, over int) { go svc.showMailSummary(n, over) },
-		OnClosed:  func(id string) { go svc.dropItemAlerts(id) },
+		OnSummary:  func(n, over int) { go svc.showMailSummary(n, over) },
+		OnClosed:   func(id string) { go svc.dropItemAlerts(id) },
+		OnPromises: func(n int) { go svc.showPromiseSummary(n) },
 		OnStatus: func(s mailwatch.Status) {
 			if emit != nil {
 				emit(EventMailStatus, s)
@@ -193,6 +195,32 @@ func mailSummaryText(n, over int) string {
 	return s
 }
 
+// promiseSummaryText is the promise summary card's line.
+func promiseSummaryText(n int) string {
+	if n == 1 {
+		return "1 promise from your recent emails"
+	}
+	return fmt.Sprintf("%d promises from your recent emails", n)
+}
+
+// showPromiseSummary shows the one card of a quiet promise scan (the same
+// card kind and slot as the client email summary: Open list).
+func (s *Service) showPromiseSummary(n int) {
+	now := time.Now()
+	if s.d.Core != nil {
+		now = s.d.Core.Now()
+	}
+	c := AlertCard{Key: fmt.Sprintf("mail|promises|%d", now.UnixMilli()), Kind: KindMail, Text: promiseSummaryText(n),
+		DueAt: now, Tags: []string{}, People: []string{}}
+	q := &s.alerts
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.cards = slices.DeleteFunc(q.cards, func(o AlertCard) bool { return o.Kind == KindMail && strings.HasPrefix(o.Key, "mail|promises|") })
+	q.cards = append(q.cards, c)
+	s.d.Windows.ShowAlerts()
+	s.emitAlertsLocked()
+}
+
 // showMailSummary shows the one card of a quiet poll. It replaces an older
 // summary card, so the queue never holds two.
 func (s *Service) showMailSummary(n, over int) {
@@ -205,7 +233,7 @@ func (s *Service) showMailSummary(n, over int) {
 	q := &s.alerts
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.cards = slices.DeleteFunc(q.cards, func(o AlertCard) bool { return o.Kind == KindMail })
+	q.cards = slices.DeleteFunc(q.cards, func(o AlertCard) bool { return o.Kind == KindMail && !strings.HasPrefix(o.Key, "mail|promises|") })
 	q.cards = append(q.cards, c)
 	s.d.Windows.ShowAlerts()
 	s.emitAlertsLocked()

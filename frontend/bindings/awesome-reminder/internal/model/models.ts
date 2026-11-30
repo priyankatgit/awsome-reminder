@@ -125,6 +125,24 @@ export interface Item {
      * device ID of the computer whose Outlook found it
      */
     "mailFoundBy": string;
+
+    /**
+     * MailKind is "" for an unanswered client email, MailKindPromise for a
+     * promise the user made in a sent email.
+     */
+    "mailKind": string;
+
+    /**
+     * MailTo are a promise's To addresses (lowercase), to notice a later
+     * email to the same person.
+     */
+    "mailTo": string[] | null;
+
+    /**
+     * MailWroteSince is when the user last wrote to a MailTo address in
+     * another conversation after the promise (nil: not since).
+     */
+    "mailWroteSince": string | null;
 }
 
 /**

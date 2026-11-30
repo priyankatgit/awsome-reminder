@@ -144,3 +144,20 @@ func TestRestoreDefaultRulesKeepsUserRules(t *testing.T) {
 		t.Fatalf("rules %v", ms.Rules)
 	}
 }
+
+func TestPromiseSummaryCard(t *testing.T) {
+	h, _, _ := newMailHarness(t)
+	h.svc.showMailSummary(5, 0)
+	h.svc.showPromiseSummary(1)
+	h.svc.showPromiseSummary(3)
+	var texts []string
+	for _, c := range h.svc.PendingAlerts() {
+		texts = append(texts, c.Text)
+	}
+	if !slices.Equal(texts, []string{"5 client emails are waiting on you", "3 promises from your recent emails"}) {
+		t.Fatalf("cards %v", texts)
+	}
+	if promiseSummaryText(1) != "1 promise from your recent emails" {
+		t.Fatal("singular")
+	}
+}
