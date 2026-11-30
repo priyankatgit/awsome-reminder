@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 )
 
@@ -39,9 +40,9 @@ type MeetingNotes struct {
 const meetingSystem = `You read part of a meeting transcript. Each line is "[time] Speaker: words". "Me" is the user; "Others" is everyone else on the call.
 Write notes in JSON with:
 - summary_points: 2 to 5 short points on what was discussed, one sentence each.
-- my_actions: what Me committed to do ("I'll send it", "let me check"), or a request to Me that Me accepted ("can you…" then "sure"). Never a task someone else took, never something only mentioned, never small talk. what: a short command of at most 12 words ("send the deck to the team"); due_phrase: the time words exactly as said ("by Friday", "tomorrow"), or empty.
-- others_actions: what Others committed to do. who_hint: a person's name only if one was said, else empty; what: a short command.
-- decisions: what the meeting agreed or decided, one sentence each.
+- my_actions: what Me committed to do ("I'll send it", "let me check"), or a request to Me that Me accepted ("can you…" then "sure"). Never a task someone else took, never something only mentioned, never small talk, never something done right away during the call (sharing the screen, muting, looking at something now). what: a short command of at most 12 words ("send the deck to the team"); due_phrase: the time words exactly as said ("by Friday", "tomorrow"), or empty.
+- others_actions: what Others committed to do. who_hint: a person's name only if a name was said, else empty (never "Others" or "Me"); what: a short command.
+- decisions: only what the meeting explicitly agreed or decided ("let's go with…", "it's decided", "we agreed"), one sentence each. Usually none or one or two. Never a status update, a summary point or a task.
 Use only what the transcript says. Empty lists are fine. Never invent names, dates or tasks.`
 
 var meetingSchema = json.RawMessage(`{"type":"object","properties":{` +
@@ -93,13 +94,17 @@ func (m *Manager) MeetingWindow(ctx context.Context, script string) (MeetingNote
 		Decisions:     clean(n.Decisions, maxPointWords),
 	}
 	for _, a := range n.MyActions {
-		if w := capWords(plainText(a.What), MaxWhatWords); w != "" {
+		if w := capWords(plainText(a.What), MaxWhatWords); w != "" && !isInCall(w) {
 			res.MyActions = append(res.MyActions, MeetingAction{What: w, DuePhrase: oneLine(a.DuePhrase, 60)})
 		}
 	}
 	for _, a := range n.OthersActions {
 		if w := capWords(plainText(a.What), MaxWhatWords); w != "" {
-			res.OthersActions = append(res.OthersActions, OthersAction{WhoHint: oneLine(a.WhoHint, 40), What: w})
+			who := oneLine(a.WhoHint, 40)
+			if l := strings.ToLower(who); l == "others" || l == "me" || l == "someone" || l == "unknown" {
+				who = "" // the speaker label, not a name
+			}
+			res.OthersActions = append(res.OthersActions, OthersAction{WhoHint: who, What: w})
 		}
 	}
 	return res, nil
@@ -156,3 +161,10 @@ func capWordsKeepLines(s string, n int) string {
 	}
 	return strings.Join(keep, "\n")
 }
+
+// inCall matches actions done during the call itself, which small models
+// sometimes list as commitments despite the prompt.
+var inCall = regexp.MustCompile(`(?i)\b(share|sharing|present|presenting)\b.*\bscreen\b|\b(un)?mute\b|\bscreen ?share\b|\bjoin the call\b|\bdrop off\b`)
+
+// isInCall reports an action that only happens during the call.
+func isInCall(what string) bool { return inCall.MatchString(what) }

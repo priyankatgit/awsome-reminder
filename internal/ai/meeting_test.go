@@ -61,3 +61,17 @@ func TestMeetingSummary(t *testing.T) {
 		t.Fatal("no points should fail")
 	}
 }
+
+func TestMeetingWindowDropsInCallActions(t *testing.T) {
+	r := readyRig(t, func(ChatRequest) (string, error) {
+		return `{"summary_points":[],"my_actions":[{"what":"let me share my screen","due_phrase":""},{"what":"unmute","due_phrase":""},{"what":"send the screenshots of the screen","due_phrase":"today"}],` +
+			`"others_actions":[{"who_hint":"Others","what":"book the room"}],"decisions":[]}`, nil
+	})
+	n, err := r.m.MeetingWindow(context.Background(), "[1:00] Me: hi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(n.MyActions) != 1 || n.MyActions[0].What != "send the screenshots of the screen" || n.OthersActions[0].WhoHint != "" {
+		t.Fatalf("%+v", n)
+	}
+}

@@ -1,0 +1,17 @@
+[11:30] Others: Morning everyone, let's get started. First the release status.
+[11:30] Me: Sure. The staging deploy has been green since yesterday afternoon.
+[11:31] Others: Great. Any open bugs blocking the release?
+[11:31] Me: Two minor ones. Neither blocks the release.
+[11:32] Others: Okay. Can you send the release notes to the client by Thursday?
+[11:32] Me: Yes, I'll send the release notes by Thursday.
+[11:33] Others: Thanks. I'll book the demo room for next Tuesday.
+[11:33] Me: Let me share my screen so you can see the dashboard.
+[11:34] Others: The error rate looks fine. What about the error budget?
+[11:34] Me: I'll check the error budget and send a note tomorrow.
+[11:35] Others: Good. One more thing, the retro. Shall we move it to next week?
+[11:35] Me: Works for me.
+[11:36] Others: Then it's decided, the retro moves to next week.
+[11:36] Others: I'll also update the invoice and send it to finance.
+[11:37] Me: How was your weekend, by the way?
+[11:37] Others: Good, thanks. We went hiking.
+[11:38] Others: Okay, that's all. Thanks everyone.

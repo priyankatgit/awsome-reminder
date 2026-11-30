@@ -43,3 +43,11 @@
 - [ ] **T3** Queue: store `Job.Outcomes`, the extracting status line, the description built from the outcomes, own tasks with derived IDs and linked checklist lines. Tests.
 - [ ] **T4** App wiring (`registerMeeting` gets the extractor, AI registered first) and the frontend `item:` links. Test with the real model on a sample script.
 - [ ] **T5** Review, merge origin/master, the full suite and `wails3 build`, merge into master and push.
+
+## Results (30 Nov 2026, i7-11850H, CPU)
+
+`TestRealMeeting` (Llama 3.2 3B Q4_K_M, prompt version 4) on `internal/ai/testdata/meeting.txt`, an invented 17-line meeting with 2 commitments of mine, 2 of others', 1 decision and distractors ("let me share my screen", small talk):
+- **First prompt:** my actions 2 of 2, others' 2 of 2, but `who_hint` was "Others" and decisions repeated the summary.
+- **Fixes:** `who_hint` "Others", "Me" and the like are dropped; decisions must be explicit agreements; actions done during the call are ruled out in the prompt and filtered in code (`isInCall`).
+- **After the fixes, two runs in a row:** my actions 2 of 2 with due phrases ("by Thursday", "tomorrow"), others' 2 of 2, decisions 1 of 1, nothing extra.
+- **Time:** about 26 s per window with the model load (about 12 s without), and about 5 s for the merge. A one-hour meeting is about 4 windows, so about 1–2 minutes after the transcript.
