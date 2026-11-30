@@ -299,3 +299,13 @@ func TestApplyRemoteSharedOldDocKeepsCalendar(t *testing.T) {
 		t.Fatalf("got %+v", got.Calendar)
 	}
 }
+
+func TestSaveMailSettingsPromiseSwitchAlone(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.c.SaveMailSettings(func(m *settings.Mail) { m.PromisesOn = true }); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := e.c.Settings(); !s.Mail.PromisesOn {
+		t.Fatal("the promise switch alone is saved")
+	}
+}

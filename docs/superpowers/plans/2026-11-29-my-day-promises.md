@@ -32,7 +32,10 @@
    - On each poll, an open promise whose `MailConversation` has a sent message after its `CreatedAt` closes as Replied.
    - If that later message holds a promise of its own, it gets its own item (its own Message-ID), which is the replacement.
    - Without the Confirmer, a later sent email in another conversation to an address in `MailTo` sets nothing in the store. The list row shows "You wrote to <Name> since" from `MailWroteSince`, which the watcher sets when it saw such an email.
-8. **Confirmer:** `nil` until the local-AI work lands (rules only: candidates with a time phrase).
+8. **Local AI (landed with `internal/ai`):** when the model is installed and "Use AI to check promises" is on, `promise.Detect` gets it as the Confirmer. The model confirms candidates and supplies the "what", and an email with no time phrase can still be a promise.
+   - **Delivery:** a later email to the person in another conversation goes to `Delivers`. A yes closes the promise as Replied; a no, an error or no budget leaves the "You wrote to <Name> since" note.
+   - **Budget:** each check takes seconds inside the Outlook job, so one confirming email and one delivery check per poll, and only with 10 s of the poll's time left. The rest wait (confirming) or fall back to the note (delivery).
+   - **Without the model:** the rules alone apply.
 9. **Switch copy:** "Track my promises in sent email", with the spec's explanation, plus a "When no date is said" select (1, 2 or 3 working days). It sits in the email section, under the Projects table.
 
 ## Tasks
@@ -42,5 +45,15 @@
 - [ ] 4. Wiring into the mail poll, the frontend switch and row text, the "promise" icon (`handshake`), tests.
 - [ ] 5. Checklist rows PR1–PR5, review, merge, full suite, push.
 
-## Open question for the user
-The dry run found the default store's **Sent Items empty (0 items)** on the user's Outlook profile, so promises can find nothing there until we know where their sent mail lives. Possible causes: an Exchange setting not to save sent items, a rule that moves them, or the online archive. The build follows the spec (Sent Items) and reports the count in the dry run.
+## Results (30 Nov 2026)
+- **Sent Items:** on 29 Nov the Sent Items folder was empty because a new profile was still syncing. On 30 Nov the dry run (counts only) read 43 sent emails from 14 days in 88 ms, and opening one took about 19 ms.
+- **Review fixes:**
+  - Emails are marked read only after their items exist.
+  - Switching off and on restarts the first scan, and a long gap is a quiet catch-up.
+  - The 14-day rows feed the closing check.
+  - A promise already followed up in its thread is skipped.
+  - "Wrote since" covers emails read in the same pass.
+  - Reading stops before the poll timeout.
+  - Company addresses are never clients.
+  - Core saved the promise switch alone only after a fix.
+- **Local AI:** wired as the Confirmer and the delivery check, per ruling 8.

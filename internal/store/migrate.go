@@ -68,6 +68,10 @@ var migrations = []string{
 	ALTER TABLE items ADD COLUMN mail_by_category INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE items ADD COLUMN mail_found_by TEXT NOT NULL DEFAULT '';
 	CREATE INDEX items_mail_key ON items(mail_key);`,
+	// v7: promises in sent email
+	`ALTER TABLE items ADD COLUMN mail_kind TEXT NOT NULL DEFAULT '';
+	ALTER TABLE items ADD COLUMN mail_to TEXT NOT NULL DEFAULT '';
+	ALTER TABLE items ADD COLUMN mail_wrote_since INTEGER;`,
 }
 
 func migrate(db *sql.DB) error {

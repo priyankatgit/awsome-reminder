@@ -974,7 +974,7 @@ export function mountList(root: HTMLElement): void {
     if (snoozeOnly) return items;
     if (isOpenReply(it)) {
       items.push({ label: "No reply needed", icon: "replyOff", run: () => void api.dropReply(it.id).catch(fail) });
-      if (it.mailKey) {
+      if (it.mailKey && it.mailKind !== "promise") {
         items.push({ label: "Exclude this sender", icon: "userX", run: () => void api.mail.excludeSender(it.id).catch(fail) });
       }
     }

@@ -232,6 +232,7 @@ func (s *Syncer) PushItem(ctx context.Context, it model.Item) error {
 		"reply": it.Reply, "owed_to": it.OwedTo, "source": it.Source, "reply_outcome": it.ReplyOutcome,
 		"mail_key": it.MailKey, "mail_entry_id": it.MailEntryID, "mail_conversation": it.MailConversation,
 		"mail_from": it.MailFrom, "mail_by_category": it.MailByCategory, "mail_found_by": it.MailFoundBy,
+		"mail_kind": it.MailKind, "mail_to": slices.Clone(it.MailTo), "mail_wrote_since": msPtr(it.MailWroteSince),
 	})
 	return nil
 }
@@ -376,6 +377,13 @@ func calendarShared(d doc) settings.CalendarShared {
 	return c
 }
 
+func strsNil(d doc, k string) []string {
+	if v := strs(d, k); len(v) > 0 {
+		return v
+	}
+	return nil
+}
+
 func boolean(d doc, k string) bool {
 	b, _ := d[k].(bool)
 	return b
@@ -391,6 +399,7 @@ func decodeItem(d doc) model.Item {
 		Reply: boolean(d, "reply"), OwedTo: str(d, "owed_to"), Source: str(d, "source"), ReplyOutcome: str(d, "reply_outcome"),
 		MailKey: str(d, "mail_key"), MailEntryID: str(d, "mail_entry_id"), MailConversation: str(d, "mail_conversation"),
 		MailFrom: str(d, "mail_from"), MailByCategory: boolean(d, "mail_by_category"), MailFoundBy: str(d, "mail_found_by"),
+		MailKind: str(d, "mail_kind"), MailTo: strsNil(d, "mail_to"), MailWroteSince: tmPtr(d, "mail_wrote_since"),
 	}
 }
 

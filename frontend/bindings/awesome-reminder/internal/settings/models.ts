@@ -41,6 +41,11 @@ export interface Calendar {
 export interface Mail {
     "categoryOn": boolean;
     "outsideOn": boolean;
+
+    /**
+     * PromisesOn tracks the promises in the user's own sent email (per device).
+     */
+    "promisesOn": boolean;
     "category": string;
 
     /**
@@ -54,6 +59,12 @@ export interface Mail {
     "grace": time$0.Duration;
     "rules": MailRule[] | null;
     "projects": MailProject[] | null;
+
+    /**
+     * PromiseDays is when a promise with no date said is due: this many
+     * working days after it was sent (1, 2 or 3).
+     */
+    "promiseDays": number;
 }
 
 /**

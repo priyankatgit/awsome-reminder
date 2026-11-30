@@ -251,6 +251,9 @@ func (c *Core) ApplyRemoteShared(p settings.Shared, at time.Time, by string) (bo
 		if p.Mail.Grace == 0 {
 			p.Mail = local.Mail.Shared()
 		}
+		if p.Mail.PromiseDays == 0 { // from a device without promises
+			p.Mail.PromiseDays = local.Mail.PromiseDays
+		}
 		// And for the calendar settings: a negative heads-up marks a document
 		// without them.
 		if p.Calendar.HeadsUp < 0 {

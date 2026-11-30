@@ -260,8 +260,10 @@ func (ss *Session) table(folderID int, dateProp, sortProp string, cols []string)
 		return nil, false, err
 	}
 	filter := `@SQL=%last7days("` + dateProp + `")%`
-	tbl, err = ss.s.obj(folder, true, "GetTable", filter, int32(olUserItems))
-	if err != nil {
+	if dateProp != "" {
+		tbl, err = ss.s.obj(folder, true, "GetTable", filter, int32(olUserItems))
+	}
+	if dateProp == "" || err != nil {
 		if errors.Is(classify("", err), mailwatch.ErrBlocked) {
 			return nil, false, mailwatch.ErrBlocked
 		}
@@ -396,6 +398,85 @@ func (ss *Session) Sent(since time.Time) (map[string]time.Time, error) {
 		return true
 	})
 	return out, err
+}
+
+// sentCols are the Sent Items table columns SentMail reads.
+var sentCols = []string{"EntryID", "MessageClass", "Subject", "SentOn", propMessageID, propConversation}
+
+// SentMail reads Sent Items' mail sent since (14 days for promises, longer
+// than the 7-day filter macro): the whole folder's table sorted newest
+// first, stopping at the first older row.
+func (ss *Session) SentMail(since time.Time) ([]mailwatch.SentMail, error) {
+	tbl, _, err := ss.table(olFolderSent, "", "[SentOn]", sentCols)
+	if err != nil {
+		return nil, err
+	}
+	var out []mailwatch.SentMail
+	err = ss.rows(tbl, func(v []any, row *ole.IDispatch) bool {
+		on := asLocalTime(at(v, 3))
+		if on.Before(since) {
+			return false
+		}
+		if class := asString(at(v, 1)); !strings.HasPrefix(strings.ToUpper(class), "IPM.NOTE") {
+			return true
+		}
+		out = append(out, mailwatch.SentMail{EntryID: asString(at(v, 0)), Subject: asString(at(v, 2)), SentOn: on,
+			MessageID: asString(at(v, 4)), ConversationID: binaryString(row, 6)})
+		return true
+	})
+	return out, err
+}
+
+// maxSentBody bounds the body read from one sent email, in characters.
+const maxSentBody = 20000
+
+// SentDetails opens one sent email for its recipients (names and SMTP
+// addresses from local properties) and its plain-text body.
+func (ss *Session) SentDetails(entryID string) (mailwatch.SentDetails, error) {
+	var s scope
+	defer s.release()
+	mail, err := s.obj(ss.ns, true, "GetItemFromID", entryID)
+	if err != nil {
+		return mailwatch.SentDetails{}, classify("GetItemFromID", err)
+	}
+	var d mailwatch.SentDetails
+	recips, err := s.obj(mail, false, "Recipients")
+	if err != nil {
+		return d, classify("Recipients", err)
+	}
+	n, err := num(recips, "Count")
+	if err != nil {
+		return d, classify("Recipients.Count", err)
+	}
+	for i := int32(1); i <= int32(n) && i <= maxRecipients; i++ {
+		rc, err := s.obj(recips, false, "Item", i)
+		if err != nil {
+			continue
+		}
+		typ, _ := num(rc, "Type")
+		name, _ := str(rc, "Name")
+		addr := propString(&s, rc, propSMTPAddress)
+		if !strings.Contains(addr, "@") {
+			addr, _ = str(rc, "Address")
+		}
+		addr = strings.ToLower(strings.TrimSpace(addr))
+		if !strings.Contains(addr, "@") {
+			continue
+		}
+		d.Recipients = append(d.Recipients, mailwatch.Recipient{Name: name, Addr: addr, To: typ == olTo})
+	}
+	body, err := str(mail, "Body")
+	if err != nil {
+		if c := classify("Body", err); errors.Is(c, mailwatch.ErrBlocked) {
+			return d, c
+		}
+		return d, nil
+	}
+	if r := []rune(body); len(r) > maxSentBody {
+		body = string(r[:maxSentBody])
+	}
+	d.Body = body
+	return d, nil
 }
 
 // Details opens one email for its recipients, headers and preview.

@@ -68,7 +68,19 @@ type Item struct {
 	MailFrom         string `json:"mailFrom"`         // sender address, lowercase
 	MailByCategory   bool   `json:"mailByCategory"`   // only the Outlook category made it a client email
 	MailFoundBy      string `json:"mailFoundBy"`      // device ID of the computer whose Outlook found it
+	// MailKind is "" for an unanswered client email, MailKindPromise for a
+	// promise the user made in a sent email.
+	MailKind string `json:"mailKind"`
+	// MailTo are a promise's To addresses (lowercase), to notice a later
+	// email to the same person.
+	MailTo []string `json:"mailTo"`
+	// MailWroteSince is when the user last wrote to a MailTo address in
+	// another conversation after the promise (nil: not since).
+	MailWroteSince *time.Time `json:"mailWroteSince"`
 }
+
+// MailKindPromise marks a promise item (found in the user's sent email).
+const MailKindPromise = "promise"
 
 // Reply outcomes. The empty string means the reply is still owed.
 const (

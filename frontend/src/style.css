@@ -3633,6 +3633,9 @@ html[data-backdrop="solid"] .alert-app {
   width: var(--icon-size-inline);
   height: var(--icon-size-inline);
 }
+.row-wrote {
+  color: var(--fg-muted);
+}
 .panel-mail {
   display: flex;
   flex-direction: column;

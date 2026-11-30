@@ -87,6 +87,32 @@ func TestDryRun(t *testing.T) {
 		t.Logf("inbox rows with a later reply in Sent Items: %d", replied)
 
 		start = time.Now()
+		sentRows, err := c.SentMail(time.Now().Add(-14 * 24 * time.Hour))
+		if err != nil {
+			return err
+		}
+		t.Logf("sent mail (14 days): %d rows in %dms", len(sentRows), ms(start))
+		start = time.Now()
+		opened, withBody, recips := 0, 0, 0
+		for i, s := range sentRows {
+			if i >= 5 {
+				break
+			}
+			d, err := c.SentDetails(s.EntryID)
+			if err != nil {
+				return err
+			}
+			opened++
+			if d.Body != "" {
+				withBody++
+			}
+			recips += len(d.Recipients)
+		}
+		if opened > 0 {
+			t.Logf("sent details: %d opened in %dms; with a body %d, recipients %d", opened, ms(start), withBody, recips)
+		}
+
+		start = time.Now()
 		opened, to, cc, headers, previews, toMe := 0, 0, 0, 0, 0, 0
 		for i, h := range rows {
 			if i >= 10 {
