@@ -81,3 +81,15 @@
     - That call's final transcript took 33 minutes on Turbo: about 1× real time per stream, with two streams.
     - Small takes about a third of that.
 19. **The Outlook actions** ("Open in Outlook", "Set project…", "Exclude this sender") showed on every task, meeting tasks included. The panel hid them with `hidden`, which the block's own `display: flex` overrode. A `.panel-mail[hidden]` rule fixes it. They show only for items from email (`mailKey`).
+
+## Review fixes
+- **Echo guard (ruling 5 revised):** a Me line is an echo only when it starts within ±1.5 s of an Others line and they share 60 % of *each* line's distinct content words (stopwords out, at least 3 each). The first version took real answers for echoes ("Can you do that by Friday?" / "Yes I can do that, but only if you send me the numbers") and dropped them from the final transcript too. A confirming reply that repeats the request is told apart by when it starts: after the question, not with it.
+- **"Recording" left on the task after the call:** `Queue.Add` and the start of each job now write the status line.
+- **The after-call card** is shown before the job is queued (a short job could be filed first and leave it stuck), and withdrawn if queueing fails.
+- **Live model lost to a model switch** (moving off Base deletes Base): with Live on, it downloads again at app start and at the next meeting.
+- **A stalled loopback** (device change) no longer holds the mic's live lines back.
+- **The live goroutine** is joined when recording stops.
+- **The live buffer** trims only at twice its size.
+- **Open** shows only that meeting's transcript.
+- **Live lines** are ordered by real time.
+- **The Transcript section** stays open when the file replaces the live view.
