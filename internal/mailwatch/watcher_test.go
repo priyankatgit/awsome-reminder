@@ -701,4 +701,3 @@ func TestPromiseSwitchOffOnRestartsFirstScan(t *testing.T) {
 		t.Fatalf("turning promises on again is a new quiet first scan: %v", e.promised)
 	}
 }
-
