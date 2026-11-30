@@ -223,10 +223,10 @@ func Run(opts Options) error {
 		cancel()
 		sched.Wait()
 		svc.waitBriefs() // a morning brief waiting for its summary
-		pushCtl.wait() // the reconciler and the control listener
-		meet.wait()    // stops (and queues) a recording, joins a transcription
-		syncCtl.Stop() // joins the opener and the engine's cycle in flight
-		badges.Stop()  // joins a refresh in flight, closes the taskbar window
+		pushCtl.wait()   // the reconciler and the control listener
+		meet.wait()      // stops (and queues) a recording, joins a transcription
+		syncCtl.Stop()   // joins the opener and the engine's cycle in flight
+		badges.Stop()    // joins a refresh in flight, closes the taskbar window
 		if mail != nil {
 			mail.wait() // a poll in flight writes to the store
 		}
