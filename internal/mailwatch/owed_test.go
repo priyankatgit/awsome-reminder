@@ -129,6 +129,29 @@ func TestDecideGrace(t *testing.T) {
 	}
 }
 
+// A tagged email is a deliberate "remind me": owed as soon as it arrives,
+// outside working hours too, and also when the user is only in Cc. The
+// grace period still applies to untagged mail from outside the company.
+func TestDecideCategorySkipsGrace(t *testing.T) {
+	c := cfg()
+	night := time.Date(2026, 11, 30, 23, 3, 0, 0, loc) // a Monday, after the working day
+	h := Header{Subject: "Next plan", SenderName: "Ana Diaz", SenderAddr: "ana@client-a.com", Received: night, Categories: []string{"aws-reminder"}}
+	if v := c.Decide(h, Details{To: []string{me}}, nil, night.Add(time.Minute)); !v.Owed || !v.At.Equal(night) {
+		t.Fatalf("tagged: %+v", v)
+	}
+	if v := c.Decide(h, Details{To: []string{"someone@else.com"}, CC: []string{me}}, nil, night.Add(time.Minute)); !v.Owed {
+		t.Fatalf("tagged, me in Cc only: %+v", v)
+	}
+	if v := c.Decide(h, Details{To: []string{me}}, func(string, time.Time) bool { return true }, night.Add(time.Minute)); v.Owed {
+		t.Fatalf("tagged but already answered: %+v", v)
+	}
+	untagged := h
+	untagged.Categories = nil
+	if v := c.Decide(untagged, Details{To: []string{me}}, nil, night.Add(time.Minute)); v.Owed || !v.Client {
+		t.Fatalf("untagged keeps the grace period: %+v", v)
+	}
+}
+
 func TestSourcesSwitchSeparately(t *testing.T) {
 	client := Header{Subject: "Hello", SenderName: "Ana Diaz", SenderAddr: "ana@client-a.com", Received: time.Date(2026, 10, 30, 11, 0, 0, 0, loc)}
 	tagged := client
