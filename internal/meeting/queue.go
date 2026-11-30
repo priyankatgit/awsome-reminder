@@ -483,6 +483,11 @@ func (q *Queue) file(ctx context.Context, j *Job, title string) error {
 	if err != nil {
 		return err
 	}
+	// Filing again (a crash after the description was written): the same
+	// final text is already at the top; replace it, never stack a copy.
+	if t := strings.TrimSpace(cur); strings.HasPrefix(t, desc) {
+		cur = strings.TrimSpace(strings.TrimPrefix(t, desc))
+	}
 	if err := q.c.Items.SetDescription(j.ItemID, replaceStatus(cur, desc)); err != nil {
 		log.Printf("meeting: final description: %v", err)
 		return err

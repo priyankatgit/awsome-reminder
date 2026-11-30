@@ -193,3 +193,43 @@ func TestOutcomesMarkdown(t *testing.T) {
 		t.Fatal("empty outcomes")
 	}
 }
+
+func TestOutcomesMarkdownEscapesModelText(t *testing.T) {
+	o := Outcomes{
+		Summary:   []string{"[ ] not a box", "# not a heading\nor two lines"},
+		Mine:      []Action{{What: "Open [deck](https://example.com)", WhenPhrase: "by *Friday*"}},
+		Others:    []OtherAction{{Who: "# Bob", What: "see [x](item:01JD00000000000000000000T1)"}},
+		Decisions: []string{"<b>bold</b> and _this_"},
+	}
+	md := OutcomesMarkdown(o, time.UTC)
+	for _, bad := range []string{"[deck](https", "[x](item", "\n# ", "- [ ] not", "<b>", "*Friday*", "_this_"} {
+		if strings.Contains(md, bad) {
+			t.Fatalf("unescaped %q in\n%s", bad, md)
+		}
+	}
+	if !strings.Contains(md, `- \[ \] not a box`) || !strings.Contains(md, `- \# not a heading or two lines`) || !strings.Contains(md, `- \# Bob: see \[x\]`) {
+		t.Fatalf("%s", md)
+	}
+}
+
+func TestDueFromWhereItWasSaid(t *testing.T) {
+	// "tomorrow" said in the second part of a meeting that ran past midnight.
+	f := &fakeAI{notes: func(i int, _ string) (ai.MeetingNotes, error) {
+		if i == 1 {
+			return ai.MeetingNotes{MyActions: []ai.MeetingAction{{What: "send it", DuePhrase: "tomorrow"}}}, nil
+		}
+		return ai.MeetingNotes{}, nil
+	}}
+	late := time.Date(2026, 12, 1, 23, 40, 0, 0, time.UTC)
+	lines := []Line{{At: late, Who: WhoMe, Text: strings.Repeat("w ", 280)}, {At: late.Add(30 * time.Minute), Who: WhoMe, Text: "I'll send it tomorrow."}}
+	o, err := (&Extractor{AI: f, Times: func() parser.Config { return parser.Config{Loc: time.UTC} }, Words: 290}).Extract(context.Background(), late, lines)
+	if err != nil || len(o.Mine) != 1 || o.Mine[0].Due == nil {
+		t.Fatalf("%+v %v", o, err)
+	}
+	if want := time.Date(2026, 12, 3, 17, 0, 0, 0, time.UTC); !o.Mine[0].Due.Equal(want) {
+		t.Fatalf("due %v, want %v (tomorrow from 00:10 on the 2nd)", o.Mine[0].Due, want)
+	}
+	if (&Extractor{}).times().NextWeekDay != time.Monday {
+		t.Fatal(`"next week" defaults to Sunday`)
+	}
+}

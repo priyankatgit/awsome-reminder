@@ -326,7 +326,7 @@ func meetingTimes(c *core.Core) func() parser.Config {
 	return func() parser.Config {
 		s, err := c.Settings()
 		if err != nil {
-			return parser.Config{Loc: time.Local}
+			return parser.Config{Loc: time.Local, NextWeekDay: time.Monday}
 		}
 		cfg := s.ParserConfig(time.Local)
 		eod := parser.Clock{Hour: 17}

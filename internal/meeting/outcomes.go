@@ -89,6 +89,9 @@ func (x *Extractor) times() parser.Config {
 	if c.NextWeekTime == (parser.Clock{}) {
 		c.NextWeekTime = c.EndOfDay
 	}
+	if c.NextWeekDay == time.Sunday {
+		c.NextWeekDay = time.Monday // the zero value; promise.Options reads it the same way
+	}
 	return c
 }
 
@@ -156,7 +159,7 @@ func (x *Extractor) fromAI(ctx context.Context, start time.Time, lines []Line) (
 		for _, a := range n.MyActions {
 			if k := key(a.What); k != "" && !seenMine[k] && len(o.Mine) < maxMine {
 				seenMine[k] = true
-				o.Mine = append(o.Mine, Action{What: sentenceCase(a.What), WhenPhrase: a.DuePhrase, Due: resolveDue(a.DuePhrase, start, cfg)})
+				o.Mine = append(o.Mine, Action{What: sentenceCase(a.What), WhenPhrase: a.DuePhrase, Due: resolveDue(a.DuePhrase, w[0].At, cfg)})
 			}
 		}
 		for _, a := range n.OthersActions {
@@ -305,12 +308,12 @@ func OutcomesMarkdown(o Outcomes, loc *time.Location) string {
 	}
 	var sum, mine, others, dec []string
 	for _, s := range o.Summary {
-		sum = append(sum, "- "+s)
+		sum = append(sum, "- "+mdText(s))
 	}
 	for _, a := range o.Mine {
-		l := "- [ ] " + a.What
+		l := "- [ ] " + mdText(a.What)
 		if a.WhenPhrase != "" {
-			l += " — " + a.WhenPhrase
+			l += " — " + mdText(a.WhenPhrase)
 			if a.Due != nil {
 				l += " (" + a.Due.In(loc).Format("Mon 2 Jan") + ")"
 			}
@@ -322,13 +325,13 @@ func OutcomesMarkdown(o Outcomes, loc *time.Location) string {
 	}
 	for _, a := range o.Others {
 		if a.Who != "" {
-			others = append(others, "- "+a.Who+": "+a.What)
+			others = append(others, "- "+mdText(a.Who)+": "+mdText(a.What))
 		} else {
-			others = append(others, "- "+a.What)
+			others = append(others, "- "+mdText(a.What))
 		}
 	}
 	for _, d := range o.Decisions {
-		dec = append(dec, "- "+d)
+		dec = append(dec, "- "+mdText(d))
 	}
 	list("Summary", sum)
 	if o.FromRules {
@@ -339,4 +342,19 @@ func OutcomesMarkdown(o Outcomes, loc *time.Location) string {
 	list("Others' action items", others)
 	list("Decisions", dec)
 	return strings.Join(parts, "\n\n")
+}
+
+// mdSpecial escapes the Markdown punctuation that would turn model or
+// transcript text into links, checkboxes, emphasis or HTML.
+var mdSpecial = strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`, "*", `\*`, "_", `\_`, "`", "\\`",
+	"<", `\<`, ">", `\>`, "~", `\~`, "|", `\|`)
+
+// mdText is s as plain text inside a Markdown list item: one line, with
+// its punctuation escaped and no heading, list or quote at its start.
+func mdText(s string) string {
+	s = mdSpecial.Replace(strings.Join(strings.Fields(s), " "))
+	if s != "" && strings.ContainsRune("#-+", rune(s[0])) {
+		s = `\` + s
+	}
+	return s
 }

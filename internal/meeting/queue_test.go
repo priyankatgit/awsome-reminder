@@ -458,3 +458,21 @@ func TestQueueRulesOutcomesKeepTheAINote(t *testing.T) {
 func (f *fakeExtractor) Rules(lines []Line) Outcomes {
 	return Outcomes{FromRules: true, Mine: []Action{{What: "From the rules", WhenPhrase: "tomorrow"}}}
 }
+
+func TestQueueRefilingDoesNotStackOutcomes(t *testing.T) {
+	items := newFakeItems()
+	x := &fakeExtractor{o: Outcomes{Summary: []string{"Release is on track."}}}
+	w := &fakeWhisper{}
+	q := NewQueue(QueueConfig{Dir: t.TempDir(), Transcriber: w, Items: items, Extractor: x})
+	j := recordJob(t, q, "s1", start, Rate)
+	j.ItemID, j.TranscriptID, j.Outcomes = "s1", "ATTs1", &x.o
+	j.Done = map[string][]voice.Piece{"me-000.wav": {{Text: "a"}}, "others-000.wav": {}}
+	final := OutcomesMarkdown(x.o, time.Local) + "\n\n" + FinalDescription("ATTs1", 42*time.Minute, 1, false)
+	// The app died after writing the description, before job.json said so.
+	items.texts["s1"], items.desc["s1"] = "t", final+"\n\nmy notes"
+	q.SaveJob(j)
+	runUntil(t, q, func() bool { _, err := os.Stat(q.SessionDir("s1")); return os.IsNotExist(err) })
+	if items.desc["s1"] != final+"\n\nmy notes" {
+		t.Fatalf("stacked:\n%s", items.desc["s1"])
+	}
+}

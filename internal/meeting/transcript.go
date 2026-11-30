@@ -87,7 +87,7 @@ func PausedDescription(pct int, why string) string {
 }
 
 // AINote asks for the local AI when there is no outcome extractor.
-const AINote = "_Install local AI in Settings › AI for a summary and action items._"
+const AINote = "_Local AI adds a summary and action items when it is installed and Summaries is on (Settings › AI)._"
 
 // FinalDescription is the description once the transcript is saved:
 // "_Transcribed · 42 min · 128 lines_", the transcript link, then (aiNote)
