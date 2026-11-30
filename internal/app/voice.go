@@ -91,6 +91,8 @@ func registerVoice(app *application.App, win *wailsWindows, dir string) *VoiceSe
 	m := voice.NewManager(voice.Config{
 		Dir:      dir,
 		OnStatus: func(s voice.Status) { app.Event.Emit(EventVoiceStatus, s) },
+		// The live meeting transcript's model download (Settings › Meetings).
+		OnLiveStatus: func(s voice.LiveStatus) { app.Event.Emit(EventMeetingLiveModel, s) },
 	})
 	vs := &VoiceService{m: m}
 	vs.w = newWake(app, win, dir, vs.wakeSubs.emit)

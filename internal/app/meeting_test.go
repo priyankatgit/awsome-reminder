@@ -112,3 +112,33 @@ func TestMeetingTimesUseEndOfDay(t *testing.T) {
 		t.Fatalf("%+v", cfg)
 	}
 }
+
+func TestMeetingCardPhases(t *testing.T) {
+	h := newHarness(t)
+	var events []string
+	ui := meetingUI{svc: h.svc, emit: func(name string, _ any) { events = append(events, name) }, changed: func() {}}
+	s := meeting.Session{ID: "S1", Subject: "Teams call", Start: time.Now(), Phase: meeting.PhaseRecording}
+	ui.Live(s)
+	s.Phase = meeting.PhaseLive
+	ui.Live(s) // the first live line: the same card, now "live"
+	cards := h.svc.PendingAlerts()
+	if len(cards) != 1 || cards[0].Phase != meeting.PhaseLive {
+		t.Fatalf("live card %+v", cards)
+	}
+	ui.LiveLine("S1", meeting.Line{Who: meeting.WhoOthers, Text: "hi"})
+	if len(events) != 1 || events[0] != EventMeetingLive {
+		t.Fatalf("events %v", events)
+	}
+	ui.Unlive("S1")
+	s.Phase = meeting.PhaseTranscribing
+	ui.Transcribing(s)
+	h.svc.setMeetingProgress("S1", 40)
+	cards = h.svc.PendingAlerts()
+	if len(cards) != 1 || cards[0].Kind != KindMeetingDone || cards[0].Progress != 40 {
+		t.Fatalf("after the call %+v", cards)
+	}
+	h.svc.dropMeetingCard(KindMeetingDone + ":S1") // filed
+	if n := len(h.svc.PendingAlerts()); n != 0 {
+		t.Fatalf("%d card(s) left", n)
+	}
+}

@@ -42,6 +42,10 @@ type AlertCard struct {
 	// KindMeetingAsk or KindMeetingLive); Text is its subject, DueAt when it
 	// was noticed or started recording.
 	Meeting string `json:"meeting"`
+	// Phase is a meeting card's phase (meeting.Phase*); Progress its
+	// transcription percent after the call.
+	Phase    string `json:"phase"`
+	Progress int    `json:"progress"`
 }
 
 // alertQueue holds the cards the alert window shows, oldest first. Its mutex

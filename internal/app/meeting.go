@@ -19,19 +19,35 @@ import (
 	"awesome-reminder/internal/myday"
 	"awesome-reminder/internal/parser"
 	"awesome-reminder/internal/store"
+	"awesome-reminder/internal/voice"
 )
 
 // Alert card kinds of meeting notes (AlertCard.Kind).
 const (
 	KindMeetingAsk  = "meeting-ask"  // "Transcribe this meeting?"
-	KindMeetingLive = "meeting-live" // "● Transcribing" with Stop
+	KindMeetingLive = "meeting-live" // "Recording" / "Live transcript", with Open and Stop
+	KindMeetingDone = "meeting-done" // "Transcribing" after the call, with Open
 )
 
 // EventMeetingStatus carries meeting.Status whenever it changes.
 const EventMeetingStatus = "meeting:status"
 
+// EventMeetingLive carries MeetingLiveLine: a new line of the live transcript.
+const EventMeetingLive = "meeting:live"
+
+// EventMeetingLiveModel carries voice.LiveStatus (the live model's download).
+const EventMeetingLiveModel = "meeting:live-model"
+
+// MeetingLiveLine is one live transcript line of a session (its task ID).
+type MeetingLiveLine struct {
+	Session string       `json:"session"`
+	Line    meeting.Line `json:"line"`
+}
+
 func init() {
 	application.RegisterEvent[meeting.Status](EventMeetingStatus)
+	application.RegisterEvent[MeetingLiveLine](EventMeetingLive)
+	application.RegisterEvent[voice.LiveStatus](EventMeetingLiveModel)
 }
 
 // meetingTooltip is the tray tooltip line while a meeting is recorded.
@@ -55,7 +71,7 @@ func (s *Service) dropMeetingCard(key string) {
 }
 
 func meetingCard(kind string, m meeting.Session) AlertCard {
-	return AlertCard{Key: kind + ":" + m.ID, Kind: kind, Meeting: m.ID, Text: m.Subject, DueAt: m.Start, Tags: []string{}, People: []string{}}
+	return AlertCard{Key: kind + ":" + m.ID, Kind: kind, Meeting: m.ID, Phase: m.Phase, Text: m.Subject, DueAt: m.Start, Tags: []string{}, People: []string{}}
 }
 
 // meetingUI shows the recorder's cards in the alert window and reports its
@@ -70,6 +86,12 @@ func (u meetingUI) Ask(m meeting.Session)  { u.svc.showMeetingCard(meetingCard(K
 func (u meetingUI) Unask(id string)        { u.svc.dropMeetingCard(KindMeetingAsk + ":" + id) }
 func (u meetingUI) Live(m meeting.Session) { u.svc.showMeetingCard(meetingCard(KindMeetingLive, m)) }
 func (u meetingUI) Unlive(id string)       { u.svc.dropMeetingCard(KindMeetingLive + ":" + id) }
+func (u meetingUI) LiveLine(id string, l meeting.Line) {
+	u.emit(EventMeetingLive, MeetingLiveLine{Session: id, Line: l})
+}
+func (u meetingUI) Transcribing(m meeting.Session) {
+	u.svc.showMeetingCard(meetingCard(KindMeetingDone, m))
+}
 func (u meetingUI) Changed(st meeting.Status) {
 	u.emit(EventMeetingStatus, st)
 	u.changed()
@@ -140,6 +162,7 @@ type MeetingService struct {
 	core   *core.Core
 	rec    *meeting.Recorder
 	queue  *meeting.Queue
+	vm     *voice.Manager
 	runner *meetingRunner
 
 	mu  sync.Mutex
@@ -176,6 +199,13 @@ func (m *MeetingService) SetConfig(c meeting.Config) error {
 	if c.SyncTranscripts && !prev.SyncTranscripts {
 		if err := m.core.RequeueAttachments(core.MimeMarkdown); err != nil {
 			log.Printf("meeting: requeue transcripts: %v", err)
+		}
+	}
+	// Turning Live transcript on is the consent to its one-time download
+	// (progress as EventMeetingLiveModel).
+	if c.Live && m.vm.LiveStatus().State == "absent" {
+		if err := m.vm.InstallLive(); err != nil {
+			log.Printf("meeting: live model: %v", err)
 		}
 	}
 	m.rec.Kick()
@@ -249,23 +279,28 @@ func (m *MeetingService) ServiceShutdown() error {
 
 // registerMeeting builds meeting notes on c and binds MeetingService. Its
 // cards go through svc; changed re-renders the tray tooltip.
-func registerMeeting(app *application.App, c *core.Core, svc *Service, transcriber meeting.Transcriber, mai meeting.MeetingAI, dir string, changed func()) *meetingRunner {
+func registerMeeting(app *application.App, c *core.Core, svc *Service, vm *voice.Manager, mai meeting.MeetingAI, dir string, changed func()) *meetingRunner {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		log.Printf("meeting dir: %v", err)
 	}
-	ms := &MeetingService{dir: dir, core: c, cfg: meeting.LoadConfig(dir)}
+	ms := &MeetingService{dir: dir, core: c, vm: vm, cfg: meeting.LoadConfig(dir)}
 	c.SetLocalOnly(func(mime string) bool { return mime == core.MimeMarkdown && !ms.Config().SyncTranscripts })
 	emit := func(name string, data any) { app.Event.Emit(name, data) }
 	ms.queue = meeting.NewQueue(meeting.QueueConfig{
-		Dir: dir, Transcriber: transcriber, Items: meetingItems{c}, Config: ms.Config, Due: meetingDue(c),
+		Dir: dir, Transcriber: vm, Items: meetingItems{c}, Config: ms.Config, Due: meetingDue(c),
 		// Phase 2: summary, action items and decisions from the local AI, or
 		// the promise rules on what the user said when it is not set up.
 		Extractor: &meeting.Extractor{AI: mai, Times: meetingTimes(c)},
-		OnStatus: func(meeting.QueueStatus) {
+		OnStatus: func(st meeting.QueueStatus) {
+			if st.Current != "" {
+				svc.setMeetingProgress(st.Current, st.Progress)
+			}
 			if ms.rec != nil {
 				emit(EventMeetingStatus, ms.rec.Status())
 			}
 		},
+		// The after-the-call card goes once the task is filed.
+		OnFiled: func(id string) { svc.dropMeetingCard(KindMeetingDone + ":" + id) },
 	})
 	ms.rec = meeting.NewRecorder(meeting.RecorderConfig{
 		Probe: meeting.NewProbe(), Capturer: meeting.NewCapturer(), Queue: ms.queue,
@@ -273,6 +308,9 @@ func registerMeeting(app *application.App, c *core.Core, svc *Service, transcrib
 		Config:   ms.Config,
 		SetMode:  ms.setMode,
 		Calendar: meetingCalendar(svc),
+		// The live transcript: on in Settings and its model downloaded.
+		Live:      vm,
+		LiveReady: func() bool { return ms.Config().Live && vm.LiveStatus().State == "ready" },
 	})
 	ms.runner = &meetingRunner{svc: ms}
 	app.RegisterService(application.NewService(ms))
@@ -341,3 +379,34 @@ func meetingTimes(c *core.Core) func() parser.Config {
 		return cfg
 	}
 }
+
+// setMeetingProgress shows a transcription's percent on its after-the-call
+// card, if it has one.
+func (s *Service) setMeetingProgress(id string, pct int) {
+	q := &s.alerts
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for i := range q.cards {
+		if q.cards[i].Key == KindMeetingDone+":"+id && q.cards[i].Progress != pct {
+			q.cards[i].Progress = pct
+			s.emitAlertsLocked()
+			return
+		}
+	}
+}
+
+// LiveTranscript is the live transcript of a meeting so far (its session,
+// which is also its task's ID), in time order; empty once another meeting
+// has started.
+func (m *MeetingService) LiveTranscript(session string) []meeting.Line {
+	return m.rec.LiveLines(session)
+}
+
+// Recording is the session being recorded now ("" if none).
+func (m *MeetingService) Recording() string { return m.rec.Recording() }
+
+// LiveModel reports the live transcript's model (its download).
+func (m *MeetingService) LiveModel() voice.LiveStatus { return m.vm.LiveStatus() }
+
+// CancelLiveModel stops the live model's download.
+func (m *MeetingService) CancelLiveModel() { m.vm.CancelLive() }
