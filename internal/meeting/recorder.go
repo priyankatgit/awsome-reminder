@@ -114,7 +114,8 @@ type Recorder struct {
 	liveOn     bool
 	liveCancel context.CancelFunc
 	liveLines  []Line
-	liveFor    string // the session liveLines belong to
+	liveFor    string         // the session liveLines belong to
+	liveWG     sync.WaitGroup // the live goroutine, joined when recording stops
 }
 
 // NewRecorder returns a stopped recorder.
@@ -305,7 +306,11 @@ func (r *Recorder) start(now time.Time) {
 		me, others := lc.Live()
 		sess := r.session
 		l := &Live{Me: me, Others: others, T: r.c.Live, Start: now, OnLine: func(line Line) { r.liveLine(sess, line) }, Every: r.c.LiveEvery}
-		go l.Run(ctx)
+		r.liveWG.Add(1)
+		go func() {
+			defer r.liveWG.Done()
+			l.Run(ctx)
+		}()
 		log.Printf("meeting: live transcript on")
 	}
 	r.liveMu.Unlock()
@@ -355,6 +360,10 @@ func (r *Recorder) stop(now time.Time, reason string) {
 		r.liveCancel = nil
 	}
 	r.liveMu.Unlock()
+	// Joined outside liveMu (its callbacks take it): a chunk in flight is
+	// cancelled, so this is quick, and no live request outlives the
+	// recording (or the app's voice engine at quit).
+	r.liveWG.Wait()
 	r.c.UI.Unlive(r.session.ID)
 	if c == nil {
 		return

@@ -39,6 +39,11 @@ func (b *LiveBuffer) Append(pcm []int16) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.buf = append(b.buf, pcm...)
+	// Trim only at twice the size, so the copy is rare (not every 10 ms
+	// packet); between trims up to 2 x liveKeep is held.
+	if len(b.buf) <= 2*b.max {
+		return
+	}
 	if over := len(b.buf) - b.max; over > 0 {
 		b.buf = append(b.buf[:0], b.buf[over:]...)
 		b.base += int64(over)
@@ -58,6 +63,13 @@ func (b *LiveBuffer) From(off int64) (int64, []int16) {
 	return start, append([]int16(nil), b.buf[i:]...)
 }
 
+// End is the timeline offset just after the newest sample.
+func (b *LiveBuffer) End() int64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.base + int64(len(b.buf))
+}
+
 // LiveTranscriber is the live model (voice.Manager.TranscribeLive).
 type LiveTranscriber interface {
 	TranscribeLive(ctx context.Context, pcm []int16, prev string, speechMs int, strict bool) (string, error)
@@ -72,6 +84,8 @@ const (
 	liveEchoNear = 1500 * time.Millisecond // an echo starts with its original; a reply after the question
 	// liveChunkMax: a long run of speech shows in pieces of at most this.
 	liveChunkMax = 8 * time.Second
+	// liveOthersStale: Others this far behind Me has stopped delivering.
+	liveOthersStale = 5 * time.Second
 )
 
 // Live transcribes a recording while it goes on.
@@ -125,6 +139,11 @@ func (l *Live) Step(ctx context.Context) error {
 	if l.Others != nil {
 		jobs = append(jobs, l.ready(WhoOthers, l.Others, -1)...)
 		hold = l.cur[WhoOthers]
+	}
+	// A loopback that stopped delivering (a device change) must not hold
+	// the microphone back.
+	if l.Me != nil && l.Others != nil && l.Me.End()-l.Others.End() > int64(liveOthersStale.Seconds())*Rate {
+		hold = -1
 	}
 	if l.Me != nil {
 		jobs = append(jobs, l.ready(WhoMe, l.Me, hold)...)

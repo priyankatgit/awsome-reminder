@@ -40,14 +40,18 @@ func TestLiveBufferKeepsTheNewest(t *testing.T) {
 	b.max = 10
 	b.Append([]int16{1, 2, 3, 4, 5, 6, 7, 8})
 	b.Append([]int16{9, 10, 11, 12})
+	if start, pcm := b.From(0); start != 0 || len(pcm) != 12 {
+		t.Fatalf("under twice the size: %d %v", start, pcm) // kept until 2 x max
+	}
+	b.Append([]int16{13, 14, 15, 16, 17, 18, 19, 20, 21})
 	start, pcm := b.From(0)
-	if start != 2 || len(pcm) != 10 || pcm[0] != 3 {
+	if start != 11 || len(pcm) != 10 || pcm[0] != 12 {
 		t.Fatalf("%d %v", start, pcm)
 	}
-	if start, pcm := b.From(11); start != 11 || len(pcm) != 1 || pcm[0] != 12 {
+	if start, pcm := b.From(20); start != 20 || len(pcm) != 1 || pcm[0] != 21 {
 		t.Fatalf("%d %v", start, pcm)
 	}
-	if start, pcm := b.From(99); start != 12 || pcm != nil {
+	if start, pcm := b.From(99); start != 21 || pcm != nil {
 		t.Fatalf("%d %v", start, pcm)
 	}
 }
@@ -168,5 +172,20 @@ func TestIsEchoKeepsRealReplies(t *testing.T) {
 		if IsEcho(Line{At: t0.Add(3 * time.Second), Who: WhoMe, Text: c[1]}, o) {
 			t.Errorf("reply %q to %q taken for an echo", c[1], c[0])
 		}
+	}
+}
+
+func TestLiveMicNotHeldByAStalledLoopback(t *testing.T) {
+	me, others := NewLiveBuffer(), NewLiveBuffer()
+	f := &fakeLive{text: func(int) string { return "I'll send the deck today." }}
+	var got []Line
+	l := &Live{Me: me, Others: others, T: f, Start: t0, OnLine: func(x Line) { got = append(got, x) }}
+	others.Append(liveQuiet(1)) // then the loopback stops delivering
+	me.Append(liveQuiet(1))
+	me.Append(liveTone(3))
+	me.Append(liveQuiet(5))
+	l.Step(context.Background())
+	if len(got) != 1 || got[0].Who != WhoMe {
+		t.Fatalf("lines %+v", got)
 	}
 }
