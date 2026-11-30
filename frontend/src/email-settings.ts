@@ -30,6 +30,10 @@ export const CATEGORY_HELP =
 export const OUTSIDE_HELP =
   "Catches clients your category rule doesn't cover yet. Automated mail (alerts, reports, newsletters) is filtered " +
   "out by the rules below, which you can change.";
+export const PROMISES_HELP =
+  "Reads your sent emails from the last 14 days for things you said you'd do ('I'll get back to you by EOD', " +
+  "'will send details next week') to a client, and reminds you before they're due. Replying in that email's thread " +
+  "clears it; a new email to the person shows on the promise. Your mail stays on this computer.";
 export const BLOCKED_TEXT =
   "Outlook blocked access from other programs, so checking stopped until the app restarts. In Outlook: File › " +
   "Options › Trust Center › Trust Center Settings › Programmatic Access.";
@@ -202,6 +206,21 @@ const TEMPLATE = `
 </div>
 
 <div class="field">
+  <div class="field-row field-switch">
+    <label class="field-label" for="email-promises-on">Track my promises in sent email</label>
+    <input class="switch" id="email-promises-on" type="checkbox" role="switch" aria-describedby="email-promises-help" />
+  </div>
+  <p class="field-help" id="email-promises-help"></p>
+</div>
+<div class="field email-sub-field" id="email-promise-fields">
+  <label class="field-label" for="email-promise-days">When no date is said, due after</label>
+  <div class="field-row">
+    <select class="input input-select" id="email-promise-days" aria-describedby="email-promise-days-help"></select>
+  </div>
+  <p class="field-help" id="email-promise-days-help">"I'll get back to you" with no date is due at the end of this working day after you sent it.</p>
+</div>
+
+<div class="field">
   <label class="field-label" for="email-grace">Wait before reminding</label>
   <div class="field-row">
     <select class="input input-select" id="email-grace" aria-describedby="email-grace-help"></select>
@@ -225,6 +244,11 @@ export function mountEmailSection(host: HTMLElement): void {
   $("email-intro").textContent = INTRO;
   $("email-cat-help").textContent = CATEGORY_HELP;
   $("email-out-help").textContent = OUTSIDE_HELP;
+  $("email-promises-help").textContent = PROMISES_HELP;
+  const promisesOn = $<HTMLInputElement>("email-promises-on");
+  const promiseFields = $("email-promise-fields");
+  const promiseDays = $<HTMLSelectElement>("email-promise-days");
+  for (const d of [1, 2, 3]) promiseDays.append(new Option(d === 1 ? "1 working day" : `${d} working days`, String(d)));
   const statusBox = $("email-status");
   const statusP = $("email-status-text");
   const catOn = $<HTMLInputElement>("email-cat-on");
@@ -422,6 +446,9 @@ export function mountEmailSection(host: HTMLElement): void {
     outOn.checked = m.outsideOn;
     catFields.hidden = !m.categoryOn;
     outFields.hidden = !m.outsideOn;
+    promisesOn.checked = m.promisesOn;
+    promiseFields.hidden = !m.promisesOn;
+    promiseDays.value = String(m.promiseDays || 2);
     if (document.activeElement !== category) category.value = m.category;
     if (document.activeElement !== domains) domains.value = m.companyDomains.join(", ");
     const acct = status?.accountDomain ?? "";
@@ -444,6 +471,14 @@ export function mountEmailSection(host: HTMLElement): void {
   outOn.addEventListener("change", () => {
     const on = outOn.checked;
     void save((n) => (n.outsideOn = on));
+  });
+  promisesOn.addEventListener("change", () => {
+    const on = promisesOn.checked;
+    void save((n) => (n.promisesOn = on));
+  });
+  promiseDays.addEventListener("change", () => {
+    const d = Number(promiseDays.value);
+    void save((n) => (n.promiseDays = d));
   });
   grace.addEventListener("change", () => {
     const g = Number(grace.value);

@@ -22,6 +22,7 @@ import {
   Eye,
   EyeOff,
   FolderOpen,
+  Handshake,
   Heading2,
   ImagePlus,
   Inbox,
@@ -132,6 +133,7 @@ export const icons = {
   undo: render(Undo2 as IconNode),
   // Client email watch (Outlook)
   mail: render(Mail as IconNode),
+  handshake: render(Handshake as IconNode),
   external: render(ExternalLink as IconNode),
   tag: render(Tag as IconNode),
   userX: render(UserX as IconNode),

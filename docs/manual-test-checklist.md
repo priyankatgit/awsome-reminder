@@ -291,3 +291,15 @@ Measured here, 29 Nov 2026 (i7-11850H, no Teams call): `awesome-reminder.exe --m
 | MN4 | Transcript | When it finishes, the task's description reads "Transcribed · N min · N lines", with a Transcript link; the details panel has a Transcript section (search, Copy) with `[11:32] Me:` / `Others:` lines in order. The `meeting\sessions` folder under the data folder is empty (the audio is deleted). | |
 | MN5 | Always and restart | Choose Always for Teams on a card: the next call starts by itself. Quit the app while a meeting is transcribing; start it again: the same task finishes (no second task). | |
 | MN6 | Sync | With Sync on and "Don't sync transcripts" on, the task syncs to the other computer but its Transcript section says it is kept on the recording computer. | |
+
+## Promises in sent email
+
+These need the user's own classic Outlook. The plan is [my-day-promises](superpowers/plans/2026-11-29-my-day-promises.md). The dry run (`TestDryRun`, counts only) on 30 Nov read 43 sent emails from 14 days in 88 ms.
+
+| # | Check | How | Windows 11 |
+|---|---|---|---|
+| PR1 | Switch on | Settings › Replies & email › Track my promises in sent email. Within 5 minutes one card "N promises from your recent emails" (the last 3 working days only; ones over a working day overdue skipped). | |
+| PR2 | A new promise | Send a client "I will send the details tomorrow." A promise "Promised <Name>: send the details" appears in Waiting on you with a handshake, due tomorrow at end of day; its lead-time alerts come before. | |
+| PR3 | Not a promise | "Thanks, will do", "let me know", mail to colleagues, and mail to a sender you excluded create nothing. | |
+| PR4 | Kept | Reply in the same thread: the promise clears as Replied within 5 minutes. A new email to the same person in another thread shows "You wrote to <Name> since" on the row; Done closes it. | |
+| PR5 | Quiet | Outlook doesn't stutter while the first scan reads sent mail (at most 25 emails per check). | |
