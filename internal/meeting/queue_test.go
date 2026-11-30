@@ -500,3 +500,49 @@ func TestMeetingTaskHasNoDueTime(t *testing.T) {
 		t.Fatalf("the action item's due %v", d)
 	}
 }
+
+// slowWhisper reports progress every 30 s of audio and moves the clock as
+// a model at real time would.
+type slowWhisper struct {
+	mu    sync.Mutex
+	clock time.Time
+}
+
+func (w *slowWhisper) now() time.Time { w.mu.Lock(); defer w.mu.Unlock(); return w.clock }
+
+func (w *slowWhisper) TranscribeLong(_ context.Context, path string, prog func(d, t time.Duration)) ([]voice.Piece, error) {
+	st, _ := os.Stat(path)
+	length := time.Duration(st.Size()-wavHeader) * time.Second / (2 * Rate)
+	for d := 30 * time.Second; d <= length; d += 30 * time.Second {
+		w.mu.Lock()
+		w.clock = w.clock.Add(30 * time.Second)
+		w.mu.Unlock()
+		prog(d, length)
+	}
+	return nil, nil
+}
+
+func TestQueueProgressMovesWithinASegment(t *testing.T) {
+	items := newFakeItems()
+	w := &slowWhisper{clock: start}
+	q := NewQueue(QueueConfig{Dir: t.TempDir(), Transcriber: w, Items: items, Now: w.now})
+	j := recordJob(t, q, "s1", start, Rate)
+	for _, f := range []string{"me-000.wav", "others-000.wav"} { // two 10-minute segments
+		os.Truncate(filepath.Join(q.SessionDir("s1"), f), wavHeader+int64(10*60*2*Rate))
+	}
+	q.Add(j)
+	runUntil(t, q, func() bool { _, err := os.Stat(q.SessionDir("s1")); return os.IsNotExist(err) })
+	var seen []string
+	for _, d := range items.descLog {
+		if strings.HasPrefix(d, "_Transcribing…") {
+			seen = append(seen, d)
+		}
+	}
+	// 20 min of audio at real time: a line about every 30 s, with the time left.
+	if len(seen) < 30 || seen[0] != "_Transcribing… 2% · about 20 min left_" && seen[0] != "_Transcribing… 2% · about 19 min left_" {
+		t.Fatalf("%d progress lines, first %q", len(seen), seen)
+	}
+	if last := seen[len(seen)-1]; !strings.Contains(last, "97%") && !strings.Contains(last, "less than a minute") {
+		t.Fatalf("last %q", last)
+	}
+}

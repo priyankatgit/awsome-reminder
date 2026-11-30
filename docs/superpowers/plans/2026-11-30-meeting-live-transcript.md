@@ -73,3 +73,11 @@
 - Me: 1 made-up line left (it was 4).
 - Delay: a line shows about 6–8 s after it was said.
 - CPU: the live engine used 60 CPU-seconds for 60 s of meeting, about one core (6 % of the i7-11850H's 16 threads), at below-normal priority. It was 99 s before the encoder sizing.
+
+## Rulings from the first real call (30 Nov 2026, 14m38s, Large v3 Turbo)
+
+17. **The meeting task has no due time:** a meeting is a record. With a due time it showed twice, under Today and under #meeting. Only its action items get due times. (The phase 1 ruling 11, "due at end of day", is withdrawn.)
+18. **Progress moves within a segment:** the status line is updated at each chunk (about 30 s of audio) in 1 % steps, with the time left at the speed measured so far: "_Transcribing… 12% · about 9 min left_".
+    - That call's final transcript took 33 minutes on Turbo: about 1× real time per stream, with two streams.
+    - Small takes about a third of that.
+19. **The Outlook actions** ("Open in Outlook", "Set project…", "Exclude this sender") showed on every task, meeting tasks included. The panel hid them with `hidden`, which the block's own `display: flex` overrode. A `.panel-mail[hidden]` rule fixes it. They show only for items from email (`mailKey`).

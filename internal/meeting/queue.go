@@ -339,6 +339,7 @@ func (q *Queue) process(ctx context.Context, j Job) error {
 	}
 	var before time.Duration // audio of the segments done so far
 	lastPct := j.Progress
+	runStart, runFrom, lastLine := q.c.Now(), time.Duration(-1), ""
 	for i, f := range segs {
 		if _, done := j.Done[f]; done {
 			before += lens[i]
@@ -351,15 +352,27 @@ func (q *Queue) process(ctx context.Context, j Job) error {
 		if itemGone = g; itemGone {
 			break
 		}
+		if runFrom < 0 {
+			runFrom = before // the audio done before this run (a resumed job)
+		}
 		pieces, err := q.c.Transcriber.TranscribeLong(ctx, filepath.Join(q.SessionDir(j.ID), f), func(d, _ time.Duration) {
 			if total <= 0 {
 				return
 			}
-			pct := int((before + d) * 100 / total)
-			if pct >= lastPct+5 && pct < 100 {
-				lastPct = pct
+			// Every chunk (about 30 s of audio), in 1 % steps, with the time left
+			// at the speed measured so far: a long meeting on a big model
+			// otherwise looks stuck at 0 %.
+			done := before + d
+			pct := int(done * 100 / total)
+			left := time.Duration(-1)
+			if ran := done - runFrom; ran >= 30*time.Second {
+				left = time.Duration(float64(total-done) * float64(q.c.Now().Sub(runStart)) / float64(ran))
+			}
+			line := ProgressLeftDescription(pct, left)
+			if pct < 100 && line != lastLine {
+				lastPct, lastLine = pct, line
 				q.setStatus(func(s *QueueStatus) { s.Progress = pct })
-				q.progress(j.ItemID, ProgressDescription(pct))
+				q.progress(j.ItemID, line)
 			}
 		})
 		switch {

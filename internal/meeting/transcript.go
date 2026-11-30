@@ -130,3 +130,16 @@ func plural(n int, one, many string) string {
 	}
 	return many
 }
+
+// ProgressLeftDescription is ProgressDescription with the time left, when
+// known (left >= 0): "_Transcribing… 12% · about 9 min left_".
+func ProgressLeftDescription(pct int, left time.Duration) string {
+	if left < 0 {
+		return ProgressDescription(pct)
+	}
+	pct = min(max(pct, 0), 100)
+	if m := int(left.Round(time.Minute) / time.Minute); m >= 1 {
+		return fmt.Sprintf("_Transcribing… %d%% · about %d min left_", pct, m)
+	}
+	return fmt.Sprintf("_Transcribing… %d%% · less than a minute left_", pct)
+}
