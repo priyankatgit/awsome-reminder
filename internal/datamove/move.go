@@ -352,10 +352,12 @@ func Move(ctx context.Context, from, to paths.Layout, onProgress func(Progress))
 	if err = m.copyTree(from.Attachments(), to.Attachments()); err != nil {
 		return fail("attachments", err)
 	}
-	keys := []filePair{{from.SyncKey(), to.SyncKey()}, {from.PushKey(), to.PushKey()},
-		// The meeting notes settings. A recording still waiting to be
-		// transcribed is not moved (it stays behind in the old folder).
-		{filepath.Join(from.Meeting(), "meeting.json"), filepath.Join(to.Meeting(), "meeting.json")}}
+	// Meeting notes: the settings, recordings waiting to be transcribed and
+	// kept audio (counted with the attachments).
+	if err = m.copyTree(from.Meeting(), to.Meeting()); err != nil {
+		return fail("attachments", err)
+	}
+	keys := []filePair{{from.SyncKey(), to.SyncKey()}, {from.PushKey(), to.PushKey()}}
 	for _, k := range keys {
 		if exists(k.src) {
 			if err = m.copyFile(k.src, k.dst); err != nil {
@@ -409,6 +411,10 @@ func Move(ctx context.Context, from, to paths.Layout, onProgress func(Progress))
 		if e := os.RemoveAll(from.Voice()); e != nil {
 			log.Printf("datamove: couldn't remove the old voice folder %s: %v", from.Voice(), e)
 		}
+	}
+	// No meeting audio may linger in the old folder.
+	if e := os.RemoveAll(from.Meeting()); e != nil {
+		log.Printf("datamove: couldn't remove the old meeting folder: %v", e)
 	}
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		if p := from.DB() + suffix; exists(p) {
