@@ -1,0 +1,300 @@
+package mailwatch
+
+import (
+	"context"
+	"errors"
+	"log"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"awesome-reminder/internal/model"
+	"awesome-reminder/internal/parser"
+	"awesome-reminder/internal/promise"
+	"awesome-reminder/internal/settings"
+)
+
+const (
+	// promiseWindow is how far back Sent Items is read for promises.
+	promiseWindow = 14 * 24 * time.Hour
+	// firstScanWorkDays is how far back the first scan after the switch is
+	// turned on reaches, in working days.
+	firstScanWorkDays = 3
+	// maxSentOpens bounds the sent emails opened per poll; the rest wait for
+	// the next poll, so Outlook is never kept busy for long.
+	maxSentOpens = 25
+	// metaPromiseFrom is the earliest sent time promises are read from: set
+	// by the first scan, so mail before it is never read later.
+	metaPromiseFrom = "mail.promise_from"
+	// metaPromiseDone is "1" once the first scan has read its whole window.
+	metaPromiseDone = "mail.promise_done"
+)
+
+// SentMail is one email in Sent Items, from the cheap table read.
+type SentMail struct {
+	EntryID        string
+	MessageID      string
+	ConversationID string
+	SentOn         time.Time
+	Subject        string
+}
+
+// Key is the email's identity across computers (see Header.Key).
+func (s SentMail) Key() string {
+	if id := strings.ToLower(strings.TrimSpace(s.MessageID)); id != "" {
+		return id
+	}
+	return s.EntryID
+}
+
+// Recipient is one recipient of a sent email.
+type Recipient struct {
+	Name string
+	Addr string // SMTP, lowercase
+	To   bool   // in To (else CC)
+}
+
+// SentDetails are the fields read by opening one sent email.
+type SentDetails struct {
+	Recipients []Recipient
+	Body       string // the plain-text body, as written (quotes included)
+}
+
+// PromiseCapture is what core needs to store a promise item.
+type PromiseCapture struct {
+	Mail     SentMail
+	To       Recipient // the client the promise was made to
+	ToAddrs  []string  // every To address, lowercase
+	Sentence string    // the promise as written
+	What     string    // "send them the access details"
+	Due      time.Time
+	Tag      string // the mapped project, "" for inbox
+}
+
+// Key is the promise item's MailKey: the email's key plus "#promise".
+func (p PromiseCapture) Key() string { return p.Mail.Key() + "#promise" }
+
+// isClientRecipient: outside the company and not the user, and no sender,
+// domain or name rule excludes the address; or its domain sent mail with the
+// user's category. Subject, header and display-name rules are about
+// incoming mail, not people.
+func (c Config) isClientRecipient(r Recipient, categoryDomains []string) bool {
+	addr := strings.ToLower(strings.TrimSpace(r.Addr))
+	if addr == "" || c.isMe(addr) {
+		return false
+	}
+	if slices.Contains(categoryDomains, domainOf(addr)) {
+		return true
+	}
+	if c.company(addr) {
+		return false
+	}
+	for _, rule := range c.Rules {
+		switch rule.Kind {
+		case settings.MailRuleSender, settings.MailRuleDomain, settings.MailRuleName:
+			if matchRule(rule, addr, r.Name, "", "") {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// promiseOptions are the promise engine's settings.
+func promiseOptions(st settings.Settings, loc *time.Location) promise.Options {
+	o := promise.Options{Loc: loc, DefaultWorkingDays: st.Mail.PromiseDays}
+	if eod := clockMinutes(st.EndOfDay, -1); eod >= 0 {
+		o.EndOfDay = parser.Clock{Hour: eod / 60, Minute: eod % 60}
+	}
+	for d := time.Sunday; d <= time.Saturday; d++ {
+		if st.IsWorkDay(d) {
+			o.WorkDays = append(o.WorkDays, d)
+		}
+	}
+	for d := time.Sunday; d <= time.Saturday; d++ {
+		if strings.EqualFold(d.String(), st.NextWeekDay) {
+			o.NextWeekDay = d
+		}
+	}
+	return o
+}
+
+// workDaysBack is the start of the working day n working days before now
+// (today counts as one when it is a working day).
+func (w WorkHours) workDaysBack(now time.Time, n int) time.Time {
+	d := now.In(w.loc())
+	day := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, w.loc())
+	if w.calendar() {
+		return day.AddDate(0, 0, -(n - 1))
+	}
+	for i := 0; i < 30; i++ {
+		if w.Days(day.Weekday()) {
+			n--
+			if n == 0 {
+				return day
+			}
+		}
+		day = day.AddDate(0, 0, -1)
+	}
+	return day
+}
+
+type promiseResult struct {
+	opened, created, over, wrote, skipped int
+	quiet                                 bool
+}
+
+// promisePass reads Sent Items for promises: new sent emails to a client are
+// opened (at most maxSentOpens per poll, each only once ever), their
+// promises become items, and a later email to a promise's person in another
+// conversation is noted on it ("You wrote to <Name> since").
+func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings, cfg Config, rows []Header, now time.Time) (promiseResult, error) {
+	var r promiseResult
+	fromMs, _, err := w.d.GetMeta(metaPromiseFrom)
+	if err != nil {
+		return r, err
+	}
+	doneV, _, err := w.d.GetMeta(metaPromiseDone)
+	if err != nil {
+		return r, err
+	}
+	first := doneV != "1"
+	from := cfg.Hours.workDaysBack(now, firstScanWorkDays)
+	if ms, err := strconv.ParseInt(fromMs, 10, 64); err == nil {
+		from = time.UnixMilli(ms)
+	} else if err := w.d.SetMeta(metaPromiseFrom, strconv.FormatInt(from.UnixMilli(), 10)); err != nil {
+		return r, err
+	}
+	since := now.Add(-promiseWindow)
+	if from.After(since) {
+		since = from
+	}
+	sent, err := c.SentMail(since)
+	if err != nil {
+		return r, err
+	}
+	sent = slices.DeleteFunc(sent, func(s SentMail) bool { return s.SentOn.Before(since) || s.Key() == "" })
+	sort.SliceStable(sent, func(i, j int) bool { return sent[i].SentOn.Before(sent[j].SentOn) }) // oldest first: a later email notes an earlier promise
+	var catDomains []string
+	for _, h := range rows {
+		if hasCategory(h.Categories, cfg.Category) {
+			if d := domainOf(h.SenderAddr); d != "" && !slices.Contains(catDomains, d) {
+				catDomains = append(catDomains, d)
+			}
+		}
+	}
+	open, err := w.d.Items.OpenMail()
+	if err != nil {
+		return r, err
+	}
+	open = slices.DeleteFunc(open, func(it model.Item) bool { return it.MailKind != model.MailKindPromise })
+	opts := promiseOptions(st, w.d.Loc)
+
+	var caps []PromiseCapture
+	limited := false
+	for _, s := range sent {
+		if err := ctx.Err(); err != nil {
+			return r, err
+		}
+		seen, err := w.d.Items.SentSeen(s.Key())
+		if err != nil {
+			return r, err
+		}
+		if seen {
+			continue
+		}
+		if r.opened >= maxSentOpens {
+			limited = true
+			break
+		}
+		d, err := c.SentDetails(s.EntryID)
+		if err != nil {
+			if errors.Is(err, ErrBlocked) {
+				return r, err
+			}
+			continue // that one email could not be opened; the next poll tries again
+		}
+		r.opened++
+		// A later email to a promise's person in another conversation.
+		for i, p := range open {
+			if p.MailConversation == s.ConversationID || !s.SentOn.After(p.CreatedAt) {
+				continue
+			}
+			if slices.ContainsFunc(d.Recipients, func(rc Recipient) bool { return slices.Contains(p.MailTo, rc.Addr) }) {
+				if err := w.d.Items.SetWroteSince(p.ID, s.SentOn); err != nil {
+					return r, err
+				}
+				open[i].MailWroteSince = &s.SentOn
+				r.wrote++
+			}
+		}
+		if cp, ok := w.promiseIn(ctx, cfg, st, opts, s, d, catDomains, first, now); ok {
+			caps = append(caps, cp)
+		} else {
+			r.skipped++
+		}
+		if err := w.d.Items.MarkSentSeen(s.Key(), now); err != nil {
+			return r, err
+		}
+	}
+	if len(caps) > MaxCreate {
+		r.over = len(caps) - MaxCreate
+		caps = caps[len(caps)-MaxCreate:] // the newest
+	}
+	r.quiet = first || len(caps) > burstLimit
+	for _, cp := range caps {
+		if err := ctx.Err(); err != nil {
+			return r, err
+		}
+		_, created, err := w.d.Items.CreatePromise(cp, r.quiet)
+		if err != nil {
+			return r, err
+		}
+		if created {
+			r.created++
+		}
+	}
+	if first && !limited {
+		if err := w.d.SetMeta(metaPromiseDone, "1"); err != nil {
+			return r, err
+		}
+	}
+	log.Printf("mailwatch: promises: sent %d, opened %d, created %d (quiet %v), noted %d", len(sent), r.opened, r.created, r.quiet, r.wrote)
+	return r, nil
+}
+
+// promiseIn returns the promise in one sent email to a client, if any. On
+// the first scan a promise due more than a working day ago is dropped: it
+// is likely done, or too old to nag about.
+func (w *Watcher) promiseIn(ctx context.Context, cfg Config, st settings.Settings, opts promise.Options, s SentMail, d SentDetails,
+	catDomains []string, first bool, now time.Time) (PromiseCapture, bool) {
+	var client *Recipient
+	var toAddrs []string
+	for i, rc := range d.Recipients {
+		if !rc.To {
+			continue
+		}
+		toAddrs = append(toAddrs, rc.Addr)
+		if client == nil && cfg.isClientRecipient(rc, catDomains) {
+			client = &d.Recipients[i]
+		}
+	}
+	if client == nil {
+		return PromiseCapture{}, false
+	}
+	cands, err := promise.Detect(ctx, nil, s.Subject, d.Body, s.SentOn, opts)
+	if err != nil {
+		log.Printf("mailwatch: promise check failed")
+	}
+	cand, ok := promise.Pick(cands)
+	if !ok {
+		return PromiseCapture{}, false
+	}
+	if first && now.After(cand.Due) && cfg.Hours.Between(cand.Due, now) > cfg.Hours.DayLength() {
+		return PromiseCapture{}, false
+	}
+	tag, _ := st.Mail.ProjectFor(client.Addr)
+	return PromiseCapture{Mail: s, To: *client, ToAddrs: toAddrs, Sentence: cand.Sentence, What: cand.What, Due: cand.Due, Tag: tag}, true
+}
