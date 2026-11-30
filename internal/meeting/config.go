@@ -30,6 +30,9 @@ type Config struct {
 	// SyncTranscripts lets transcript attachments sync to Atlas ("Don't
 	// sync transcripts" is its opposite, on by default).
 	SyncTranscripts bool `json:"syncTranscripts"`
+	// Live shows a live transcript while the meeting records (the small Base
+	// speech model, a one-time 148 MB download when another is chosen).
+	Live bool `json:"live"`
 }
 
 const configFile = "meeting.json"

@@ -117,6 +117,8 @@ type QueueConfig struct {
 	Due      func(end time.Time) *time.Time
 	Now      func() time.Time
 	OnStatus func(QueueStatus)
+	// OnFiled is told when a job is done (filed, or dropped with its task).
+	OnFiled func(id string)
 	Retry    time.Duration // wait after a failed attempt (default 2 min)
 }
 
@@ -553,7 +555,7 @@ func (q *Queue) progress(itemID, line string) {
 // isStatus reports a description that is only our status line.
 func isStatus(md string) bool {
 	md = strings.TrimSpace(md)
-	return strings.HasPrefix(md, "_Transcribing…") && !strings.Contains(md, "\n")
+	return (strings.HasPrefix(md, "_Transcribing…") || strings.HasPrefix(md, "_● Recording")) && !strings.Contains(md, "\n")
 }
 
 // replaceStatus puts final in place of the status line; text the user
@@ -565,7 +567,7 @@ func replaceStatus(cur, final string) string {
 	i := 0
 	for i < len(lines) {
 		l := strings.TrimSpace(lines[i])
-		if l == "" || strings.HasPrefix(l, "_Transcribing…") || strings.HasPrefix(l, "_Transcribed ·") ||
+		if l == "" || strings.HasPrefix(l, "_Transcribing…") || strings.HasPrefix(l, "_● Recording") || strings.HasPrefix(l, "_Transcribed ·") ||
 			strings.HasPrefix(l, "_No speech was transcribed") || strings.HasPrefix(l, "[Transcript](att:") || l == AINote {
 			i++
 			continue
@@ -581,6 +583,9 @@ func replaceStatus(cur, final string) string {
 
 // finish deletes the job's audio, or keeps it for 7 days.
 func (q *Queue) finish(j Job) error {
+	if q.c.OnFiled != nil {
+		defer q.c.OnFiled(j.ID)
+	}
 	dir := q.SessionDir(j.ID)
 	if q.c.Config != nil && q.c.Config().KeepAudio {
 		dst := filepath.Join(q.keptDir(), j.ID)
@@ -636,4 +641,30 @@ func (q *Queue) sweepKept() {
 			}
 		}
 	}
+}
+
+// Status lines while the meeting is still recording.
+const (
+	StatusRecording     = "_● Recording_"
+	StatusRecordingLive = "_● Recording · live transcript below_"
+)
+
+// StartTask files the meeting's task as soon as recording starts (with
+// the job's ID, so the queue finds it after the call) and records it in
+// job.json.
+func (q *Queue) StartTask(j *Job, live bool) error {
+	if q.c.Items == nil {
+		return errors.New("no list to file the task in")
+	}
+	status := StatusRecording
+	if live {
+		status = StatusRecordingLive
+	}
+	title := TaskText(j.Subject, j.Start.In(time.Local))
+	id, err := q.c.Items.AddMeetingTask(j.ID, title, []string{Tag}, q.c.Due(j.Start), status)
+	if err != nil {
+		return err
+	}
+	j.ItemID = id
+	return q.SaveJob(*j)
 }

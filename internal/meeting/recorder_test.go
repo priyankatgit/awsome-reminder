@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -54,12 +56,14 @@ type fakeUI struct {
 	last   Status
 }
 
-func (u *fakeUI) add(e string)      { u.mu.Lock(); u.events = append(u.events, e); u.mu.Unlock() }
-func (u *fakeUI) Ask(s Session)     { u.add("ask:" + s.Subject) }
-func (u *fakeUI) Unask(string)      { u.add("unask") }
-func (u *fakeUI) Live(s Session)    { u.add("live:" + s.Subject) }
-func (u *fakeUI) Unlive(string)     { u.add("unlive") }
-func (u *fakeUI) Changed(st Status) { u.mu.Lock(); u.last = st; u.mu.Unlock() }
+func (u *fakeUI) add(e string)              { u.mu.Lock(); u.events = append(u.events, e); u.mu.Unlock() }
+func (u *fakeUI) Ask(s Session)             { u.add("ask:" + s.Subject) }
+func (u *fakeUI) Unask(string)              { u.add("unask") }
+func (u *fakeUI) Live(s Session)            { u.add("live:" + s.Subject) }
+func (u *fakeUI) Unlive(string)             { u.add("unlive") }
+func (u *fakeUI) LiveLine(_ string, l Line) { u.add("line:" + l.Text) }
+func (u *fakeUI) Transcribing(s Session)    { u.add("transcribing:" + s.Subject) }
+func (u *fakeUI) Changed(st Status)         { u.mu.Lock(); u.last = st; u.mu.Unlock() }
 
 func TestRecorderStartStopQueuesJob(t *testing.T) {
 	now := t0
@@ -108,7 +112,7 @@ func TestRecorderStartStopQueuesJob(t *testing.T) {
 		!jobs[0].Start.Equal(t0.Add(10*time.Second)) || !jobs[0].End.Equal(now) {
 		t.Fatalf("queued %+v", jobs)
 	}
-	want := []string{"ask:Sprint review", "unask", "live:Sprint review", "unlive"}
+	want := []string{"ask:Sprint review", "unask", "live:Sprint review", "unlive", "transcribing:Sprint review"}
 	if len(ui.events) != len(want) {
 		t.Fatalf("ui %v", ui.events)
 	}
@@ -167,5 +171,90 @@ func TestRecorderCallbacksMayAskForState(t *testing.T) {
 	}
 	if len(ui.seen) != 2 || ui.seen[0] == "" || ui.seen[1] != "" {
 		t.Fatalf("seen %q", ui.seen)
+	}
+}
+
+// liveCapture is a fakeCapture with live buffers.
+type liveCapture struct {
+	fakeCapture
+	me, others *LiveBuffer
+}
+
+func (c *liveCapture) Live() (*LiveBuffer, *LiveBuffer) { return c.me, c.others }
+
+type liveCapturer struct{ last *liveCapture }
+
+func (f *liveCapturer) Start(dir, _ string, _ time.Time) (Capture, error) {
+	f.last = &liveCapture{fakeCapture: fakeCapture{dir: dir}, me: NewLiveBuffer(), others: NewLiveBuffer()}
+	return f.last, nil
+}
+
+// phaseUI records the phases the live card goes through.
+type phaseUI struct {
+	fakeUI
+	phases []string
+	lines  []string
+}
+
+func (u *phaseUI) Live(s Session) {
+	u.mu.Lock()
+	u.phases = append(u.phases, s.Phase)
+	u.mu.Unlock()
+}
+func (u *phaseUI) LiveLine(_ string, l Line) {
+	u.mu.Lock()
+	u.lines = append(u.lines, l.Who+":"+l.Text)
+	u.mu.Unlock()
+}
+func (u *phaseUI) Transcribing(s Session) {
+	u.mu.Lock()
+	u.phases = append(u.phases, s.Phase)
+	u.mu.Unlock()
+}
+
+func TestRecorderTaskAtStartAndLiveTranscript(t *testing.T) {
+	cfg := Config{Enabled: true, Mode: ModeAlways, Live: true}
+	items := newFakeItems()
+	probe, capt, ui := &fakeProbe{}, &liveCapturer{}, &phaseUI{}
+	f := &fakeLive{text: func(int) string { return "Let's review the release." }}
+	q := NewQueue(QueueConfig{Dir: t.TempDir(), Items: items})
+	r := NewRecorder(RecorderConfig{Probe: probe, Capturer: capt, UI: ui, Queue: q,
+		Config: func() Config { return cfg }, Now: time.Now,
+		Live: f, LiveReady: func() bool { return true }, LiveEvery: 20 * time.Millisecond})
+	probe.set(Signals{Render: true, Mic: true})
+	r.tick()
+	id := r.Recording()
+	if id == "" || items.desc[id] != StatusRecordingLive || !strings.HasPrefix(items.texts[id], "Meeting: Teams call (") {
+		t.Fatalf("task at start: %q %q", items.texts[id], items.desc[id])
+	}
+	if j := q.pending(""); len(j) != 1 || j[0].ItemID != id {
+		t.Fatalf("job %+v", j)
+	}
+	// Someone speaks, then pauses: a live line, and the card becomes "live".
+	capt.last.others.Append(liveTone(3))
+	capt.last.others.Append(liveQuiet(3))
+	capt.last.me.Append(liveQuiet(6))
+	deadline := time.Now().Add(5 * time.Second)
+	for len(r.LiveLines(id)) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	ui.mu.Lock()
+	phases, lines := slices.Clone(ui.phases), slices.Clone(ui.lines)
+	ui.mu.Unlock()
+	if len(lines) != 1 || lines[0] != "Others:Let's review the release." || strings.Join(phases, ",") != "recording,live" {
+		t.Fatalf("phases %v, lines %v", phases, lines)
+	}
+	r.Stop()
+	ui.mu.Lock()
+	phases = slices.Clone(ui.phases)
+	ui.mu.Unlock()
+	if phases[len(phases)-1] != PhaseTranscribing {
+		t.Fatalf("after the call: %v", phases)
+	}
+	if j := q.pending(""); len(j) != 1 || j[0].ItemID != id || j[0].State != JobQueued {
+		t.Fatalf("queued job %+v", j)
+	}
+	if got := r.LiveLines(id); len(got) != 1 {
+		t.Fatalf("live lines after the call: %v", got)
 	}
 }

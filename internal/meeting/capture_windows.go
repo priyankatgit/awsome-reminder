@@ -57,6 +57,8 @@ func (l *level) RMS() float64 {
 // winCapture is a running recording.
 type winCapture struct {
 	me, others *SegmentWriter
+	meLive     *LiveBuffer // the newest audio, for the live transcript
+	otherLive  *LiveBuffer
 	meLvl      level
 	otherLvl   level
 	stop       chan struct{}
@@ -79,6 +81,8 @@ func (winCapturer) Start(dir, device string, t0 time.Time) (Capture, error) {
 		stop:    make(chan struct{}),
 		micStop: ev,
 	}
+	c.meLive, c.otherLive = NewLiveBuffer(), NewLiveBuffer()
+	c.me.OnSamples, c.others.OnSamples = c.meLive.Append, c.otherLive.Append
 	ready := make(chan error, 1)
 	c.wg.Add(2)
 	go c.loopback(device, ready)
@@ -302,3 +306,6 @@ func (c *winCapture) loopbackOnce(device string, first *bool, ready chan<- error
 		}
 	}
 }
+
+// Live is the newest audio of each stream, for the live transcript.
+func (c *winCapture) Live() (me, others *LiveBuffer) { return c.meLive, c.otherLive }

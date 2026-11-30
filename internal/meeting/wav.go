@@ -42,6 +42,10 @@ type SegmentWriter struct {
 	files   []string
 	err     error
 	zeros   []int16
+
+	// OnSamples, when set, gets every sample put on the timeline (padding
+	// included), in order: the live transcript's feed.
+	OnSamples func(pcm []int16)
 }
 
 // NewSegmentWriter starts a writer; the first file is created on the first
@@ -83,6 +87,9 @@ func (s *SegmentWriter) pad(n int64) error {
 }
 
 func (s *SegmentWriter) write(pcm []int16) error {
+	if s.OnSamples != nil && len(pcm) > 0 {
+		s.OnSamples(pcm)
+	}
 	for len(pcm) > 0 {
 		if s.f == nil || s.inSeg == s.segSamples {
 			if err := s.roll(); err != nil {
