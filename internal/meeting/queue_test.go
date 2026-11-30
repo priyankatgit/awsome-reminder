@@ -342,9 +342,9 @@ func TestSweepRemovesOrphanedSessions(t *testing.T) {
 
 // fakeExtractor returns fixed outcomes and counts its calls.
 type fakeExtractor struct {
-	o     Outcomes
-	err   error
-	calls int
+	o      Outcomes
+	err    error
+	calls  int
 	onCall func()
 }
 

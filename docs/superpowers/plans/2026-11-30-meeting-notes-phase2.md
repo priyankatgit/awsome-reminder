@@ -51,3 +51,15 @@
 - **Fixes:** `who_hint` "Others", "Me" and the like are dropped; decisions must be explicit agreements; actions done during the call are ruled out in the prompt and filtered in code (`isInCall`).
 - **After the fixes, two runs in a row:** my actions 2 of 2 with due phrases ("by Thursday", "tomorrow"), others' 2 of 2, decisions 1 of 1, nothing extra.
 - **Time:** about 26 s per window with the model load (about 12 s without), and about 5 s for the merge. A one-hour meeting is about 4 windows, so about 1–2 minutes after the transcript.
+
+## Review fixes
+- **Token budget:** each line counts its words plus 6 for the time and speaker (`ai.LineWords`). A window is 1,300 counted words, the reply is 1,000 tokens, and the schema caps are tighter (5 / 6 / 6 / 4 items). A full window (1,380 counted words, 102 lines) runs on the real model in 57 s and returns all the action items. A one-hour meeting is about 7 windows, so about 5–7 minutes after the transcript.
+- **AI failures:** when the engine fails on every part (slow to start, crashed), `Extract` returns `ErrOutcomesFailed`. The queue retries every 2 minutes and falls back to the rules only after 3 attempts. "Not installed" and "Summaries off" (`ErrUnavailable`) fall back at once. A quit never counts as a failure.
+- **Re-filing** after a crash replaces the identical final block instead of stacking a second copy.
+- **Model and transcript text** is escaped in the description's Markdown: no links, checkboxes, headings or HTML from it.
+- **Due phrases** resolve from the first line of the part they were said in. "Next week" defaults to Monday.
+- **AI note:** "Local AI adds a summary and action items when it is installed and Summaries is on (Settings › AI)." It now covers the switch being off as well as AI not being installed.
+
+## Follow-ups
+- **Per-window checkpoints:** outcomes are saved only after every window is done, so a restart re-runs the model for that meeting (a few minutes of background CPU).
+- **Project tag** for an action item from the organiser's domain (spec goal 9): the calendar reader has no organiser yet.
