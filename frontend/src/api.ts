@@ -299,8 +299,8 @@ export const api = {
     remove: (): Promise<void> => AIService.Remove(),
     setCheckPromises: (on: boolean): Promise<void> => AIService.SetCheckPromises(on),
     setSummaries: (on: boolean): Promise<void> => AIService.SetSummaries(on),
-    /** The My day brief from compact lines, one fact each ("09:30-09:45 meeting: Standup"). */
-    summarizeDay: (lines: string[]): Promise<string> => AIService.SummarizeDay(lines),
+    /** The My day brief; Go builds the day's lines (myday.Lines), as for the morning brief. */
+    summarizeMyDay: (): Promise<string> => AIService.SummarizeMyDay(),
     /** 2–4 bullets for an Outlook item's email. */
     summarizeItem: async (id: string): Promise<string[]> => (await AIService.SummarizeItem(id)) ?? [],
   },

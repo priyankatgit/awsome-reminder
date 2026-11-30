@@ -139,6 +139,7 @@
   /* Alert popup */
   --alert-width: 380px; /* the native window's width (internal/app/windows.go) */
   --alert-text-lines: 3;
+  --alert-brief-lines: 8; /* the morning brief: up to a 120-word summary */
   --alert-enter-offset: 8px;
   --hit-pad: 4px; /* (40px hit area - 32px button) / 2 */
 

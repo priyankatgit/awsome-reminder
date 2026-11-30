@@ -107,6 +107,8 @@ const TEMPLATE = `
 interface CardView {
   card: AlertCard;
   node: HTMLElement;
+  text: HTMLElement;
+  close: HTMLButtonElement;
   when: HTMLElement;
   error: HTMLElement;
   snoozeBtn: HTMLButtonElement;
@@ -224,7 +226,7 @@ export function mountAlert(root: HTMLElement): void {
     if (meta.childElementCount) node.append(meta);
     node.append(error, actions, snoozeRow);
 
-    const v: CardView = { card, node, when, error, snoozeBtn, snoozeRow, leaving: false };
+    const v: CardView = { card, node, text, close, when, error, snoozeBtn, snoozeRow, leaving: false };
     if (card.kind === "mail") {
       // The client email summary: the replies were added quietly; Open list
       // shows them (the Waiting section).
@@ -288,7 +290,9 @@ export function mountAlert(root: HTMLElement): void {
       tomorrow.addEventListener("click", () => void act(v, () => api.snoozeReplies(), false));
     }
     if (card.kind === "brief") {
-      // The morning brief: today's counts; Open My day shows the day.
+      // The morning brief: the local AI's summary of the day, or today's
+      // counts; Open My day shows the day. A summary gets more lines.
+      text.classList.add("alert-text-brief");
       const openDay = el("button", "btn btn-primary alert-btn");
       openDay.type = "button";
       openDay.innerHTML = icons.calendarDay;
@@ -436,6 +440,14 @@ export function mountAlert(root: HTMLElement): void {
         };
         node.addEventListener("animationend", settle);
         node.addEventListener("animationcancel", settle);
+      }
+      // A card's text can change while it shows (the morning brief's summary
+      // arriving after its counts).
+      const label = cardText(card);
+      if (label !== cardText(v.card)) {
+        v.text.textContent = label;
+        v.text.title = label;
+        v.close.setAttribute("aria-label", `Dismiss: ${label}`);
       }
       v.card = card;
       const want: ChildNode | null = prev ? prev.nextSibling : stack.firstChild;

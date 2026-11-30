@@ -128,3 +128,124 @@ func TestBriefAndSweepCoexist(t *testing.T) {
 		t.Fatalf("queue %v", got)
 	}
 }
+
+// waitCards polls the alert queue until cond holds (the brief is async).
+func waitCards(t *testing.T, h *harness, what string, cond func([]AlertCard) bool) []AlertCard {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		cards := h.svc.PendingAlerts()
+		if cond(cards) {
+			return cards
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s: %+v", what, cards)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func briefWithAI(t *testing.T, summary func(ctx context.Context, lines []string) (string, error)) *harness {
+	t.Helper()
+	h := newHarnessAt(t, func() time.Time { return mydayNow })
+	if _, err := h.svc.Capture("send the report at 4pm"); err != nil {
+		t.Fatal(err)
+	}
+	h.svc.d.BriefSummary = summary
+	oldWait, oldLate := briefWait, briefLate
+	briefWait, briefLate = 200*time.Millisecond, 2*time.Second
+	t.Cleanup(func() { briefWait, briefLate = oldWait, oldLate })
+	return h
+}
+
+func TestBriefUsesTheDaySummary(t *testing.T) {
+	var got []string
+	h := briefWithAI(t, func(_ context.Context, lines []string) (string, error) {
+		got = lines
+		return "You have one task due at 16:00.", nil
+	})
+	h.svc.showAlerts([]scheduler.Alert{briefAlert("2026-11-30")})
+	// Under heavy load the 200 ms wait may pass first: the summary then
+	// replaces the counts, so either way the card ends with it.
+	waitCards(t, h, "the summary", func(c []AlertCard) bool { return len(c) == 1 && c[0].Text == "You have one task due at 16:00." })
+	if len(got) < 2 || got[0] != "now 10:00" || got[1] != "due 16:00: send the report" {
+		t.Fatalf("lines %q", got)
+	}
+}
+
+func TestBriefFallsBackToCounts(t *testing.T) {
+	h := briefWithAI(t, func(context.Context, []string) (string, error) { return "", errors.New("engine stopped") })
+	h.svc.showAlerts([]scheduler.Alert{briefAlert("2026-11-30")})
+	cards := waitCards(t, h, "the brief", func(c []AlertCard) bool { return len(c) == 1 })
+	if cards[0].Text != "Your day: 1 due" {
+		t.Fatalf("text %q", cards[0].Text)
+	}
+}
+
+func TestBriefLateSummaryReplacesCounts(t *testing.T) {
+	release := make(chan struct{})
+	h := briefWithAI(t, func(ctx context.Context, _ []string) (string, error) {
+		select {
+		case <-release:
+			return "A late summary.", nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	})
+	h.svc.showAlerts([]scheduler.Alert{briefAlert("2026-11-30")})
+	waitCards(t, h, "the counts after the wait", func(c []AlertCard) bool { return len(c) == 1 && c[0].Text == "Your day: 1 due" })
+	close(release)
+	waitCards(t, h, "the late summary", func(c []AlertCard) bool { return len(c) == 1 && c[0].Text == "A late summary." })
+}
+
+func TestBriefDoesNotHoldOtherCards(t *testing.T) {
+	release := make(chan struct{})
+	h := briefWithAI(t, func(ctx context.Context, _ []string) (string, error) {
+		select {
+		case <-release:
+			return "Done.", nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	})
+	it, err := h.svc.Capture("call the bank at 3pm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := scheduler.Alert{Key: it.ID + "|due", ItemID: it.ID, Text: it.Text, DueAt: *it.DueAt}
+	start := time.Now()
+	h.svc.showAlerts([]scheduler.Alert{briefAlert("2026-11-30"), item})
+	if d := time.Since(start); d > time.Second { // store reads only; the summary would block 2 s
+		t.Fatalf("showAlerts blocked for %v", d)
+	}
+	if got := keys(h.svc.PendingAlerts()); len(got) != 1 || got[0] != it.ID+"|due" {
+		t.Fatalf("queue %v: the item's card must show at once", got)
+	}
+	close(release) // the brief lands next to it
+	waitCards(t, h, "the brief", func(c []AlertCard) bool { return len(c) == 2 })
+}
+
+func TestBriefStopsAtShutdown(t *testing.T) {
+	started := make(chan struct{})
+	h := briefWithAI(t, func(ctx context.Context, _ []string) (string, error) {
+		close(started)
+		<-ctx.Done()
+		return "", ctx.Err()
+	})
+	life, quit := context.WithCancel(context.Background())
+	h.svc.d.Life = life
+	briefWait = time.Minute // quitting comes first, whatever the load (restored by briefWithAI)
+	h.svc.showAlerts([]scheduler.Alert{briefAlert("2026-11-30")})
+	<-started
+	quit()
+	done := make(chan struct{})
+	go func() { h.svc.waitBriefs(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("waitBriefs did not return after shutdown")
+	}
+	if n := len(h.svc.PendingAlerts()); n != 0 || h.win.alertsShown != 0 {
+		t.Fatalf("a brief was shown while quitting: %d cards, %d shows", n, h.win.alertsShown)
+	}
+}

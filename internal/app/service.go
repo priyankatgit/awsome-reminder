@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"time"
 
 	"awesome-reminder/internal/cloudsync"
@@ -76,6 +77,12 @@ type Deps struct {
 	Restart func()
 	// Meetings is My day's calendar; nil means myday.NoMeetings (no reader).
 	Meetings myday.MeetingsSource
+	// BriefSummary writes the morning brief from My day's lines (the local
+	// AI); nil means the brief shows the counts only.
+	BriefSummary func(ctx context.Context, lines []string) (string, error)
+	// Life ends when the app shuts down (nil = never): work the service
+	// starts on its own, like the brief's summary, stops then.
+	Life context.Context
 }
 
 // Status is app health shown in the tray tooltip and the settings window.
@@ -88,12 +95,20 @@ type Status struct {
 type Service struct {
 	d      Deps
 	alerts alertQueue
+	briefs sync.WaitGroup // morning briefs waiting for their summary
 }
 
 // NewService creates a Service.
 func NewService(d Deps) *Service {
+	if d.Life == nil {
+		d.Life = context.Background()
+	}
 	return &Service{d: d}
 }
+
+// waitBriefs joins the morning briefs still waiting for a summary; call it
+// after Life is cancelled and before the store closes.
+func (s *Service) waitBriefs() { s.briefs.Wait() }
 
 // Preview parses input without saving.
 func (s *Service) Preview(input string) core.Preview { return s.d.Core.Preview(input) }

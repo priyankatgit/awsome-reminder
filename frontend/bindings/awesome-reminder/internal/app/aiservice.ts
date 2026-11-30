@@ -60,15 +60,15 @@ export function Status(): $CancellablePromise<ai$0.Status> {
 }
 
 /**
- * SummarizeDay writes the My day brief from compact lines (one fact each).
- */
-export function SummarizeDay(lines: string[] | null): $CancellablePromise<string> {
-    return $Call.ByID(2808026943, lines);
-}
-
-/**
  * SummarizeItem summarizes the email behind an Outlook item in 2–4 bullets.
  */
 export function SummarizeItem(id: string): $CancellablePromise<string[] | null> {
     return $Call.ByID(4088747156, id);
+}
+
+/**
+ * SummarizeMyDay writes the My day brief from today's My day.
+ */
+export function SummarizeMyDay(): $CancellablePromise<string> {
+    return $Call.ByID(4114561745);
 }

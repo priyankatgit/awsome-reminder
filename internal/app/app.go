@@ -222,10 +222,11 @@ func Run(opts Options) error {
 	defer func() {
 		cancel()
 		sched.Wait()
-		pushCtl.wait() // the reconciler and the control listener
-		meet.wait()    // stops (and queues) a recording, joins a transcription
-		syncCtl.Stop() // joins the opener and the engine's cycle in flight
-		badges.Stop()  // joins a refresh in flight, closes the taskbar window
+		svc.waitBriefs() // a morning brief waiting for its summary
+		pushCtl.wait()   // the reconciler and the control listener
+		meet.wait()      // stops (and queues) a recording, joins a transcription
+		syncCtl.Stop()   // joins the opener and the engine's cycle in flight
+		badges.Stop()    // joins a refresh in flight, closes the taskbar window
 		if mail != nil {
 			mail.wait() // a poll in flight writes to the store
 		}
@@ -269,6 +270,7 @@ func Run(opts Options) error {
 		Sync:          syncCtl,
 		Push:          pushCtl,
 		DataDir:       lay.Root,
+		Life:          ctx,
 		Restart:       func() { RequestRestart(); app.Quit() },
 	})
 	app.RegisterService(application.NewService(svc))
@@ -279,7 +281,10 @@ func Run(opts Options) error {
 	// Reads classic Outlook only while a source is switched on and Outlook
 	// is already running; never starts it.
 	ol := outlook.New() // the one COM thread, shared by the mail watch and the calendar
-	aiSvc := registerAI(app, lay.AI(), c.Item)
+	aiSvc := registerAI(app, lay.AI(), c.Item, svc.dayLines)
+	// The morning brief's body is the model's day summary when AI is ready
+	// with Summaries on (ErrUnavailable otherwise: the counts).
+	svc.d.BriefSummary = aiSvc.m.SummarizeDay
 	mail = newMailService(c, svc, ol, func(name string, data any) { emit(name, data) })
 	mail.w.SetAI(aiPromises{aiSvc.m}) // the model checks promises when installed and on
 	cal = newCalendarService(c, svc, ol, func(name string, data any) { emit(name, data) })

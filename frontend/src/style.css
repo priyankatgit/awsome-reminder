@@ -1196,6 +1196,11 @@ html[data-demo] .alert-app {
   user-select: text;
 }
 
+.alert-text.alert-text-brief {
+  -webkit-line-clamp: var(--alert-brief-lines);
+  font-weight: var(--weight-regular);
+}
+
 .alert-meta {
   display: flex;
   flex-wrap: wrap;
