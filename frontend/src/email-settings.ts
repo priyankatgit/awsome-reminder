@@ -25,8 +25,8 @@ export const INTRO =
   "you haven't replied to, and lists them under 'Waiting on you'. Replying, deleting, archiving or completing the " +
   "email in Outlook clears it. Your mail stays on this computer.";
 export const CATEGORY_HELP =
-  "Every email with this category counts as a client email. Set the category by hand or with an Outlook rule, " +
-  "for example 'sender address includes client.com → categorize'.";
+  "Every email with this category counts as a client email and is waiting on you at once, with no wait, until you reply. " +
+  "Set the category by hand or with an Outlook rule, for example 'sender address includes client.com → categorize'.";
 export const OUTSIDE_HELP =
   "Catches clients your category rule doesn't cover yet. Automated mail (alerts, reports, newsletters) is filtered " +
   "out by the rules below, which you can change.";
@@ -226,7 +226,7 @@ const TEMPLATE = `
   <div class="field-row">
     <select class="input input-select" id="email-grace" aria-describedby="email-grace-help"></select>
   </div>
-  <p class="field-help" id="email-grace-help">An email counts as unanswered this long after it arrives, counting only working hours (your working days and end of day).</p>
+  <p class="field-help" id="email-grace-help">An email from outside your company counts as unanswered this long after it arrives, counting only working hours (your working days and end of day). Emails with your category don't wait.</p>
 </div>
 
 <div class="field">
