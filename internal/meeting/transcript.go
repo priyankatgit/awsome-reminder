@@ -33,11 +33,16 @@ type Line struct {
 // at start). At the same instant Me comes first.
 func Merge(start time.Time, me, others []voice.Piece) []Line {
 	lines := make([]Line, 0, len(me)+len(others))
-	for _, p := range me {
-		lines = append(lines, Line{start.Add(p.Start), WhoMe, p.Text})
-	}
 	for _, p := range others {
 		lines = append(lines, Line{start.Add(p.Start), WhoOthers, p.Text})
+	}
+	theirs := slices.Clone(lines)
+	for _, p := range me {
+		// The meeting's sound heard by the microphone (no headset) is
+		// Others' words, not the user's: dropped.
+		if l := (Line{start.Add(p.Start), WhoMe, p.Text}); !IsEcho(l, theirs) {
+			lines = append(lines, l)
+		}
 	}
 	slices.SortStableFunc(lines, func(a, b Line) int {
 		if c := a.At.Compare(b.At); c != 0 {

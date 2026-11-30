@@ -1,0 +1,229 @@
+package meeting
+
+import (
+	"context"
+	"log"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"awesome-reminder/internal/voice"
+)
+
+// The live transcript (docs/superpowers/plans/2026-11-30-meeting-live-transcript.md):
+// while a meeting records, each stream's newest audio is cut at pauses and
+// transcribed with the small live model, so the user can read along. The
+// final transcript is still made from the WAV files after the call.
+
+// LiveBuffer keeps the newest audio of one stream, on the recording's
+// timeline (sample offsets from its start; padding included, so both
+// streams line up).
+type LiveBuffer struct {
+	mu   sync.Mutex
+	base int64 // the offset of buf[0]
+	buf  []int16
+	max  int
+}
+
+// liveKeep is how much audio a LiveBuffer holds.
+const liveKeep = 3 * time.Minute
+
+// NewLiveBuffer returns an empty buffer holding up to liveKeep of audio.
+func NewLiveBuffer() *LiveBuffer {
+	return &LiveBuffer{max: int(liveKeep.Seconds()) * Rate}
+}
+
+// Append adds samples at the end of the timeline.
+func (b *LiveBuffer) Append(pcm []int16) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf = append(b.buf, pcm...)
+	if over := len(b.buf) - b.max; over > 0 {
+		b.buf = append(b.buf[:0], b.buf[over:]...)
+		b.base += int64(over)
+	}
+}
+
+// From returns a copy of the audio from offset off (or the oldest kept,
+// if off is older) to the end, and the offset it starts at.
+func (b *LiveBuffer) From(off int64) (int64, []int16) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	start := max(off, b.base)
+	i := int(start - b.base)
+	if i >= len(b.buf) {
+		return b.base + int64(len(b.buf)), nil
+	}
+	return start, append([]int16(nil), b.buf[i:]...)
+}
+
+// LiveTranscriber is the live model (voice.Manager.TranscribeLive).
+type LiveTranscriber interface {
+	TranscribeLive(ctx context.Context, pcm []int16, prev string, speechMs int) (string, error)
+}
+
+// Live timing (rulings 3 and 4).
+const (
+	liveEvery    = 4 * time.Second
+	liveSettle   = 1500 * time.Millisecond // a chunk is ready once this much audio follows it
+	liveBehind   = 60 * time.Second        // more waiting than this: skip ahead
+	liveCatchUp  = 30 * time.Second        // ... to this much before the end
+	liveEchoNear = 20 * time.Second
+)
+
+// Live transcribes a recording while it goes on.
+type Live struct {
+	Me, Others *LiveBuffer
+	T          LiveTranscriber
+	Start      time.Time // the recording's t0
+	OnLine     func(Line)
+	Every      time.Duration // default liveEvery
+
+	cur    map[string]int64  // per stream: the next sample to look at
+	prev   map[string]string // per stream: the last text (the prompt)
+	recent []Line            // Others' recent lines, for the echo guard
+}
+
+// Run steps every Every until ctx ends.
+func (l *Live) Run(ctx context.Context) {
+	every := l.Every
+	if every <= 0 {
+		every = liveEvery
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := l.Step(ctx); err != nil && ctx.Err() == nil {
+				log.Printf("meeting: live transcript: %v", err)
+			}
+		}
+	}
+}
+
+type liveChunk struct {
+	who      string
+	at       int64 // offset on the timeline
+	pcm      []int16
+	speechMs int
+}
+
+// Step transcribes the chunks that are ready now: Others' first, so the
+// echo guard can compare Me's with them.
+func (l *Live) Step(ctx context.Context) error {
+	if l.cur == nil {
+		l.cur, l.prev = map[string]int64{}, map[string]string{}
+	}
+	var jobs []liveChunk
+	for _, s := range []struct {
+		who string
+		b   *LiveBuffer
+	}{{WhoOthers, l.Others}, {WhoMe, l.Me}} {
+		if s.b != nil {
+			jobs = append(jobs, l.ready(s.who, s.b)...)
+		}
+	}
+	var lastErr error
+	for _, j := range jobs {
+		text, err := l.T.TranscribeLive(ctx, j.pcm, l.prev[j.who], j.speechMs)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			lastErr = err // this chunk is lost to the preview; the file has it
+			continue
+		}
+		if text == "" {
+			continue
+		}
+		line := Line{At: l.Start.Add(time.Duration(j.at) * time.Second / Rate), Who: j.who, Text: text}
+		if j.who == WhoMe && IsEcho(line, l.recent) {
+			continue
+		}
+		l.prev[j.who] = text
+		if j.who == WhoOthers {
+			l.recent = append(l.recent, line)
+			for len(l.recent) > 0 && line.At.Sub(l.recent[0].At) > liveKeep {
+				l.recent = l.recent[1:]
+			}
+		}
+		if l.OnLine != nil {
+			l.OnLine(line)
+		}
+	}
+	return lastErr
+}
+
+// ready cuts one stream's waiting audio into the chunks that are done (a
+// pause follows them) and moves its cursor past them, and past silence.
+func (l *Live) ready(who string, b *LiveBuffer) []liveChunk {
+	start, pcm := b.From(l.cur[who])
+	if behind := len(pcm) - int(liveBehind.Seconds())*Rate; behind > 0 {
+		skip := len(pcm) - int(liveCatchUp.Seconds())*Rate
+		log.Printf("meeting: live transcript skipped %v of %s to keep up", time.Duration(skip)*time.Second/Rate, strings.ToLower(who))
+		start, pcm = start+int64(skip), pcm[skip:]
+	}
+	limit := len(pcm) - int(liveSettle.Seconds()*Rate)
+	var out []liveChunk
+	next := start
+	for _, c := range voice.ChunkOnSilence(pcm) {
+		if c.End > limit {
+			next = start + int64(c.Start) // speech still going on: wait for it
+			l.cur[who] = next
+			return out
+		}
+		out = append(out, liveChunk{who: who, at: start + int64(c.Start), pcm: pcm[c.Start:c.End], speechMs: c.SpeechMs})
+		next = start + int64(c.End)
+	}
+	// Nothing pending: skip the silence, keeping a little in case speech
+	// is just starting.
+	l.cur[who] = max(next, start+int64(max(0, limit)))
+	return out
+}
+
+// echoShare is how much of the shorter line must be in the other for a Me
+// line to be the speakers heard by the microphone (ruling 5).
+const (
+	echoShare    = 0.6
+	echoMinWords = 4
+)
+
+// IsEcho reports whether a Me line is the meeting's sound picked up by the
+// microphone: most of its words are in an Others line said within ±20 s.
+func IsEcho(me Line, others []Line) bool {
+	mw := words(me.Text)
+	if len(mw) < echoMinWords {
+		return false
+	}
+	for _, o := range others {
+		if d := me.At.Sub(o.At); d > liveEchoNear || d < -liveEchoNear {
+			continue
+		}
+		ow := words(o.Text)
+		if len(ow) < echoMinWords {
+			continue
+		}
+		set := map[string]bool{}
+		for _, w := range ow {
+			set[w] = true
+		}
+		n := 0
+		for _, w := range mw {
+			if set[w] {
+				n++
+			}
+		}
+		if float64(n) >= echoShare*float64(min(len(mw), len(ow))) {
+			return true
+		}
+	}
+	return false
+}
+
+func words(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\'' })
+}
