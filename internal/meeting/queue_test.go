@@ -345,10 +345,14 @@ type fakeExtractor struct {
 	o     Outcomes
 	err   error
 	calls int
+	onCall func()
 }
 
 func (f *fakeExtractor) Extract(_ context.Context, _ time.Time, lines []Line) (Outcomes, error) {
 	f.calls++
+	if f.onCall != nil {
+		f.onCall()
+	}
 	return f.o, f.err
 }
 
@@ -408,16 +412,34 @@ func TestQueueActionTasksOnce(t *testing.T) {
 
 func TestQueueOutcomeErrorRetries(t *testing.T) {
 	items := newFakeItems()
-	x := &fakeExtractor{err: context.Canceled}
+	x := &fakeExtractor{err: errors.New("the AI engine did not start in time")}
 	w := &fakeWhisper{pieces: map[string][]voice.Piece{"me-000.wav": {{Text: "a"}}}}
 	q := NewQueue(QueueConfig{Dir: t.TempDir(), Transcriber: w, Items: items, Extractor: x, Retry: 20 * time.Millisecond})
 	q.Add(recordJob(t, q, "s1", start, Rate))
-	runUntil(t, q, func() bool { return x.calls >= 2 })
+	// A failure: the job waits, and the task says why.
+	runUntil(t, q, func() bool { d, _, _ := items.Description("s1"); return strings.Contains(d, "paused: local AI failed") })
 	if _, err := os.Stat(q.SessionDir("s1")); err != nil {
 		t.Fatal("the job was dropped")
 	}
-	if d, _, _ := items.Description("s1"); d != StatusExtracting {
-		t.Fatalf("status %q", d)
+	// After maxFails failures: the rules, and the task is filed.
+	runUntil(t, q, func() bool { _, err := os.Stat(q.SessionDir("s1")); return os.IsNotExist(err) })
+	if x.calls != maxFails || !strings.Contains(items.desc["s1"], "From the rules") {
+		t.Fatalf("%d attempts, description %q", x.calls, items.desc["s1"])
+	}
+}
+
+func TestQueueOutcomeCancelRetriesWithoutCounting(t *testing.T) {
+	items := newFakeItems()
+	x := &fakeExtractor{err: context.Canceled}
+	w := &fakeWhisper{pieces: map[string][]voice.Piece{"me-000.wav": {{Text: "a"}}}}
+	q := NewQueue(QueueConfig{Dir: t.TempDir(), Transcriber: w, Items: items, Extractor: x, Retry: time.Hour})
+	q.Add(recordJob(t, q, "s1", start, Rate))
+	ctx, cancel := context.WithCancel(context.Background())
+	x.onCall = cancel // the app quits while the model runs
+	q.Run(ctx, nil)
+	j := q.pending("")
+	if len(j) != 1 || j[0].OutcomeFails != 0 || j[0].Outcomes != nil {
+		t.Fatalf("%+v", j)
 	}
 }
 
@@ -431,4 +453,8 @@ func TestQueueRulesOutcomesKeepTheAINote(t *testing.T) {
 	if d := items.desc["s1"]; !strings.Contains(d, "(from what you said)") || !strings.HasSuffix(d, AINote) {
 		t.Fatalf("%q", d)
 	}
+}
+
+func (f *fakeExtractor) Rules(lines []Line) Outcomes {
+	return Outcomes{FromRules: true, Mine: []Action{{What: "From the rules", WhenPhrase: "tomorrow"}}}
 }

@@ -54,12 +54,16 @@ func TestWindowsRespectBudget(t *testing.T) {
 	wins := Windows(lines, ai.MaxMeetingWindowWords)
 	total := 0
 	for i, w := range wins {
-		if n := len(strings.Fields(Script(w))); n > ai.MaxMeetingWindowWords {
-			t.Fatalf("window %d has %d words", i, n)
+		n := 0
+		for _, l := range w {
+			n += ai.LineWords(l.Text)
+		}
+		if n > ai.MaxMeetingWindowWords {
+			t.Fatalf("window %d counts %d", i, n)
 		}
 		total += len(w)
 	}
-	if total != len(lines) || len(wins) < 13 || len(wins) > 16 {
+	if total != len(lines) || len(wins) < 20 || len(wins) > 24 {
 		t.Fatalf("%d windows covering %d lines", len(wins), total)
 	}
 	if got := Windows([]Line{{Text: strings.Repeat("w ", 5000)}}, 100); len(got) != 1 {
@@ -145,10 +149,15 @@ func TestExtractorBadWindowsAndCancel(t *testing.T) {
 	if err != nil || o.FromRules || len(o.Decisions) < 2 {
 		t.Fatalf("%+v %v", o, err)
 	}
-	// Every window bad: the rules.
+	// Every window bad (the engine failing): a retryable error; the queue
+	// takes the rules only after several tries.
 	f.notes = func(int, string) (ai.MeetingNotes, error) { return ai.MeetingNotes{}, errors.New("bad") }
-	if o, _ := (&Extractor{AI: f, Times: utcTimes}).Extract(context.Background(), mStart, script(3)); !o.FromRules {
-		t.Fatal("no fallback when every window failed")
+	x := &Extractor{AI: f, Times: utcTimes}
+	if _, err := x.Extract(context.Background(), mStart, script(3)); !errors.Is(err, ErrOutcomesFailed) {
+		t.Fatalf("every window failed: %v", err)
+	}
+	if o := x.Rules(script(3)); !o.FromRules {
+		t.Fatal("Rules is not the rules")
 	}
 	// Cancelled: the error, so the job retries.
 	ctx, cancel := context.WithCancel(context.Background())

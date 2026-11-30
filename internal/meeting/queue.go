@@ -53,6 +53,9 @@ type Job struct {
 	// Outcomes are kept once found, so a retry never runs the model again;
 	// each due action's TaskID records its own task.
 	Outcomes *Outcomes `json:"outcomes"`
+	// OutcomeFails counts failed attempts at the outcomes; after maxFails
+	// the promise rules are used.
+	OutcomeFails int `json:"outcomeFails"`
 }
 
 const (
@@ -86,6 +89,9 @@ type Items interface {
 // means "try again later". nil: the task gets the transcript and AINote.
 type OutcomeExtractor interface {
 	Extract(ctx context.Context, start time.Time, lines []Line) (Outcomes, error)
+	// Rules is the outcomes without the model, the last resort when
+	// Extract keeps failing.
+	Rules(lines []Line) Outcomes
 }
 
 // StatusExtracting is the task's status line while the outcomes are found.
@@ -441,8 +447,19 @@ func (q *Queue) file(ctx context.Context, j *Job, title string) error {
 		q.progress(j.ItemID, StatusExtracting)
 		o, err := q.c.Extractor.Extract(ctx, j.Start, lines)
 		if err != nil {
-			log.Printf("meeting: outcomes: %v", err)
-			return err
+			if ctx.Err() != nil {
+				return err
+			}
+			j.OutcomeFails++
+			log.Printf("meeting: outcomes (attempt %d): %v", j.OutcomeFails, err)
+			if j.OutcomeFails < maxFails {
+				_ = q.SaveJob(*j)
+				why := "local AI failed; retrying"
+				q.setStatus(func(s *QueueStatus) { s.Paused = why })
+				q.progress(j.ItemID, PausedDescription(100, why))
+				return err
+			}
+			o = q.c.Extractor.Rules(lines) // given up on the model for this meeting
 		}
 		j.Outcomes = &o
 		if err := q.SaveJob(*j); err != nil {

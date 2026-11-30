@@ -60,4 +60,22 @@ func TestRealMeeting(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("merge in %v: %q", time.Since(start).Round(time.Millisecond), b)
+
+	// A full window: the test meeting repeated up to the budget, so the
+	// prompt, the script and a full reply must fit the context.
+	var full []string
+	count := 0
+	for count < MaxMeetingWindowWords-60 {
+		for _, l := range strings.Split(strings.TrimSpace(string(script)), "\n") {
+			full = append(full, l)
+			count += LineWords(l) - 3
+		}
+	}
+	start = time.Now()
+	n, err = m.MeetingWindow(ctx, strings.Join(full, "\n"))
+	if err != nil {
+		t.Fatalf("full window (%d counted words, %d lines): %v", count, len(full), err)
+	}
+	t.Logf("full window (%d counted words, %d lines) in %v: %d mine, %d others, %d decisions",
+		count, len(full), time.Since(start).Round(time.Millisecond), len(n.MyActions), len(n.OthersActions), len(n.Decisions))
 }

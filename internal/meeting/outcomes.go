@@ -108,11 +108,21 @@ func (x *Extractor) Extract(ctx context.Context, start time.Time, lines []Line) 
 			return Outcomes{}, ctx.Err()
 		case errors.Is(err, ai.ErrUnavailable):
 		default:
-			log.Printf("meeting: AI outcomes failed, using the promise rules: %v", err)
+			// The engine failed on every part (slow to start, crashed): the
+			// queue retries, and only after several tries takes the rules.
+			return Outcomes{}, fmt.Errorf("%w: %w", ErrOutcomesFailed, err)
 		}
 	}
 	return x.fromRules(lines), nil
 }
+
+// ErrOutcomesFailed means the local AI failed on every part of a meeting;
+// trying again later may work.
+var ErrOutcomesFailed = errors.New("local AI could not read the meeting")
+
+// Rules is the outcomes from the promise rules alone (the queue's last
+// resort after repeated AI failures).
+func (x *Extractor) Rules(lines []Line) Outcomes { return x.fromRules(lines) }
 
 func (x *Extractor) fromAI(ctx context.Context, start time.Time, lines []Line) (Outcomes, error) {
 	words := x.Words
@@ -218,7 +228,7 @@ func Windows(lines []Line, words int) [][]Line {
 	var cur []Line
 	n := 0
 	for _, l := range lines {
-		w := len(strings.Fields(l.Text)) + 2 // the time and the speaker
+		w := ai.LineWords(l.Text) // words plus the time and speaker
 		if n+w > words && len(cur) > 0 {
 			out = append(out, cur)
 			cur, n = nil, 0

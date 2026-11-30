@@ -12,10 +12,20 @@ import (
 // windows of about 1,800 words, each giving MeetingNotes; a final pass
 // merges the summary points of all windows.
 
-// MaxMeetingWindowWords is the most words of script sent in one window:
-// about 2,400 tokens, which leaves the 4,096-token context room for the
-// prompt and the reply.
-const MaxMeetingWindowWords = 1800
+// MaxMeetingWindowWords is the size of one window of script, counted with
+// LineWords (words plus each line's time and speaker). Measured on the
+// test script at about 1.4 tokens per counted word: about 1,850 tokens,
+// which leaves the 4,096-token context room for the prompt (about 400) and
+// the reply (meetingReplyTokens).
+const MaxMeetingWindowWords = 1300
+
+// meetingReplyTokens bounds one window's reply; the schema's caps keep a
+// full reply under it.
+const meetingReplyTokens = 1000
+
+// LineWords is how much one script line counts towards a window: its words
+// plus 6 for "[11:32] Others:" (the time alone is several tokens).
+func LineWords(line string) int { return len(strings.Fields(line)) + 6 }
 
 // MeetingAction is something the user ("Me") committed to.
 type MeetingAction struct {
@@ -46,10 +56,10 @@ Write notes in JSON with:
 Use only what the transcript says. Empty lists are fine. Never invent names, dates or tasks.`
 
 var meetingSchema = json.RawMessage(`{"type":"object","properties":{` +
-	`"summary_points":{"type":"array","items":{"type":"string","maxLength":200},"maxItems":5},` +
-	`"my_actions":{"type":"array","items":{"type":"object","properties":{"what":{"type":"string","maxLength":120},"due_phrase":{"type":"string","maxLength":60}},"required":["what","due_phrase"],"additionalProperties":false},"maxItems":8},` +
-	`"others_actions":{"type":"array","items":{"type":"object","properties":{"who_hint":{"type":"string","maxLength":40},"what":{"type":"string","maxLength":120}},"required":["who_hint","what"],"additionalProperties":false},"maxItems":8},` +
-	`"decisions":{"type":"array","items":{"type":"string","maxLength":200},"maxItems":6}},` +
+	`"summary_points":{"type":"array","items":{"type":"string","maxLength":160},"maxItems":5},` +
+	`"my_actions":{"type":"array","items":{"type":"object","properties":{"what":{"type":"string","maxLength":100},"due_phrase":{"type":"string","maxLength":40}},"required":["what","due_phrase"],"additionalProperties":false},"maxItems":6},` +
+	`"others_actions":{"type":"array","items":{"type":"object","properties":{"who_hint":{"type":"string","maxLength":30},"what":{"type":"string","maxLength":100}},"required":["who_hint","what"],"additionalProperties":false},"maxItems":6},` +
+	`"decisions":{"type":"array","items":{"type":"string","maxLength":160},"maxItems":4}},` +
 	`"required":["summary_points","my_actions","others_actions","decisions"],"additionalProperties":false}`)
 
 const meetingMergeSystem = `Below are notes taken from the parts of one meeting, in order. Write the meeting's summary as 5 to 8 short bullet points of one sentence each, most important first.
@@ -72,7 +82,7 @@ func (m *Manager) MeetingWindow(ctx context.Context, script string) (MeetingNote
 	if strings.TrimSpace(script) == "" {
 		return MeetingNotes{}, errors.New("ai: there is no transcript to read")
 	}
-	out, err := m.chat(ctx, "meeting notes", summarizes, ChatRequest{System: meetingSystem, User: script, Schema: meetingSchema, MaxTokens: 600})
+	out, err := m.chat(ctx, "meeting notes", summarizes, ChatRequest{System: meetingSystem, User: script, Schema: meetingSchema, MaxTokens: meetingReplyTokens})
 	if err != nil {
 		return MeetingNotes{}, err
 	}
@@ -152,7 +162,10 @@ func capWordsKeepLines(s string, n int) string {
 	var keep []string
 	words := 0
 	for _, l := range strings.Split(s, "\n") {
-		w := len(strings.Fields(l))
+		w := 0
+		if strings.TrimSpace(l) != "" {
+			w = LineWords(l) - 3 // the time and speaker are already among its words
+		}
 		if words+w > n && len(keep) > 0 {
 			break
 		}
