@@ -249,6 +249,11 @@ func (w *Watcher) PollOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if !st.Mail.PromisesOn {
+		if err := w.promiseSwitch(false); err != nil {
+			return err
+		}
+	}
 	if !st.Mail.CategoryOn && !st.Mail.OutsideOn && !st.Mail.PromisesOn {
 		w.setStatus(func(s *Status) { s.State, s.Error = StateOff, "" })
 		return nil
@@ -345,6 +350,22 @@ func (w *Watcher) pass(ctx context.Context, c Conn, st settings.Settings) (pollR
 	sent, err := c.Sent(since)
 	if err != nil {
 		return r, err
+	}
+	// Promises read further back (14 days); their rows close promises too.
+	var sentRows []SentMail
+	if st.Mail.PromisesOn {
+		from, err := w.sentWindow(cfg, now)
+		if err != nil {
+			return r, err
+		}
+		if sentRows, err = c.SentMail(from); err != nil {
+			return r, err
+		}
+		for _, s := range sentRows {
+			if s.ConversationID != "" && s.SentOn.After(sent[s.ConversationID]) {
+				sent[s.ConversationID] = s.SentOn
+			}
+		}
 	}
 	sentAfter := func(conv string, t time.Time) bool {
 		at, ok := sent[conv]
@@ -486,7 +507,7 @@ func (w *Watcher) pass(ctx context.Context, c Conn, st settings.Settings) (pollR
 		return r, err
 	}
 	if st.Mail.PromisesOn {
-		if r.promises, err = w.promisePass(ctx, c, st, cfg, rows, now); err != nil {
+		if r.promises, err = w.promisePass(ctx, c, st, cfg, rows, sentRows, now); err != nil {
 			return r, err
 		}
 	}

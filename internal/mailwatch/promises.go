@@ -30,6 +30,10 @@ const (
 	metaPromiseFrom = "mail.promise_from"
 	// metaPromiseDone is "1" once the first scan has read its whole window.
 	metaPromiseDone = "mail.promise_done"
+	// metaPromiseOn is "1" while the switch was on at the last poll.
+	metaPromiseOn = "mail.promise_on"
+	// metaPromiseLast is when promises were last read (unix ms).
+	metaPromiseLast = "mail.promise_last"
 )
 
 // SentMail is one email in Sent Items, from the cheap table read.
@@ -85,11 +89,11 @@ func (c Config) isClientRecipient(r Recipient, categoryDomains []string) bool {
 	if addr == "" || c.isMe(addr) {
 		return false
 	}
+	if c.company(addr) {
+		return false // a colleague, even if a tagged email came from the company
+	}
 	if slices.Contains(categoryDomains, domainOf(addr)) {
 		return true
-	}
-	if c.company(addr) {
-		return false
 	}
 	for _, rule := range c.Rules {
 		switch rule.Kind {
@@ -146,37 +150,88 @@ type promiseResult struct {
 	quiet                                 bool
 }
 
+// sentWindow is how far back promises read Sent Items: 14 days, but never
+// before the first scan's start.
+func (w *Watcher) sentWindow(cfg Config, now time.Time) (time.Time, error) {
+	since := now.Add(-promiseWindow)
+	v, _, err := w.d.GetMeta(metaPromiseFrom)
+	if err != nil {
+		return since, err
+	}
+	if ms, err := strconv.ParseInt(v, 10, 64); err == nil {
+		if from := time.UnixMilli(ms); from.After(since) {
+			since = from
+		}
+		return since, nil
+	}
+	return cfg.Hours.workDaysBack(now, firstScanWorkDays), nil // the first scan's window
+}
+
+// promiseSwitch notes the promise switch for this poll. Turned on (again),
+// it starts a new first scan: quiet, 3 working days, overdue ones dropped.
+func (w *Watcher) promiseSwitch(on bool) error {
+	prev, _, err := w.d.GetMeta(metaPromiseOn)
+	if err != nil {
+		return err
+	}
+	if !on {
+		if prev == "1" {
+			return w.d.SetMeta(metaPromiseOn, "0")
+		}
+		return nil
+	}
+	if prev != "1" {
+		if err := w.d.SetMeta(metaPromiseFrom, ""); err != nil {
+			return err
+		}
+		if err := w.d.SetMeta(metaPromiseDone, "0"); err != nil {
+			return err
+		}
+	}
+	return w.d.SetMeta(metaPromiseOn, "1")
+}
+
 // promisePass reads Sent Items for promises: new sent emails to a client are
-// opened (at most maxSentOpens per poll, each only once ever), their
-// promises become items, and a later email to a promise's person in another
-// conversation is noted on it ("You wrote to <Name> since").
-func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings, cfg Config, rows []Header, now time.Time) (promiseResult, error) {
+// opened (at most maxSentOpens per poll; each is marked read only once its
+// promise item exists), their promises become items, and a later email to a
+// promise's person in another conversation is noted on it ("You wrote to
+// <Name> since"). sent are Sent Items' rows from sentWindow.
+func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings, cfg Config, rows []Header, sent []SentMail, now time.Time) (promiseResult, error) {
 	var r promiseResult
-	fromMs, _, err := w.d.GetMeta(metaPromiseFrom)
+	if err := w.promiseSwitch(true); err != nil {
+		return r, err
+	}
+	fromV, _, err := w.d.GetMeta(metaPromiseFrom)
 	if err != nil {
 		return r, err
+	}
+	if _, perr := strconv.ParseInt(fromV, 10, 64); perr != nil {
+		from := cfg.Hours.workDaysBack(now, firstScanWorkDays)
+		if err := w.d.SetMeta(metaPromiseFrom, strconv.FormatInt(from.UnixMilli(), 10)); err != nil {
+			return r, err
+		}
 	}
 	doneV, _, err := w.d.GetMeta(metaPromiseDone)
 	if err != nil {
 		return r, err
 	}
-	first := doneV != "1"
-	from := cfg.Hours.workDaysBack(now, firstScanWorkDays)
-	if ms, err := strconv.ParseInt(fromMs, 10, 64); err == nil {
-		from = time.UnixMilli(ms)
-	} else if err := w.d.SetMeta(metaPromiseFrom, strconv.FormatInt(from.UnixMilli(), 10)); err != nil {
-		return r, err
-	}
-	since := now.Add(-promiseWindow)
-	if from.After(since) {
-		since = from
-	}
-	sent, err := c.SentMail(since)
+	lastV, _, err := w.d.GetMeta(metaPromiseLast)
 	if err != nil {
 		return r, err
 	}
-	sent = slices.DeleteFunc(sent, func(s SentMail) bool { return s.SentOn.Before(since) || s.Key() == "" })
-	sort.SliceStable(sent, func(i, j int) bool { return sent[i].SentOn.Before(sent[j].SentOn) }) // oldest first: a later email notes an earlier promise
+	first := doneV != "1"
+	// A catch-up (the first scan, or after more than a working day without
+	// a check) is quiet and drops promises over a working day overdue.
+	catchUp := first
+	if ms, perr := strconv.ParseInt(lastV, 10, 64); perr == nil && cfg.Hours.Between(time.UnixMilli(ms), now) > cfg.Hours.DayLength() {
+		catchUp = true
+	}
+	since, err := w.sentWindow(cfg, now)
+	if err != nil {
+		return r, err
+	}
+	sent = slices.DeleteFunc(slices.Clone(sent), func(s SentMail) bool { return s.SentOn.Before(since) || s.Key() == "" })
+	sort.SliceStable(sent, func(i, j int) bool { return sent[i].SentOn.Before(sent[j].SentOn) }) // oldest first
 	var catDomains []string
 	for _, h := range rows {
 		if hasCategory(h.Categories, cfg.Category) {
@@ -191,9 +246,20 @@ func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings,
 	}
 	open = slices.DeleteFunc(open, func(it model.Item) bool { return it.MailKind != model.MailKindPromise })
 	opts := promiseOptions(st, w.d.Loc)
+	laterInConv := func(s SentMail) bool {
+		return slices.ContainsFunc(sent, func(o SentMail) bool {
+			return o.ConversationID != "" && o.ConversationID == s.ConversationID && o.SentOn.After(s.SentOn.Add(time.Second))
+		})
+	}
 
+	type readMail struct {
+		s SentMail
+		d SentDetails
+	}
+	var done []readMail // read this pass, in order
 	var caps []PromiseCapture
 	limited := false
+	deadline, hasDeadline := ctx.Deadline()
 	for _, s := range sent {
 		if err := ctx.Err(); err != nil {
 			return r, err
@@ -205,8 +271,8 @@ func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings,
 		if seen {
 			continue
 		}
-		if r.opened >= maxSentOpens {
-			limited = true
+		if r.opened >= maxSentOpens || (hasDeadline && time.Until(deadline) < 3*time.Second) {
+			limited = true // the rest wait for the next poll
 			break
 		}
 		d, err := c.SentDetails(s.EntryID)
@@ -214,46 +280,65 @@ func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings,
 			if errors.Is(err, ErrBlocked) {
 				return r, err
 			}
-			continue // that one email could not be opened; the next poll tries again
+			limited = true // that one email could not be opened; the next poll tries again
+			continue
 		}
 		r.opened++
-		// A later email to a promise's person in another conversation.
-		for i, p := range open {
-			if p.MailConversation == s.ConversationID || !s.SentOn.After(p.CreatedAt) {
-				continue
-			}
-			if slices.ContainsFunc(d.Recipients, func(rc Recipient) bool { return slices.Contains(p.MailTo, rc.Addr) }) {
-				if err := w.d.Items.SetWroteSince(p.ID, s.SentOn); err != nil {
-					return r, err
-				}
-				open[i].MailWroteSince = &s.SentOn
-				r.wrote++
-			}
+		done = append(done, readMail{s, d})
+		if laterInConv(s) {
+			r.skipped++ // already followed up in the conversation: kept, or superseded
+			continue
 		}
-		if cp, ok := w.promiseIn(ctx, cfg, st, opts, s, d, catDomains, first, now); ok {
+		if cp, ok := w.promiseIn(ctx, cfg, st, opts, s, d, catDomains, catchUp, now); ok {
 			caps = append(caps, cp)
 		} else {
 			r.skipped++
-		}
-		if err := w.d.Items.MarkSentSeen(s.Key(), now); err != nil {
-			return r, err
 		}
 	}
 	if len(caps) > MaxCreate {
 		r.over = len(caps) - MaxCreate
 		caps = caps[len(caps)-MaxCreate:] // the newest
 	}
-	r.quiet = first || len(caps) > burstLimit
+	r.quiet = catchUp || len(caps) > burstLimit
 	for _, cp := range caps {
 		if err := ctx.Err(); err != nil {
-			return r, err
+			return r, err // nothing marked read: the next poll does them again
 		}
-		_, created, err := w.d.Items.CreatePromise(cp, r.quiet)
+		it, created, err := w.d.Items.CreatePromise(cp, r.quiet)
 		if err != nil {
 			return r, err
 		}
 		if created {
 			r.created++
+			open = append(open, it)
+		}
+	}
+	// "You wrote to <Name> since": a later email this pass read, to a
+	// promise's person, in another conversation.
+	for _, o := range done {
+		for i, p := range open {
+			if p.MailConversation == o.s.ConversationID || !o.s.SentOn.After(p.CreatedAt) {
+				continue
+			}
+			if p.MailWroteSince != nil && !o.s.SentOn.After(*p.MailWroteSince) {
+				continue
+			}
+			if slices.ContainsFunc(o.d.Recipients, func(rc Recipient) bool { return slices.Contains(p.MailTo, rc.Addr) }) {
+				if err := w.d.Items.SetWroteSince(p.ID, o.s.SentOn); err != nil {
+					return r, err
+				}
+				on := o.s.SentOn
+				open[i].MailWroteSince = &on
+				r.wrote++
+			}
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return r, err
+	}
+	for _, o := range done {
+		if err := w.d.Items.MarkSentSeen(o.s.Key(), now); err != nil {
+			return r, err
 		}
 	}
 	if first && !limited {
@@ -261,13 +346,16 @@ func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings,
 			return r, err
 		}
 	}
+	if err := w.d.SetMeta(metaPromiseLast, strconv.FormatInt(now.UnixMilli(), 10)); err != nil {
+		return r, err
+	}
 	log.Printf("mailwatch: promises: sent %d, opened %d, created %d (quiet %v), noted %d", len(sent), r.opened, r.created, r.quiet, r.wrote)
 	return r, nil
 }
 
-// promiseIn returns the promise in one sent email to a client, if any. On
-// the first scan a promise due more than a working day ago is dropped: it
-// is likely done, or too old to nag about.
+// promiseIn returns the promise in one sent email to a client, if any. In a
+// catch-up a promise due more than a working day ago is dropped: it is
+// likely done, or too old to nag about.
 func (w *Watcher) promiseIn(ctx context.Context, cfg Config, st settings.Settings, opts promise.Options, s SentMail, d SentDetails,
 	catDomains []string, first bool, now time.Time) (PromiseCapture, bool) {
 	var client *Recipient

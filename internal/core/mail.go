@@ -203,7 +203,7 @@ func (c *Core) saveMailLocked(fn func(*settings.Mail)) (settings.Mail, error) {
 	}
 	switch {
 	case next.Mail.Shared().Equal(old.Mail.Shared()):
-		if next.Mail.CategoryOn == old.Mail.CategoryOn && next.Mail.OutsideOn == old.Mail.OutsideOn {
+		if next.Mail.CategoryOn == old.Mail.CategoryOn && next.Mail.OutsideOn == old.Mail.OutsideOn && next.Mail.PromisesOn == old.Mail.PromisesOn {
 			return next.Mail, errUnchanged
 		}
 		return next.Mail, c.st.SaveSettings(next)

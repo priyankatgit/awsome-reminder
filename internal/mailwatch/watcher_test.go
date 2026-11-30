@@ -663,3 +663,42 @@ func TestPromisesOnlyNeedsNoMailSources(t *testing.T) {
 		t.Fatal("promises alone poll, but create no unanswered-email items")
 	}
 }
+
+func TestPromiseKeptInSamePassNotCreated(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	p := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-2*time.Hour))
+	e.o.send(2, "C1", "ana@client-a.com", "Here it is.", e.now.Add(-time.Hour))
+	e.poll()
+	if _, err := e.c.Item(core.MailItemID(p.Key() + "#promise")); err == nil {
+		t.Fatal("a promise already followed up in its thread is not created")
+	}
+}
+
+func TestWroteSinceInSamePass(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	p := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-2*time.Hour))
+	e.o.send(2, "C9", "ana@client-a.com", "Another topic.", e.now.Add(-time.Hour))
+	e.poll()
+	if it := promiseItem(t, e, p); it.MailWroteSince == nil {
+		t.Fatal("a later email in the same pass is noted")
+	}
+}
+
+func TestPromiseSwitchOffOnRestartsFirstScan(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	e.poll()
+	e.promised = nil
+	e.setMail(func(m *settings.Mail) { m.PromisesOn = false })
+	e.poll()
+	e.now = e.now.Add(time.Hour)
+	e.o.send(1, "C1", "ana@client-a.com", "I will send the draft contract on Monday.", e.now.Add(-time.Minute))
+	promisesOn(e)
+	e.poll()
+	if len(e.promised) != 1 {
+		t.Fatalf("turning promises on again is a new quiet first scan: %v", e.promised)
+	}
+}
+
