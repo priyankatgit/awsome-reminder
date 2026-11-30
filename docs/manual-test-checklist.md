@@ -243,7 +243,7 @@ These need the user's own classic Outlook and mailbox. The design is in [client-
 
 | # | Check | How | Windows 11 |
 |---|---|---|---|
-| CE1 | Outlook closed | Quit Outlook, switch both sources on in Settings › Replies & email. The status reads "Waiting for Outlook (classic) to open"; Outlook does not start, and no window appears. | dry run with Outlook closed: "not running", Outlook not started ✓ |
+| CE1 | Outlook closed | Quit Outlook, switch both sources on in Settings › Email. The status reads "Waiting for Outlook (classic) to open"; Outlook does not start, and no window appears. | dry run with Outlook closed: "not running", Outlook not started ✓ |
 | CE2 | Category source | Switch on "Emails with my Outlook category". An unanswered `aws-reminder` email from more than 4 working hours ago appears in "Waiting on you" with the mail icon. One you answered within the grace period never appears. Removing the category in Outlook clears it within 5 minutes (Done shows "No reply needed"). | |
 | CE3 | Outside-company source | Switch on "Anyone outside my company". A real client email appears after the grace period; replying to it in Outlook (or in the new Outlook or on the phone) clears it as Replied within 5 minutes. | |
 | CE4 | Clearing in Outlook | Delete one owed email, archive another, mark a third's flag complete: each item leaves "Waiting on you" within 5 minutes as "No reply needed". Moving one to another folder keeps it. | |
@@ -310,7 +310,7 @@ These need the user's own classic Outlook. The plan is [my-day-promises](superpo
 
 | # | Check | How | Windows 11 |
 |---|---|---|---|
-| PR1 | Switch on | Settings › Replies & email › Track my promises in sent email. Within 5 minutes one card "N promises from your recent emails" (the last 3 working days only; ones over a working day overdue skipped). | |
+| PR1 | Switch on | Settings › Email › Track my promises in sent email. Within 5 minutes one card "N promises from your recent emails" (the last 3 working days only; ones over a working day overdue skipped). | |
 | PR2 | A new promise | Send a client "I will send the details tomorrow." A promise "Promised <Name>: send the details" appears in Waiting on you with a handshake, due tomorrow at end of day; its lead-time alerts come before. | |
 | PR3 | Not a promise | "Thanks, will do", "let me know", mail to colleagues, and mail to a sender you excluded create nothing. | |
 | PR4 | Kept | Reply in the same thread: the promise clears as Replied within 5 minutes. A new email to the same person in another thread shows "You wrote to <Name> since" on the row; Done closes it. | |

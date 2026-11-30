@@ -28,9 +28,15 @@ export const SETTINGS_TABS: TabDef[] = [
   },
   {
     id: "replies",
-    label: "Replies & email",
+    label: "Replies",
     icon: icons.reply,
-    blurb: "Messages and emails you owe someone a reply to, and how hard the app nudges you.",
+    blurb: "Messages you owe someone a reply to, and how hard the app nudges you.",
+  },
+  {
+    id: "email",
+    label: "Email",
+    icon: icons.mail,
+    blurb: "Reminders from your Outlook mail: client emails you haven't answered, and promises in the emails you sent. Off until you turn a source on.",
   },
   { id: "voice", label: "Voice", icon: icons.mic, blurb: "Dictation, the speech model and the \"Hey Awesome\" wake word." },
   { id: "meetings", label: "Meetings", icon: icons.video, blurb: "Transcribe Teams meetings on this computer into #meeting tasks." },
