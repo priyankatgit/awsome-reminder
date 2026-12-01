@@ -221,3 +221,12 @@ Tagging an email with the category (by hand or with an Outlook rule) is a delibe
 
 Untagged mail from outside the company keeps the grace period. Settings › Email says so in the category help and under "Wait before reminding".
 
+
+## Ruling, 1 Dec: one reply reminder per thread
+
+Zach Gaines sent two emails in one thread, both tagged, about 21 hours apart, and the user got two identical "Reply to Zach Gaines: Re: Call Schedule…" rows. Unanswered mail is now tracked per conversation:
+- **No second reminder.** While a thread has an open reply reminder, newer emails in it don't create another. The Inbox rows run newest first, so when a poll finds several owed emails in one thread, only the newest becomes a reminder.
+- **Existing duplicates collapse.** When two open reply reminders share a conversation, the next poll keeps the newer and closes the older as "no reply needed". This cleans up reminders made before this rule, or found on two computers.
+- **Promises are not affected.**
+
+Also fixed: the poll loop's early "still inside the grace period" skip ran before `Decide`, so tagged emails still waited, despite the ruling above. It now applies only to untagged mail.

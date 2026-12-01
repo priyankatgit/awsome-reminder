@@ -797,3 +797,70 @@ func TestAIDeliveryNoKeepsNote(t *testing.T) {
 		t.Fatalf("got %+v", it)
 	}
 }
+
+// Two emails in one thread make one reply reminder, for the newer email.
+func TestOneReminderPerThread(t *testing.T) {
+	e := newEnv(t)
+	e.warm()
+	older := e.o.add(1, "ana@client-a.com", "Call schedule", e.now.Add(-30*time.Hour))
+	newer := e.o.add(2, "ana@client-a.com", "Re: Call schedule", e.now.Add(-26*time.Hour))
+	e.o.inbox[0].ConversationID, e.o.inbox[1].ConversationID = "T1", "T1"
+	older.ConversationID, newer.ConversationID = "T1", "T1"
+	e.poll()
+	open := e.open()
+	if len(open) != 1 || open[0].MailKey != newer.Key() {
+		t.Fatalf("want one reminder for the newer email, got %+v", open)
+	}
+	// A follow-up in the same thread later adds nothing either.
+	e.o.add(3, "ana@client-a.com", "Re: Call schedule", e.now.Add(-25*time.Hour))
+	e.o.inbox[2].ConversationID = "T1"
+	e.poll()
+	if n := len(e.open()); n != 1 {
+		t.Fatalf("follow-up in the thread: %d open reminders", n)
+	}
+}
+
+// Reminders made before the rule (two for one thread) collapse to the newer.
+func TestDuplicateThreadRemindersCollapse(t *testing.T) {
+	e := newEnv(t)
+	e.warm()
+	a := e.o.add(1, "ana@client-a.com", "Call schedule", e.now.Add(-30*time.Hour))
+	b := e.o.add(2, "ana@client-a.com", "Re: Call schedule", e.now.Add(-26*time.Hour))
+	for i := range e.o.inbox {
+		e.o.inbox[i].ConversationID = "T1"
+	}
+	a.ConversationID, b.ConversationID = "T1", "T1"
+	for _, h := range []mailwatch.Header{a, b} {
+		if _, _, err := e.c.CreateMail(mailwatch.Capture{Header: h, Details: e.o.details[h.EntryID]}, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(e.open()); n != 2 {
+		t.Fatalf("setup: %d open", n)
+	}
+	e.poll()
+	open := e.open()
+	if len(open) != 1 || open[0].MailKey != b.Key() {
+		t.Fatalf("want only the newer reminder left, got %+v", open)
+	}
+	if len(e.closedID) != 1 || e.closedID[0] != e.item(a).ID {
+		t.Fatalf("closed %v", e.closedID)
+	}
+}
+
+// A tagged email is a reminder at once, inside the grace period and after
+// working hours.
+func TestCategoryEmailSkipsGraceInPoll(t *testing.T) {
+	e := newEnv(t)
+	e.warm()
+	h := e.o.add(1, "ana@client-a.com", "Next plan", e.now.Add(-5*time.Minute), "aws-reminder")
+	e.poll()
+	if e.item(h).Status != model.StatusOpen {
+		t.Fatal("a tagged email five minutes old should be waiting on you")
+	}
+	u := e.o.add(2, "bo@client-b.com", "Untagged", e.now.Add(-5*time.Minute))
+	e.poll()
+	if _, err := e.c.Item(core.MailItemID(u.Key())); err == nil {
+		t.Fatal("an untagged email keeps the grace period")
+	}
+}
