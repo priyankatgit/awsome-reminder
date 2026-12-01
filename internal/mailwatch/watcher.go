@@ -393,6 +393,21 @@ func (w *Watcher) pass(ctx context.Context, c Conn, st settings.Settings) (pollR
 	if err != nil {
 		return r, err
 	}
+	closeItem := func(id, outcome string) error {
+		closed, err := w.d.Items.CloseMail(id, outcome)
+		if err != nil {
+			return err
+		}
+		if closed {
+			r.closed++
+			if w.d.OnClosed != nil {
+				w.d.OnClosed(id)
+			}
+		}
+		return nil
+	}
+	// One reply reminder per thread: the conversations that already have one.
+	threads := map[string]model.Item{}
 	for _, it := range open {
 		if err := ctx.Err(); err != nil {
 			return r, err
@@ -401,19 +416,29 @@ func (w *Watcher) pass(ctx context.Context, c Conn, st settings.Settings) (pollR
 		if err != nil {
 			return r, err
 		}
-		if outcome == "" {
+		if outcome != "" {
+			if err := closeItem(it.ID, outcome); err != nil {
+				return r, err
+			}
 			continue
 		}
-		closed, err := w.d.Items.CloseMail(it.ID, outcome)
-		if err != nil {
-			return r, err
+		if it.MailKind == model.MailKindPromise || it.MailConversation == "" {
+			continue
 		}
-		if closed {
-			r.closed++
-			if w.d.OnClosed != nil {
-				w.d.OnClosed(it.ID)
+		// A thread with two reminders (made before this rule, or on two
+		// computers): keep the newer one, close the older as a duplicate.
+		if prev, ok := threads[it.MailConversation]; ok {
+			older, newer := prev, it
+			if it.CreatedAt.Before(prev.CreatedAt) {
+				older, newer = it, prev
 			}
+			if err := closeItem(older.ID, model.ReplyDropped); err != nil {
+				return r, err
+			}
+			threads[it.MailConversation] = newer
+			continue
 		}
+		threads[it.MailConversation] = it
 	}
 
 	// Find what is owed.
@@ -443,8 +468,11 @@ func (w *Watcher) pass(ctx context.Context, c Conn, st settings.Settings) (pollR
 			}
 			continue
 		}
-		if cfg.Hours.Add(h.Received, cfg.Grace).After(now) {
-			continue // not owed yet whatever the details say
+		if _, ok := threads[h.ConversationID]; ok && h.ConversationID != "" {
+			continue // the thread already has a reply reminder
+		}
+		if !byCat && cfg.Hours.Add(h.Received, cfg.Grace).After(now) {
+			continue // not owed yet whatever the details say (a tagged email has no grace)
 		}
 		known, err := w.d.Items.KnownMail(h.Key())
 		if err != nil {
@@ -470,6 +498,10 @@ func (w *Watcher) pass(ctx context.Context, c Conn, st settings.Settings) (pollR
 		}
 		if v.Owed {
 			cands = append(cands, candidate{h, d, v})
+			if h.ConversationID != "" {
+				// Rows run newest first: older emails in this thread add nothing.
+				threads[h.ConversationID] = model.Item{}
+			}
 		}
 	}
 	r.owed = len(cands)
