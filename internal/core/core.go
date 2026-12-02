@@ -257,7 +257,9 @@ func (c *Core) mutate(id string, fn func(it *model.Item, now time.Time) error) (
 }
 
 // EditText returns the editable one-line form of an item. The implicit
-// inbox tag is left out when it is the only tag; Update adds it back.
+// inbox tag is left out when it is the only tag; Update adds it back. A
+// note is its title and #tags as they are: Update reads no dates in a note,
+// so nothing needs quoting.
 func (c *Core) EditText(id string) (string, error) {
 	it, err := c.st.Get(id)
 	if err != nil {
@@ -266,6 +268,13 @@ func (c *Core) EditText(id string) (string, error) {
 	tags := it.Tags
 	if len(tags) == 1 && tags[0] == inboxTag {
 		tags = nil
+	}
+	if it.Kind == model.KindNote {
+		line := it.Text
+		for _, t := range tags {
+			line += " #" + t
+		}
+		return line, nil
 	}
 	return parser.Render(it.Text, tags, it.DueAt, it.RRule, it.Priority, c.itemLoc(it)), nil
 }

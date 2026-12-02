@@ -126,3 +126,10 @@ func TestSplitTags(t *testing.T) {
 		t.Errorf("got %q %v", text, tags)
 	}
 }
+
+func TestSplitTagsKeepsQuotes(t *testing.T) {
+	text, tags := SplitTags(`git commit -m "fix #wip" #git  "#x"`)
+	if text != `git commit -m "fix #wip" "#x"` || !reflect.DeepEqual(tags, []string{"git"}) {
+		t.Errorf("got %q %v", text, tags)
+	}
+}

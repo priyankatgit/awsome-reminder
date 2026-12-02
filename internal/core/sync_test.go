@@ -781,6 +781,37 @@ func TestApplyRemoteSharedOldDocKeepsMail(t *testing.T) {
 	}
 }
 
+func TestApplyRemoteNote(t *testing.T) {
+	e := newEnv(t)
+	n := remoteItem(idA, "dev", e.now.UTC())
+	n.Kind = model.KindNote
+	n.Text = "wifi password"
+	n.Description = "guest"
+	n.Tags = []string{"pmx"}
+	bad := remoteItem(idB, "dev", e.now.UTC())
+	bad.Kind = model.KindNote
+	bad.Priority = "high"
+	res, err := e.c.ApplyRemoteItems([]model.Item{n, bad})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 1 || res[0].After.ID != idA {
+		t.Fatalf("applied %+v, want only the clean note", res)
+	}
+	got, err := e.st.Get(idA)
+	if err != nil || got.Kind != model.KindNote || got.Description != "guest" {
+		t.Fatalf("stored %+v, %v", got, err)
+	}
+	notes, err := e.st.ListNotes()
+	if err != nil || len(notes) != 1 || notes[0].ID != idA {
+		t.Fatalf("ListNotes %+v, %v", notes, err)
+	}
+	open, err := e.st.ListOpen()
+	if err != nil || len(open) != 0 {
+		t.Fatalf("ListOpen %+v, %v", open, err)
+	}
+}
+
 func TestValidRemoteItemNote(t *testing.T) {
 	at := time.Now()
 	n := remoteItem(idA, "dev", at)
@@ -799,6 +830,27 @@ func TestValidRemoteItemNote(t *testing.T) {
 	r.RRule = "FREQ=DAILY"
 	if err := validRemoteItem(r); err == nil {
 		t.Fatal("recurring note accepted")
+	}
+	// A note carries no task state: each of these is rejected.
+	bad := map[string]func(*model.Item){
+		"done":      func(x *model.Item) { x.Status = model.StatusDone },
+		"reply":     func(x *model.Item) { x.Reply = true },
+		"mail":      func(x *model.Item) { x.MailKey = "<a@b>" },
+		"priority":  func(x *model.Item) { x.Priority = "high" },
+		"snoozed":   func(x *model.Item) { s := at.Add(time.Hour); x.SnoozeUntil = &s },
+		"leadTimes": func(x *model.Item) { x.LeadTimes = []time.Duration{time.Hour} },
+	}
+	for name, mut := range bad {
+		x := n
+		mut(&x)
+		if err := validRemoteItem(x); err == nil {
+			t.Errorf("%s note accepted", name)
+		}
+	}
+	del := n
+	del.Status = model.StatusDeleted
+	if err := validRemoteItem(del); err != nil {
+		t.Fatalf("deleted note: %v", err)
 	}
 	if err := validRemoteItem(remoteItem(idA, "dev", at)); err != nil {
 		t.Fatalf("todo: %v", err)

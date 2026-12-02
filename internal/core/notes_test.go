@@ -195,3 +195,37 @@ func TestUpdateNoteDatePhraseTitle(t *testing.T) {
 		t.Errorf("err = %v, want ErrEmpty", err)
 	}
 }
+
+func TestNoteTitleKeepsQuotes(t *testing.T) {
+	e := newEnv(t)
+	it, err := e.c.Capture(`note: git commit -m "fix" #git`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it.Text != `git commit -m "fix"` || !reflect.DeepEqual(it.Tags, []string{"git"}) {
+		t.Errorf("capture: got %q %v", it.Text, it.Tags)
+	}
+	txt, err := e.c.EditText(it.ID)
+	if err != nil || txt != `git commit -m "fix" #git` {
+		t.Errorf("EditText = %q, %v", txt, err)
+	}
+	up, err := e.c.Update(it.ID, txt)
+	if err != nil || up.Text != `git commit -m "fix"` || !reflect.DeepEqual(up.Tags, []string{"git"}) {
+		t.Errorf("round trip: got %+v, %v", up, err)
+	}
+	if p := e.c.Preview(`note: say "hi"`); p.Text != `say "hi"` {
+		t.Errorf("preview: got %q", p.Text)
+	}
+}
+
+func TestEditTextNote(t *testing.T) {
+	e := newEnv(t)
+	n, _ := e.c.Capture("note: deploy tomorrow 9am #pmx")
+	if txt, err := e.c.EditText(n.ID); err != nil || txt != "deploy tomorrow 9am #pmx" {
+		t.Errorf("EditText = %q, %v", txt, err)
+	}
+	plain, _ := e.c.Capture("note: wifi password")
+	if txt, err := e.c.EditText(plain.ID); err != nil || txt != "wifi password" {
+		t.Errorf("EditText inbox = %q, %v", txt, err)
+	}
+}

@@ -67,6 +67,14 @@ func validRemoteItem(it model.Item) error {
 		if it.DueAt != nil || it.RRule != "" {
 			return errors.New("note has a due time")
 		}
+		// A note carries no task state: it is never done, snoozed, owed
+		// or found in email, and has no priority or alerts.
+		if it.Status == model.StatusDone || it.SnoozeUntil != nil || len(it.LeadTimes) > 0 {
+			return errors.New("note has task state")
+		}
+		if it.Priority != "" || it.Reply || it.MailKey != "" {
+			return errors.New("note has task fields")
+		}
 	} else if (it.Kind == model.KindReminder) != (it.DueAt != nil) {
 		return errors.New("due time does not match kind")
 	}
