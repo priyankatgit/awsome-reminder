@@ -4176,8 +4176,12 @@ html[data-backdrop="solid"] .alert-app {
 
 .row[data-kind="note"] .row-text {
   flex: 0 1 auto;
-  max-width: var(--note-title-max);
   white-space: nowrap;
+}
+
+/* The cap leaves room for the excerpt; a note without one keeps the width. */
+.row[data-kind="note"] .row-main:has(.row-excerpt) .row-text {
+  max-width: var(--note-title-max);
 }
 
 .row-excerpt {
