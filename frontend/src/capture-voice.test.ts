@@ -23,6 +23,11 @@ vi.mock("./api", () => ({
       h.log.push(`capture:${input}`);
       return { id: `id-${input}`, text: input };
     },
+    captureNote: async (input: string) => {
+      h.log.push(`note:${input}`);
+      return { id: `note-${input}`, text: input };
+    },
+    clipboardText: async () => "",
     captureReply: async (input: string) => {
       h.log.push(`reply:${input}`);
       return { id: "r", text: input };
@@ -182,5 +187,27 @@ describe("capture box voice host", () => {
     expect(hint.textContent).toBe("↵ save 2");
     h.host.scratch();
     expect(hint.hidden).toBe(true);
+  });
+
+  // Last: these saves leave Undo notes behind on the document.
+  it("a dictated \"Note: ...\" saves as a task, not a note", async () => {
+    h.host.insert("Note: call the bank tomorrow at 10");
+    await settle();
+    await h.host.saveAll(true);
+    expect(h.log).toEqual(["capture:Note call the bank tomorrow at 10"]);
+  });
+
+  it("a dictated \"Note: ...\" row is staged and saved as a task", async () => {
+    h.host.insert("note:call the bank");
+    h.host.addTask();
+    h.host.insert("buy milk");
+    await h.host.saveAll(true);
+    expect(h.log).toEqual(["capture:note call the bank", "capture:buy milk"]);
+  });
+
+  it("a typed note: line is left alone when dictation is appended", () => {
+    input().value = "note: wifi";
+    h.host.insert("Note: password");
+    expect(input().value).toBe("note: wifi Note: password");
   });
 });

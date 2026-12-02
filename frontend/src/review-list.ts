@@ -7,15 +7,16 @@ import { icons } from "./icons";
 /**
  * Saves texts in order and stops at the first failure, so the rows after it
  * stay unsaved. `failedAt` is the index in `texts` of the row that failed.
+ * `capture` gets each text with its index in `texts`.
  */
 export async function saveSequential(
   texts: string[],
-  capture: (t: string) => Promise<Item>,
+  capture: (t: string, i: number) => Promise<Item>,
 ): Promise<{ saved: Item[]; failedAt: number | null; error: string }> {
   const saved: Item[] = [];
   for (let i = 0; i < texts.length; i++) {
     try {
-      saved.push(await capture(texts[i]));
+      saved.push(await capture(texts[i], i));
     } catch (err) {
       return { saved, failedAt: i, error: errorText(err) };
     }

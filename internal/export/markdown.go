@@ -101,6 +101,24 @@ func Markdown(v core.View, loc *time.Location) []byte {
 	return []byte(b.String())
 }
 
+// NotesMarkdown renders note groups: one "## #tag" section per group and one
+// "### title" per note, followed by its body when it has one. A note under
+// several tags repeats under each.
+func NotesMarkdown(groups []core.NoteGroup) []byte {
+	var b strings.Builder
+	b.WriteString("# Notes\n")
+	for _, g := range groups {
+		fmt.Fprintf(&b, "\n## #%s\n", g.Tag)
+		for _, n := range g.Notes {
+			b.WriteString("\n### " + oneLine(n.Text) + "\n")
+			if body := strings.TrimRight(n.Description, "\r\n"); strings.TrimSpace(body) != "" {
+				b.WriteString("\n" + body + "\n")
+			}
+		}
+	}
+	return []byte(b.String())
+}
+
 // WriteAtomic writes data to path via a temp file in the same directory and a
 // rename, creating the parent directory if needed.
 func WriteAtomic(path string, data []byte) (err error) {
@@ -136,6 +154,7 @@ func WriteAtomic(path string, data []byte) (err error) {
 type Exporter struct {
 	path     func() string
 	view     func() (core.View, error)
+	notes    func() ([]core.NoteGroup, error)
 	loc      *time.Location
 	debounce time.Duration
 
@@ -147,8 +166,8 @@ type Exporter struct {
 	runMu sync.Mutex // serializes exports, so Close can wait for one in flight
 }
 
-func NewExporter(path func() string, view func() (core.View, error), loc *time.Location, debounce time.Duration) *Exporter {
-	return &Exporter{path: path, view: view, loc: loc, debounce: debounce}
+func NewExporter(path func() string, view func() (core.View, error), notes func() ([]core.NoteGroup, error), loc *time.Location, debounce time.Duration) *Exporter {
+	return &Exporter{path: path, view: view, notes: notes, loc: loc, debounce: debounce}
 }
 
 // Trigger schedules an export; repeated calls within the debounce window coalesce.
@@ -212,5 +231,20 @@ func (e *Exporter) export() {
 	}
 	if err := WriteAtomic(p, Markdown(v, e.loc)); err != nil {
 		log.Printf("export: write %s: %v", p, err)
+	}
+	if e.notes == nil {
+		return
+	}
+	groups, err := e.notes()
+	if err != nil {
+		log.Printf("export: notes: %v", err)
+		return
+	}
+	if len(groups) == 0 {
+		return // nothing to write; an existing notes.md is left alone
+	}
+	np := filepath.Join(filepath.Dir(p), "notes.md")
+	if err := WriteAtomic(np, NotesMarkdown(groups)); err != nil {
+		log.Printf("export: write %s: %v", np, err)
 	}
 }

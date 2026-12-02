@@ -121,11 +121,13 @@ describe("capture box: several typed tasks", () => {
   });
 
   it("a multi-line paste stages every line but the last", () => {
-    type("note: ");
+    // Typed text before the caret joins the first row ("note: " now starts
+    // a note, which takes a pasted block as its title and body).
+    type("todo: ");
     input().setSelectionRange(6, 6);
     const e = paste(["- fix login bug !high", "", "- review PR #backend", "- lunch with Priya friday 1pm"].join("\n"));
     expect(e.defaultPrevented).toBe(true);
-    expect(rows()).toEqual(["note: fix login bug !high", "review PR #backend"]);
+    expect(rows()).toEqual(["todo: fix login bug !high", "review PR #backend"]);
     expect(input().value).toBe("lunch with Priya friday 1pm");
     expect(input().selectionStart).toBe(input().value.length);
   });

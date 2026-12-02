@@ -8,6 +8,8 @@
 // `att:<ULID>` in the source and served by Go at /att/<ULID>, so the webview
 // never fetches an arbitrary URL.
 
+import { icons } from "../icons";
+
 const ULID = "[0-9A-HJKMNP-TV-Z]{26}";
 const ATT_REF = new RegExp(`^att:(${ULID})$`);
 const ATT_SRC = new RegExp(`^/att/${ULID}$`);
@@ -121,4 +123,35 @@ export function toggleChecklistLine(md: string, index: number): string {
     if (changed.length === 1 && changed[0] === index) return next;
   }
   return md;
+}
+
+/**
+ * Puts a Copy button on every code block of a rendered preview. The buttons
+ * are DOM added after sanitizing, so they never enter the saved Markdown.
+ * Clicking copies the block's text and shows a check mark for 1.2 s.
+ */
+export function addCopyButtons(root: HTMLElement): void {
+  for (const code of Array.from(root.querySelectorAll("pre > code"))) {
+    const pre = code.parentElement!;
+    if (pre.querySelector(":scope > .md-copy")) continue;
+    pre.classList.add("md-code");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "icon-btn md-copy";
+    btn.setAttribute("aria-label", "Copy code");
+    btn.title = "Copy code";
+    btn.innerHTML = icons.copy;
+    let timer: number | undefined;
+    btn.addEventListener("click", () => {
+      void navigator.clipboard.writeText(code.textContent ?? "").then(
+        () => {
+          btn.innerHTML = icons.check;
+          window.clearTimeout(timer);
+          timer = window.setTimeout(() => (btn.innerHTML = icons.copy), 1200);
+        },
+        () => {},
+      );
+    });
+    pre.append(btn);
+  }
 }

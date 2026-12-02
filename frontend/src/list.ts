@@ -9,10 +9,13 @@
 // changes, and elements are moved only when out of place. Focus, scroll
 // position and an open inline edit therefore survive an items:changed
 // refresh.
-import { api, errorText, events, on, type Item, type Meeting, type MyDay, type SnoozePreset, type View } from "./api";
+import { api, errorText, events, on, type Item, type Meeting, type MyDay, type NoteGroup, type SnoozePreset, type View } from "./api";
 import { el, keycaps, motionMs } from "./dom";
 import { icons } from "./icons";
-import { applyMarker, createRow, editRow, effectiveDue, fillRow, isDone, isOpenReply, isReminder, rowSignature, type RowModel } from "./item-row";
+import { applyMarker, createRow, editRow, effectiveDue, fillRow, isDone, isNote, isOpenReply, isReminder, rowSignature, type RowModel } from "./item-row";
+import { COPY_TOAST_MS, NOTE_FOCUS, newNoteTitle, noteMatches, notesEmptyText, searchNotes } from "./list-notes";
+import { copyText } from "./note";
+import { createNoteRow, fillNoteRow, noteSignature } from "./note-row";
 import { dayBrief } from "./day-brief";
 import { closeMenu, isMenuOpen, openMenu, type MenuItem } from "./menu";
 import { MY_DAY_FOCUS, dayLabel, headerLine, joinable, nextMeeting, renderTimeline, shouldOpenMyDay, type ListMode } from "./my-day";
@@ -123,6 +126,7 @@ const TEMPLATE = `
       <div class="view-switch" role="group" aria-label="View">
         <button class="view-switch-btn" id="list-mode-list" type="button" aria-pressed="true">List</button>
         <button class="view-switch-btn" id="list-mode-myday" type="button" aria-pressed="false" title="My day (Ctrl+D)" aria-keyshortcuts="Control+D">${icons.calendarDay}<span>My day</span></button>
+        <button class="view-switch-btn" id="list-mode-notes" type="button" aria-pressed="false" title="Notes (Ctrl+E)" aria-keyshortcuts="Control+E">${icons.notebookPen}<span>Notes</span></button>
       </div>
       <div id="list-sync"></div>
       <button class="icon-btn" id="list-settings" type="button" aria-label="Settings">${icons.settings}</button>
@@ -137,8 +141,11 @@ const TEMPLATE = `
       <div class="myday-grid">
         <section class="myday-timeline" id="myday-timeline" tabindex="0" aria-label="Today's meetings" hidden></section>
         <div class="myday-main">
+          <div class="notes-bar" id="notes-bar" hidden>
+            <button class="btn btn-ghost" id="notes-new" type="button" title="New note (N)" aria-keyshortcuts="N">${icons.plus}<span>New note</span></button>
+          </div>
           <div class="list-empty" id="list-empty" hidden>
-            <span class="list-empty-icon" aria-hidden="true">${icons.inbox}</span>
+            <span class="list-empty-icon" id="list-empty-icon" aria-hidden="true">${icons.inbox}</span>
             <p class="list-empty-text" id="list-empty-text"></p>
           </div>
           <p class="list-nomatch" id="list-nomatch" role="status" hidden>No matches</p>
@@ -174,6 +181,9 @@ export function mountList(root: HTMLElement): void {
   const content = root.querySelector<HTMLElement>(".list-content")!;
   const modeListBtn = root.querySelector<HTMLButtonElement>("#list-mode-list")!;
   const modeDayBtn = root.querySelector<HTMLButtonElement>("#list-mode-myday")!;
+  const modeNotesBtn = root.querySelector<HTMLButtonElement>("#list-mode-notes")!;
+  const notesBar = root.querySelector<HTMLElement>("#notes-bar")!;
+  const emptyIcon = root.querySelector<HTMLElement>("#list-empty-icon")!;
   const dayHead = root.querySelector<HTMLElement>("#myday-head")!;
   const dayDate = root.querySelector<HTMLElement>("#myday-date")!;
   const dayCounts = root.querySelector<HTMLElement>("#myday-counts")!;
@@ -202,6 +212,9 @@ export function mountList(root: HTMLElement): void {
   let mode: ListMode = "list";
   let day: MyDay | null = null; // My day's data; fetched while My day shows
   let nextDay: MyDay | null = null;
+  let notes: NoteGroup[] | null = null; // fetched while Notes shows or a List search is active
+  let nextNotes: NoteGroup[] | null = null;
+  let noteFocus: string | null = null; // a note to select and open once the notes hold it
   let timelineSig = "";
   let query = "";
   let doneOpen = loadDoneOpen();
@@ -229,12 +242,27 @@ export function mountList(root: HTMLElement): void {
   // ---------- model ----------
 
   /** Row models for items under section key, filtered by the search; the row being edited always stays, so a filter can't drop its input. */
-  function rowModelsFor(key: string, items: Item[], tag?: string): RowModel[] {
+  function rowModelsFor(key: string, items: Item[], tag?: string, match = matches): RowModel[] {
     const pendingIds = new Set(view?.pending ?? []);
-    const terms = query.toLowerCase().split(/\s+/).filter((t) => t !== "");
+    const terms = searchTerms();
     return items
       .map((item) => ({ key: `${key}|${item.id}`, item, sectionTag: tag, markers: markersOn, unsynced: markersOn && pendingIds.has(item.id) }))
-      .filter((r) => r.key === edit?.key || matches(r.item, terms));
+      .filter((r) => r.key === edit?.key || match(r.item, terms));
+  }
+
+  function searchTerms(): string[] {
+    return query.toLowerCase().split(/\s+/).filter((t) => t !== "");
+  }
+
+  /** The Notes view's sections: one per tag, in the order the backend gives. */
+  function buildNoteSections(): SectionModel[] {
+    const out: SectionModel[] = [];
+    for (const g of notes ?? []) {
+      const key = `note-tag:${g.tag}`;
+      const r = rowModelsFor(key, g.notes, g.tag, noteMatches);
+      if (r.length) out.push({ key, title: `#${g.tag} (${r.length})`, tag: g.tag, rows: r });
+    }
+    return out;
   }
 
   /** My day's sections: Due & overdue, then Waiting on you by person. */
@@ -255,6 +283,7 @@ export function mountList(root: HTMLElement): void {
 
   function buildSections(): SectionModel[] {
     if (mode === "myday") return buildDaySections();
+    if (mode === "notes") return buildNoteSections();
     if (!view) return [];
     const rows = rowModelsFor;
     const out: SectionModel[] = [];
@@ -279,10 +308,16 @@ export function mountList(root: HTMLElement): void {
     }
     const done = rows("done", view.done ?? []);
     if (done.length) out.push({ key: "done", title: `Done (${done.length})`, rows: done });
+    // A search also finds notes, in a last section.
+    if (query !== "" && notes) {
+      const found = rowModelsFor("notes", searchNotes(notes, searchTerms()), undefined, noteMatches);
+      if (found.length) out.push({ key: "notes", title: `Notes (${found.length})`, rows: found });
+    }
     return out;
   }
 
   function hasOpenItems(): boolean {
+    if (mode === "notes") return (notes ?? []).some((g) => g.notes.length > 0);
     const any = (groups: { items: Item[] | null }[] | null) => (groups ?? []).some((g) => (g.items?.length ?? 0) > 0);
     return !!view && ((view.upcoming?.length ?? 0) > 0 || any(view.tags) || any(view.waiting));
   }
@@ -360,7 +395,10 @@ export function mountList(root: HTMLElement): void {
   }
 
   function renderEmpty(): void {
-    emptyText.replaceChildren("Nothing here. Press ", keycaps(hotkey), " to capture.");
+    const onNotes = mode === "notes";
+    emptyIcon.innerHTML = onNotes ? icons.fileText : icons.inbox;
+    if (onNotes) emptyText.replaceChildren(...notesEmptyText(hotkey));
+    else emptyText.replaceChildren("Nothing here. Press ", keycaps(hotkey), " to capture.");
   }
 
   /**
@@ -454,15 +492,20 @@ export function mountList(root: HTMLElement): void {
     const rowFor = (r: RowModel): HTMLElement => {
       liveKeys.add(r.key);
       rowModels.set(r.key, r);
+      const note = isNote(r.item);
       let rowEl = rowEls.get(r.key);
       if (!rowEl) {
-        rowEl = createRow(r);
+        rowEl = note ? createNoteRow(r.item) : createRow(r);
+        rowEl.dataset.key = r.key;
         rowEls.set(r.key, rowEl);
       }
       if (edit?.key !== r.key) {
-        const sig = rowSignature(r, now);
+        const sig = note ? noteSignature(r.item) : rowSignature(r, now);
         if (rowSigs.get(r.key) !== sig) {
-          fillRow(rowEl, r, now);
+          if (note) {
+            fillNoteRow(rowEl, r.item);
+            applyMarker(rowEl, r);
+          } else fillRow(rowEl, r, now);
           rowSigs.set(r.key, sig);
         } else {
           applyMarker(rowEl, r);
@@ -517,7 +560,7 @@ export function mountList(root: HTMLElement): void {
     }
 
     const onDay = mode === "myday";
-    const loaded = onDay ? day !== null : view !== null;
+    const loaded = onDay ? day !== null : mode === "notes" ? notes !== null : view !== null;
     empty.hidden = onDay || !loaded || query !== "" || hasOpenItems();
     noMatch.hidden = !loaded || query === "" || models.length > 0;
     dayClear.hidden = !onDay || !loaded || query !== "" || models.length > 0;
@@ -576,26 +619,33 @@ export function mountList(root: HTMLElement): void {
     mode = next;
     const onDay = next === "myday";
     content.classList.toggle("is-myday", onDay);
-    modeListBtn.setAttribute("aria-pressed", String(!onDay));
-    modeDayBtn.setAttribute("aria-pressed", String(onDay));
+    content.classList.toggle("is-notes", next === "notes");
+    const btns = { list: modeListBtn, myday: modeDayBtn, notes: modeNotesBtn };
+    for (const [m, b] of Object.entries(btns)) b.setAttribute("aria-pressed", String(m === next));
     dayHead.hidden = timeline.hidden = !onDay;
+    notesBar.hidden = next !== "notes";
     timelineSig = "";
     selectedKey = null;
     selectedIndex = 0;
+    renderEmpty();
     render();
     scroll.scrollTop = 0;
     if (lost) {
       const first = visibleRows()[0];
       if (first) select(first, false);
-      else (onDay ? modeDayBtn : modeListBtn).focus({ preventScroll: true });
+      else btns[next].focus({ preventScroll: true });
     }
   }
 
   async function switchMode(next: ListMode): Promise<void> {
-    if (!(await settleEdit())) return;
-    if (next === mode) return;
-    setMode(next, true);
-    void refresh();
+    const ok = await settleEdit();
+    if (ok && next !== mode) {
+      setMode(next, true);
+      void refresh();
+    }
+    // A note to open waits only for Notes: a switch that did not land
+    // there (a failed save, or another view) drops it.
+    if (mode !== "notes") noteFocus = null;
   }
 
   /** Keeps the selection on the same row, the same item, or the same index. */
@@ -667,6 +717,7 @@ export function mountList(root: HTMLElement): void {
   async function refresh(): Promise<void> {
     const my = ++fetchSeq;
     const dayFetch = mode === "myday" ? fetchDay() : Promise.resolve(null);
+    const notesFetch = mode === "notes" || (mode === "list" && query !== "") ? fetchNotes() : Promise.resolve(null);
     let v: View;
     try {
       v = normalize(await api.view());
@@ -677,9 +728,11 @@ export function mountList(root: HTMLElement): void {
       v = normalize(null);
     }
     const d = await dayFetch;
+    const n = await notesFetch;
     if (my !== fetchSeq) return;
     nextView = v;
     if (d) nextDay = d;
+    if (n) nextNotes = n;
     applyIfIdle();
   }
 
@@ -689,6 +742,15 @@ export function mountList(root: HTMLElement): void {
       return await api.myDay();
     } catch {
       return null;
+    }
+  }
+
+  /** The note groups, or null on an error (what is held stays; empty on the first load). */
+  async function fetchNotes(): Promise<NoteGroup[] | null> {
+    try {
+      return await api.notes();
+    } catch {
+      return notes === null ? [] : null;
     }
   }
 
@@ -707,7 +769,13 @@ export function mountList(root: HTMLElement): void {
       day = nextDay;
       nextDay = null;
     }
+    const gotNotes = nextNotes !== null;
+    if (nextNotes) {
+      notes = nextNotes;
+      nextNotes = null;
+    }
     render(!first);
+    if (gotNotes && noteFocus && mode === "notes") openNoteFocus();
     if (first) {
       cascade();
       void consumeFocus();
@@ -772,6 +840,10 @@ export function mountList(root: HTMLElement): void {
       void switchMode("myday");
       return;
     }
+    if (id.startsWith(NOTE_FOCUS)) {
+      focusNote(id.slice(NOTE_FOCUS.length));
+      return;
+    }
     // A meeting card's Open: the task, with its panel and (live) transcript.
     if (id.startsWith(TRANSCRIPT_FOCUS)) {
       const itemId = id.slice(TRANSCRIPT_FOCUS.length);
@@ -779,7 +851,7 @@ export function mountList(root: HTMLElement): void {
         showItem(itemId);
         void openDetails(findRow(itemId)).then(async () => (await loadPanel()).openTranscript(itemId));
       };
-      if (mode === "myday") {
+      if (mode !== "list") {
         void settleEdit().then((ok) => {
           if (!ok) return;
           setMode("list", true);
@@ -789,8 +861,8 @@ export function mountList(root: HTMLElement): void {
       return;
     }
     // Opened for an item (an alert's Open): show it in the list, once an
-    // open edit is settled (its My day row is about to go).
-    if (mode === "myday") {
+    // open edit is settled (its My day or Notes row is about to go).
+    if (mode !== "list") {
       void settleEdit().then((ok) => {
         if (!ok) return;
         setMode("list", true);
@@ -799,6 +871,23 @@ export function mountList(root: HTMLElement): void {
       return;
     }
     showItem(id);
+  }
+
+  /** Opened for a note (the capture box's Ctrl+Enter): Notes, that row selected, its panel open. */
+  function focusNote(id: string): void {
+    noteFocus = id;
+    if (mode !== "notes") void switchMode("notes"); // fetches; applyIfIdle opens it
+    else if ((notes ?? []).some((g) => g.notes.some((n) => n.id === id))) openNoteFocus();
+    else void refresh(); // just captured: not fetched yet
+  }
+
+  function openNoteFocus(): void {
+    const id = noteFocus;
+    noteFocus = null;
+    if (!id) return;
+    showItem(id);
+    const row = findRow(id);
+    if (row) void openDetails(row);
   }
 
   function showItem(id: string): void {
@@ -850,9 +939,11 @@ export function mountList(root: HTMLElement): void {
     toastRun = null;
   }
 
+  let toastMs = TOAST_MS;
+
   function armToast(): void {
     window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(hideToast, TOAST_MS);
+    toastTimer = window.setTimeout(hideToast, toastMs);
     runToastBar(true);
   }
 
@@ -862,7 +953,8 @@ export function mountList(root: HTMLElement): void {
     runToastBar(false);
   }
 
-  function showToast(message: string, action?: { label: string; run: () => void }): void {
+  function showToast(message: string, action?: { label: string; run: () => void }, ms = TOAST_MS): void {
+    toastMs = ms;
     toastText.textContent = message;
     toastAction.hidden = toastSep.hidden = !action;
     toastAction.textContent = action?.label ?? "";
@@ -897,7 +989,7 @@ export function mountList(root: HTMLElement): void {
   async function toggleDone(row: HTMLElement): Promise<void> {
     if (!(await settleEdit())) return;
     const m = modelOf(row);
-    if (!m) return;
+    if (!m || isNote(m.item)) return;
     const it = m.item;
     if (isDone(it)) {
       selectIdAfterRefresh = it.id;
@@ -977,10 +1069,46 @@ export function mountList(root: HTMLElement): void {
     api.snooze(m.item.id, preset).catch(fail);
   }
 
+  /** Copies a note row's first code block (else its body, else its title); "Copied" for 1.5 s. */
+  function copyNote(row: HTMLElement): void {
+    const m = modelOf(row);
+    if (!m || !isNote(m.item)) return;
+    navigator.clipboard
+      .writeText(copyText(m.item))
+      .then(() => showToast("Copied", undefined, COPY_TOAST_MS))
+      .catch(fail);
+  }
+
+  /** "+ New note" and n: an "Untitled note" (tagged with the #tag searched for), opened with its title selected. */
+  async function newNote(): Promise<void> {
+    if (!(await settleEdit())) return;
+    let it: Item;
+    try {
+      it = await api.captureNote(newNoteTitle(query), "");
+    } catch (err) {
+      fail(err);
+      return;
+    }
+    selectIdAfterRefresh = it.id;
+    void refresh();
+    const mod = await loadPanel();
+    await mod.openPanel(it.id, "title");
+    const title = mod.panelTitle();
+    if (title instanceof HTMLInputElement && mod.panelItemId() === it.id) title.select();
+  }
+
   function menuItems(row: HTMLElement, snoozeOnly: boolean): MenuItem[] {
     const m = modelOf(row);
     if (!m) return [];
     const it = m.item;
+    if (isNote(it)) {
+      if (snoozeOnly) return [];
+      return [
+        { label: "Copy", icon: "copy", run: () => copyNote(row) },
+        { label: "Open", icon: "preview", run: () => void openDetails(row) },
+        { label: "Delete", icon: "trash", danger: true, run: () => void remove(row) },
+      ];
+    }
     const items: MenuItem[] = [];
     // An open reply snoozes with or without a due time (its nudges wait).
     if ((isReminder(it) || isOpenReply(it)) && !isDone(it)) {
@@ -1285,6 +1413,9 @@ export function mountList(root: HTMLElement): void {
     if (t.closest(".row-check")) {
       select(row, false);
       void toggleDone(row);
+    } else if (t.closest(".row-copy")) {
+      select(row, false);
+      copyNote(row);
     } else if (t.closest(".row-more")) {
       void showMenu(row);
     } else {
@@ -1312,13 +1443,18 @@ export function mountList(root: HTMLElement): void {
   });
 
   search.addEventListener("input", () => {
+    const was = query;
     query = search.value.trim();
     render();
+    // A List search also lists notes: fetch them fresh as it starts.
+    if (mode === "list" && was === "" && query !== "") scheduleRefresh();
   });
 
   settingsBtn.addEventListener("click", () => void api.openSettings().catch(() => {}));
   modeListBtn.addEventListener("click", () => void switchMode("list"));
   modeDayBtn.addEventListener("click", () => void switchMode("myday"));
+  modeNotesBtn.addEventListener("click", () => void switchMode("notes"));
+  root.querySelector<HTMLButtonElement>("#notes-new")!.addEventListener("click", () => void newNote());
 
   document.addEventListener("keydown", (e) => {
     if (e.isComposing || isMenuOpen()) return;
@@ -1333,6 +1469,11 @@ export function mountList(root: HTMLElement): void {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "d") {
       e.preventDefault();
       void switchMode(mode === "myday" ? "list" : "myday");
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "e") {
+      e.preventDefault();
+      void switchMode(mode === "notes" ? "list" : "notes");
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1370,6 +1511,12 @@ export function mountList(root: HTMLElement): void {
         e.preventDefault();
         search.focus();
         search.select();
+        return;
+      case "n":
+      case "N":
+        if (mode !== "notes") break;
+        e.preventDefault();
+        void newNote();
         return;
       case "ArrowDown":
         e.preventDefault();
@@ -1409,6 +1556,7 @@ export function mountList(root: HTMLElement): void {
     // Space/Enter belong to the focused button; with focus in the timeline
     // the row keys would act on a row out of sight.
     if (onButton || !row || (t instanceof Element && timeline.contains(t))) return;
+    const onNote = row.dataset.kind === "note";
     switch (e.key) {
       case " ":
         e.preventDefault();
@@ -1416,7 +1564,13 @@ export function mountList(root: HTMLElement): void {
         return;
       case "Enter":
         e.preventDefault();
-        void openDetails(row, "title");
+        void openDetails(row, onNote ? undefined : "title"); // a note opens to be read
+        return;
+      case "c":
+      case "C":
+        if (!onNote) return;
+        e.preventDefault();
+        copyNote(row);
         return;
       case "F2":
         e.preventDefault();
@@ -1424,6 +1578,7 @@ export function mountList(root: HTMLElement): void {
         return;
       case "s":
       case "S":
+        if (onNote) return; // a note never snoozes
         e.preventDefault();
         void showMenu(row, true);
         return;
@@ -1496,7 +1651,10 @@ export function mountList(root: HTMLElement): void {
       // defaults
     }
     if (focus === MY_DAY_FOCUS || (focus === "" && myDayMorning && shouldOpenMyDay(new Date(), workDays))) setMode("myday");
-    else if (focus) focusAfterLoad = focus;
+    else if (focus) {
+      if (focus.startsWith(NOTE_FOCUS)) setMode("notes");
+      focusAfterLoad = focus;
+    }
     await refresh();
   }
 

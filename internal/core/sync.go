@@ -49,7 +49,7 @@ func validRemoteItem(it model.Item) error {
 	if !attachmentIDRe.MatchString(it.ID) {
 		return errors.New("bad id")
 	}
-	if it.Kind != model.KindTodo && it.Kind != model.KindReminder {
+	if it.Kind != model.KindTodo && it.Kind != model.KindReminder && it.Kind != model.KindNote {
 		return fmt.Errorf("bad kind %q", it.Kind)
 	}
 	switch it.Status {
@@ -63,7 +63,19 @@ func validRemoteItem(it model.Item) error {
 	if len(it.Tags) == 0 {
 		return errors.New("no tags")
 	}
-	if (it.Kind == model.KindReminder) != (it.DueAt != nil) {
+	if it.Kind == model.KindNote {
+		if it.DueAt != nil || it.RRule != "" {
+			return errors.New("note has a due time")
+		}
+		// A note carries no task state: it is never done, snoozed, owed
+		// or found in email, and has no priority or alerts.
+		if it.Status == model.StatusDone || it.SnoozeUntil != nil || len(it.LeadTimes) > 0 {
+			return errors.New("note has task state")
+		}
+		if it.Priority != "" || it.Reply || it.MailKey != "" {
+			return errors.New("note has task fields")
+		}
+	} else if (it.Kind == model.KindReminder) != (it.DueAt != nil) {
 		return errors.New("due time does not match kind")
 	}
 	if it.TZ != "" {

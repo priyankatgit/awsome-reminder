@@ -13,7 +13,7 @@ import { api, errorText, events, on, type Item, type SnoozePreset } from "../api
 import { el, motionMs } from "../dom";
 import { canAnimate, easing } from "../motion";
 import { icons } from "../icons";
-import { agoLabel, isDone, isOpenReply, isReminder } from "../item-row";
+import { agoLabel, isDone, isNote, isOpenReply, isReminder } from "../item-row";
 import { closeMenu, openMenu } from "../menu";
 import { createAutosaver, type Autosaver } from "./autosave";
 import { mountEditor } from "./editor";
@@ -282,12 +282,14 @@ function fill(force: boolean, own?: Field): void {
   if (force || own === due || !isBusy(due)) due.fill(it, force || own === due); // due.fill skips a focused input itself
   if (free(repeat, repeat.root)) repeat.fill(it);
   if (free(tags)) tags.fill(it);
-  owedTo.root.hidden = source.root.hidden = !it.reply;
+  const note = isNote(it);
+  priority.root.hidden = due.root.hidden = repeat.root.hidden = note; // a note is not a task
+  owedTo.root.hidden = source.root.hidden = !it.reply || note;
   if (force || own === owedTo || !isBusy(owedTo)) owedTo.fill(it, force || own === owedTo); // fill skips a focused input itself
   source.fill(it);
   mail.fill(it);
   summary.show(it);
-  if (force || (!isEditing(descriptionHost) && descriptionSaver.status() !== "saving")) editor.fill(it.description ?? "", force);
+  if (force || (!isEditing(descriptionHost) && descriptionSaver.status() !== "saving")) editor.fill(it.description ?? "", force, note);
 
   const now = new Date();
   const edited = new Date(it.updatedAt);
@@ -297,8 +299,9 @@ function fill(force: boolean, own?: Field): void {
   const done = isDone(it);
   doneBtn.className = done ? "btn btn-ghost" : "btn btn-primary";
   doneBtn.innerHTML = done ? "<span>Reopen</span>" : `${icons.check}<span>${isOpenReply(it) ? "Replied" : "Mark done"}</span>`;
-  snoozeBtn.hidden = !(isReminder(it) || isOpenReply(it)) || done; // plain to-dos have nothing to snooze; replies have nudges
-  dropBtn.hidden = !isOpenReply(it);
+  doneBtn.hidden = note;
+  snoozeBtn.hidden = note || !(isReminder(it) || isOpenReply(it)) || done; // plain to-dos have nothing to snooze; replies have nudges
+  dropBtn.hidden = note || !isOpenReply(it);
 }
 
 function clearErrors(): void {

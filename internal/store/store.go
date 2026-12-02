@@ -269,7 +269,12 @@ func (s *Store) list(query string, args ...any) ([]model.Item, error) {
 
 // ListOpen returns all open items, oldest first (by creation, then ID).
 func (s *Store) ListOpen() ([]model.Item, error) {
-	return s.list(`SELECT ` + itemCols + ` FROM items WHERE status='open' ORDER BY created_at, id`)
+	return s.list(`SELECT ` + itemCols + ` FROM items WHERE status='open' AND kind!='note' ORDER BY created_at, id`)
+}
+
+// ListNotes returns the open notes, oldest first (by creation, then ID).
+func (s *Store) ListNotes() ([]model.Item, error) {
+	return s.list(`SELECT ` + itemCols + ` FROM items WHERE status='open' AND kind='note' ORDER BY created_at, id`)
 }
 
 // FindByMailKey returns the item for an email, in any status, or

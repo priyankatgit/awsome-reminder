@@ -208,6 +208,55 @@ html[data-backdrop="solid"] .capture {
   display: none;
 }
 
+/* Note mode (quick notes): the body under the input, from the clipboard or a paste. */
+.cap-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0 var(--space-4) var(--space-2);
+}
+
+.cap-body[hidden] {
+  display: none;
+}
+
+.cap-body-lines {
+  margin: 0;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  line-height: var(--line-small);
+  white-space: pre;
+  text-overflow: ellipsis;
+}
+
+.cap-body-lines.is-off {
+  text-decoration: line-through;
+}
+
+.cap-body-hint {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+  line-height: var(--line-small);
+}
+
+.cap-body-hint kbd {
+  margin: 0 var(--space-1);
+}
+
+.cap-body-hint .keycap-plus {
+  margin: 0;
+}
+
+/* A note has no priority. */
+.capture[data-note] .cap-prio {
+  display: none;
+}
+
 .cap-picker-label {
   color: var(--fg-muted);
   font-size: var(--text-small);
@@ -299,6 +348,13 @@ html[data-backdrop="solid"] .capture {
 .chip-time {
   background: var(--time-chip-bg);
   color: var(--time-chip-fg);
+}
+
+/* The capture preview's kind for a note: line. */
+.chip-note {
+  background: var(--muted);
+  color: var(--fg);
+  font-weight: var(--weight-medium);
 }
 
 .chip-tag[data-hue="inbox"] { background: var(--tag-inbox-bg); color: var(--tag-inbox-fg); }
@@ -4086,4 +4142,93 @@ html[data-backdrop="solid"] .alert-app {
 /* Settings › Meetings: elements toggled with [hidden] (".btn" sets display). */
 .settings-meetings [hidden] {
   display: none;
+}
+
+/* ---------- Notes view (list window, Ctrl+E) ----------
+   Note rows are list rows: a file-text icon where a task has its checkbox,
+   the title, a one-line excerpt in --fg-muted (code in mono), then Copy and
+   ⋯, both revealed like the ⋯ button. Colours are existing pairs only. */
+
+.notes-bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 var(--space-1) var(--space-2);
+}
+
+.notes-bar[hidden] {
+  display: none;
+}
+
+.row-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--check-hit);
+  height: var(--check-hit);
+  color: var(--fg-muted);
+}
+
+.row-icon .icon {
+  width: var(--check-size);
+  height: var(--check-size);
+}
+
+.row[data-kind="note"] .row-text {
+  flex: 0 1 auto;
+  white-space: nowrap;
+}
+
+/* The cap leaves room for the excerpt; a note without one keeps the width. */
+.row[data-kind="note"] .row-main:has(.row-excerpt) .row-text {
+  max-width: var(--note-title-max);
+}
+
+.row-excerpt {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-left: var(--space-3);
+  overflow: hidden;
+  color: var(--fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-excerpt.is-code {
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  line-height: var(--line-small);
+}
+
+.row-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-hover), background-color var(--dur-hover);
+}
+
+.row:hover .row-copy,
+.row.is-selected .row-copy,
+.row.has-menu .row-copy,
+.row:focus-within .row-copy {
+  opacity: 1;
+}
+
+.row-copy:hover {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.list-empty-text code {
+  font-family: var(--font-mono);
 }

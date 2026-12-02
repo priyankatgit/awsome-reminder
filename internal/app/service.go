@@ -121,6 +121,15 @@ func (s *Service) WithDue(input string, due time.Time) string {
 // Capture stores a new item parsed from input.
 func (s *Service) Capture(input string) (model.Item, error) { return s.d.Core.Capture(input) }
 
+// CaptureNote stores a new note from input (with or without "note:") and an
+// optional body.
+func (s *Service) CaptureNote(input, body string) (model.Item, error) {
+	return s.d.Core.CaptureNote(input, body)
+}
+
+// Notes returns the open notes grouped by tag.
+func (s *Service) Notes() ([]core.NoteGroup, error) { return s.d.Core.Notes() }
+
 // CaptureReply stores a new reply owed, parsed from input like Capture, with
 // who it is owed to, where it came from and the quoted message from m.
 func (s *Service) CaptureReply(input string, m reply.Meta) (model.Item, error) {

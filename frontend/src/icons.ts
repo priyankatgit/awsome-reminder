@@ -21,6 +21,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileText,
   FolderOpen,
   Handshake,
   Heading2,
@@ -34,6 +35,7 @@ import {
   Mail,
   MessageSquareOff,
   Mic,
+  NotebookPen,
   Pencil,
   Plus,
   RefreshCw,
@@ -139,6 +141,9 @@ export const icons = {
   external: render(ExternalLink as IconNode),
   tag: render(Tag as IconNode),
   userX: render(UserX as IconNode),
+  // Quick notes
+  notebookPen: render(NotebookPen as IconNode),
+  fileText: render(FileText as IconNode),
 } as const;
 
 export type IconName = keyof typeof icons;

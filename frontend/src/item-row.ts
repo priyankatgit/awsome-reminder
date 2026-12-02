@@ -52,6 +52,11 @@ export function isReminder(it: Item): boolean {
   return it.kind === "reminder" && it.dueAt !== null;
 }
 
+/** Whether it is a quick note (a reference note, never a task). */
+export function isNote(it: Item): boolean {
+  return it.kind === "note";
+}
+
 /** Whether it is a reply still owed (listed under "Waiting on you"). */
 export function isOpenReply(it: Item): boolean {
   return !!it.reply && !isDone(it);

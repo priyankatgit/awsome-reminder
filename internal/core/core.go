@@ -114,6 +114,9 @@ func kindFor(due *time.Time) model.Kind {
 
 // Preview parses input without saving anything.
 func (c *Core) Preview(input string) Preview {
+	if rest, ok := NoteLine(input); ok {
+		return notePreview(rest)
+	}
 	r, s, err := c.parse(input)
 	if err != nil {
 		return Preview{Kind: model.KindTodo, Text: input, Tags: []string{inboxTag}, Alerts: []string{}, Warnings: []string{err.Error()}}
@@ -145,6 +148,9 @@ func (c *Core) WithDue(input string, due time.Time) string {
 
 // Capture parses input and stores a new open item.
 func (c *Core) Capture(input string) (model.Item, error) {
+	if _, ok := NoteLine(input); ok {
+		return c.CaptureNote(input, "")
+	}
 	return c.capture(input, nil)
 }
 
@@ -251,7 +257,9 @@ func (c *Core) mutate(id string, fn func(it *model.Item, now time.Time) error) (
 }
 
 // EditText returns the editable one-line form of an item. The implicit
-// inbox tag is left out when it is the only tag; Update adds it back.
+// inbox tag is left out when it is the only tag; Update adds it back. A
+// note is its title and #tags as they are: Update reads no dates in a note,
+// so nothing needs quoting.
 func (c *Core) EditText(id string) (string, error) {
 	it, err := c.st.Get(id)
 	if err != nil {
@@ -261,6 +269,13 @@ func (c *Core) EditText(id string) (string, error) {
 	if len(tags) == 1 && tags[0] == inboxTag {
 		tags = nil
 	}
+	if it.Kind == model.KindNote {
+		line := it.Text
+		for _, t := range tags {
+			line += " #" + t
+		}
+		return line, nil
+	}
 	return parser.Render(it.Text, tags, it.DueAt, it.RRule, it.Priority, c.itemLoc(it)), nil
 }
 
@@ -268,6 +283,9 @@ func (c *Core) EditText(id string) (string, error) {
 // and Status are kept; any snooze is cleared. An open item left without a
 // rule drops the DoneAt it kept from being marked done while recurring.
 func (c *Core) Update(id, input string) (model.Item, error) {
+	if cur, err := c.st.Get(id); err == nil && cur.Kind == model.KindNote {
+		return c.updateNote(id, input)
+	}
 	r, _, err := c.parse(input)
 	if err != nil {
 		return model.Item{}, err
@@ -276,6 +294,9 @@ func (c *Core) Update(id, input string) (model.Item, error) {
 		return model.Item{}, ErrEmpty
 	}
 	return c.mutate(id, func(it *model.Item, _ time.Time) error {
+		if it.Kind == model.KindNote {
+			return ErrNotATask // turned into a note since the check above
+		}
 		it.Kind, it.Text, it.Tags = kindFor(r.DueAt), r.Text, withInbox(r.Tags)
 		it.DueAt, it.RRule, it.SnoozeUntil = r.DueAt, r.RRule, nil
 		it.Priority = r.Priority
@@ -297,6 +318,9 @@ func (c *Core) Done(id string) (model.Item, error) {
 // rather than the overdue one. A zero through is plain Done.
 func (c *Core) DoneThrough(id string, through time.Time) (model.Item, error) {
 	return c.mutate(id, func(it *model.Item, now time.Time) error {
+		if it.Kind == model.KindNote {
+			return ErrNotATask
+		}
 		return c.doneThrough(it, now, through)
 	})
 }
@@ -336,6 +360,9 @@ func (c *Core) doneThrough(it *model.Item, now, through time.Time) error {
 // stale occ, returns false and no error, and changes nothing.
 func (c *Core) DoneOccurrence(id string, occ time.Time) (applied bool, err error) {
 	_, err = c.mutate(id, func(it *model.Item, now time.Time) error {
+		if it.Kind == model.KindNote {
+			return ErrNotATask
+		}
 		if it.Status != model.StatusOpen || !c.liveOccurrence(*it, occ, now) {
 			return errUnchanged
 		}
@@ -423,6 +450,9 @@ func (c *Core) advanceRecurringLocked(now time.Time) ([]string, time.Time, error
 // Reopen marks a done item open again.
 func (c *Core) Reopen(id string) error {
 	_, err := c.mutate(id, func(it *model.Item, _ time.Time) error {
+		if it.Kind == model.KindNote {
+			return ErrNotATask
+		}
 		it.Status, it.DoneAt, it.SnoozeUntil = model.StatusOpen, nil, nil
 		it.ReplyOutcome = ""
 		return nil
@@ -435,6 +465,9 @@ func (c *Core) Reopen(id string) error {
 // recurring.
 func (c *Core) StopRepeating(id string) error {
 	_, err := c.mutate(id, func(it *model.Item, _ time.Time) error {
+		if it.Kind == model.KindNote {
+			return ErrNotATask
+		}
 		it.RRule = ""
 		clearStaleDone(it)
 		return nil
@@ -460,6 +493,9 @@ func (c *Core) Snooze(id, preset string) error {
 		return err
 	}
 	_, err = c.mutate(id, func(it *model.Item, now time.Time) error {
+		if it.Kind == model.KindNote {
+			return ErrNotATask
+		}
 		if it.Kind != model.KindReminder && !openReply(*it) {
 			return errors.New("only reminders and open replies can be snoozed")
 		}

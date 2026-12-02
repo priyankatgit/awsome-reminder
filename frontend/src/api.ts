@@ -1,6 +1,6 @@
 // Thin wrapper over the generated Wails bindings and events, so views never
 // import generated paths directly.
-import { Dialogs, Events, System, Window } from "@wailsio/runtime";
+import { Clipboard, Dialogs, Events, System, Window } from "@wailsio/runtime";
 import "../bindings/events/index.js"; // registers typed event data
 import { AIService, CalendarService, MailService, MeetingService, Service, SetupService, VoiceService } from "../bindings/awesome-reminder/internal/app/index.js";
 import type { Status as GenCalendarStatus } from "../bindings/awesome-reminder/internal/meetwatch/models.js";
@@ -11,7 +11,7 @@ import type { Status as AIStatus } from "../bindings/awesome-reminder/internal/a
 import type { Excluded as MailExcluded, Status as GenMailStatus } from "../bindings/awesome-reminder/internal/mailwatch/models.js";
 import type { Mail as GenMailSettings, MailProject, MailRule } from "../bindings/awesome-reminder/internal/settings/models.js";
 import type { ModelInfo as VoiceModel, Status as VoiceStatus, WakeStatus } from "../bindings/awesome-reminder/internal/voice/models.js";
-import type { Detail, PersonGroup, Preview, TagGroup, View } from "../bindings/awesome-reminder/internal/core/models.js";
+import type { Detail, NoteGroup as GenNoteGroup, PersonGroup, Preview, TagGroup, View } from "../bindings/awesome-reminder/internal/core/models.js";
 import type { Attachment, Item } from "../bindings/awesome-reminder/internal/model/models.js";
 import type { AlertCard as GenAlertCard, DataFolderInfo, FolderOption, PushInfo as GenPushInfo, ReplyPrefill, SetupDone, SetupInfo as GenSetupInfo, Status, SyncInfo } from "../bindings/awesome-reminder/internal/app/models.js";
 import type { Check as SetupCheck, Progress as SetupProgress } from "../bindings/awesome-reminder/internal/datamove/models.js";
@@ -28,6 +28,16 @@ export type SetupInfo = Omit<GenSetupInfo, "options"> & { options: FolderOption[
 
 function setupInfo(i: GenSetupInfo): SetupInfo {
   return { ...i, options: i.options ?? [] };
+}
+
+/**
+ * The open notes carrying one tag (internal/core NoteGroup); notes never null.
+ * A note is an Item whose kind is "note" (model.KindNote in the generated Kind).
+ */
+export type NoteGroup = Omit<GenNoteGroup, "notes"> & { notes: Item[] };
+
+function noteGroups(gs: GenNoteGroup[] | null): NoteGroup[] {
+  return (gs ?? []).map((g) => ({ tag: g.tag, notes: g.notes ?? [] }));
 }
 
 /** A binding call that can be cancelled (Esc while transcribing). */
@@ -220,6 +230,12 @@ export const api = {
   preview: (input: string): Promise<Preview> => Service.Preview(input),
   withDue: (input: string, due: Date): Promise<string> => Service.WithDue(input, due.toISOString()),
   capture: (input: string): Promise<Item> => Service.Capture(input),
+  /** Saves a note from input (with or without "note:"; #tags split off) and a Markdown body ("" for none). */
+  captureNote: (input: string, body: string): Promise<Item> => Service.CaptureNote(input, body),
+  /** Open notes grouped by tag: inbox first, then tag A→Z; notes A→Z by title. */
+  notes: async (): Promise<NoteGroup[]> => noteGroups(await Service.Notes()),
+  /** The system clipboard's text ("" when it holds none). */
+  clipboardText: (): Promise<string> => Clipboard.Text(),
   /** Saves a reply owed: who it is owed to, where it came from, the quoted message. */
   captureReply: (input: string, meta: ReplyMeta): Promise<Item> => Service.CaptureReply(input, meta),
   /** Closes a reply without answering it. */

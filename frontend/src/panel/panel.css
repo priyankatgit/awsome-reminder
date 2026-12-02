@@ -867,3 +867,17 @@ html[data-vt] .panel {
   color: inherit;
   border-radius: 2px;
 }
+
+/* ---------- Copy button on code blocks ---------- */
+
+/* The right padding keeps a long first line clear of the button. */
+.md-preview pre.md-code {
+  position: relative;
+  padding-right: calc(var(--control-height) + var(--space-1));
+}
+
+.md-preview .md-copy {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+}

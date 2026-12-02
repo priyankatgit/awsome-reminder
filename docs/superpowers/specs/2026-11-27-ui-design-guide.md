@@ -171,6 +171,28 @@ Tokens live in `tokens.css` (the "Motion" blocks); JS reads them through `fronte
 - **Waiting on you** is the first section when a reply is open, titled `WAITING ON YOU (n)`. Its rows sit under one subheading per person (oldest group first, "Someone" last). Each reply row carries, in mono at the end of the row, the source and its age: `Teams · 2 h` in `--fg-muted` (source truncated at `--reply-source-max`), with the age in `--time-text` once the reply is older than 24 hours (the words carry it too: "yesterday", "3 days"; the title says "Waiting since ..."). The checkbox's label is "Mark replied". The `⋯` menu adds **No reply needed** and snoozes work without a due time. A closed-as-dropped reply shows "no reply needed" in Done. No new colours: these reuse existing pairs, with contrast figures in `tokens.css`. Open replies are not repeated under tags or Today/Upcoming.
 - Empty state: a centered `inbox` icon, "Nothing here. Press Ctrl+Shift+Space to capture." with the real hotkey shown as keycaps.
 
+## Notes view (Quick notes)
+```
+┌ [⌕ Search /]  [ List | My day | Notes ]                      [⚙] ┐
+│                                                   [+ New note]   │
+│ #INBOX (1)                                                       │
+│  ▤ wifi password office        guest network · ask IT   [⧉] ⋯    │
+│ #PMX (3)                                                         │
+│  ▤ restart queue worker        sudo systemctl restart …  [⧉] ⋯   │
+│  ▤ prod db read replica        psql -h replica-1.pmx …   [⧉] ⋯   │
+│  ▤ release checklist           1. bump version 2. tag…   [⧉] ⋯   │
+└──────────────────────────────────────────────────────────────────┘
+```
+- The header switch is `List | My day | Notes`; Notes has the `notebook-pen` icon, `title="Notes (Ctrl+E)"` and `aria-keyshortcuts="Control+E"`. Ctrl+E toggles Notes and List. The view remembers nothing across launches.
+- Same layout as the List: a section per project (`#PMX (4)`, `#inbox` first, then A to Z), 40 px rows, notes A to Z within a section, a note under every tag it carries. A note row has no checkbox: a 20 px `file-text` icon in `--fg-muted`, the title, then a one-line excerpt of the body's first non-empty line in `--fg-muted` (Markdown stripped, code in mono, ellipsis).
+- **Copy** at the right of the row, revealed on hover and focus like `⋯` and always visible on the selected row. It copies the first fenced code block, else the whole body, else the title, and shows the "Copied" toast for 1.5 s (no Undo). The `⋯` menu holds Copy, Open and Delete.
+- Keys: `↑/↓` move, `Enter` opens the panel, `c` copy, `F2` rename inline, `Del` delete (Undo toast), `/` search, `n` new note (only when nothing is being typed).
+- **+ New note** is a ghost button, right-aligned above the sections. It creates "Untitled note", tagged with the project when the search is exactly one `#tag`, and opens it in the panel with the title selected.
+- Empty state: a centered `file-text` icon, "No notes yet. Type `note:` in the capture box, or press N." with the real capture hotkey as keycaps.
+- Search: in the Notes view it filters on title, body and `#tags`. In the List view an active search adds a final `NOTES (n)` section of the same note rows; with no search the List shows no notes, and My day never does.
+- Capture box: a `note:` line shows a small `Note` chip in place of the due time and kind (no time or priority is parsed). Entering note mode reads the clipboard once; when it holds text under 20 000 characters, a body preview of its first 3 lines in mono `--fg-muted` shows under the input with "Clipboard → body · Alt+V to drop". Alt+V toggles it.
+- Note panel: the same drawer, with Priority, Due, Repeat, Mark done and Snooze hidden. The body opens in Preview when it has content and in Edit when it is empty. Every code block in Preview has a ghost icon button at its top-right (`aria-label="Copy code"`) that copies that block and swaps to a check briefly; task descriptions get it too.
+
 ## Details panel (Phase 1.6)
 ```
 ┌ list ──────────────────────────┬─ panel ──────────────────────────── ✕ ┐

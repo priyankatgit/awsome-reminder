@@ -93,7 +93,7 @@ func TestExporterDebounces(t *testing.T) {
 	e := NewExporter(func() string { return p }, func() (core.View, error) {
 		views.Add(1)
 		return goldenView(), nil
-	}, time.UTC, 30*time.Millisecond)
+	}, nil, time.UTC, 30*time.Millisecond)
 	defer e.Close()
 	e.Trigger()
 	e.Trigger()
@@ -113,7 +113,7 @@ func TestExporterDisabledPath(t *testing.T) {
 	e := NewExporter(func() string { return "" }, func() (core.View, error) {
 		views.Add(1)
 		return core.View{}, nil
-	}, time.UTC, 20*time.Millisecond)
+	}, nil, time.UTC, 20*time.Millisecond)
 	defer e.Close()
 	e.Trigger()
 	time.Sleep(120 * time.Millisecond)
@@ -133,7 +133,7 @@ func TestExporterCloseFlushesPending(t *testing.T) {
 	e := NewExporter(func() string { return p }, func() (core.View, error) {
 		views.Add(1)
 		return core.View{}, nil
-	}, time.UTC, time.Hour)
+	}, nil, time.UTC, time.Hour)
 	e.Trigger()
 	e.Close()
 	if _, err := os.Stat(p); err != nil {
@@ -152,7 +152,7 @@ func TestExporterCloseWithNothingPending(t *testing.T) {
 	e := NewExporter(func() string { return p }, func() (core.View, error) {
 		views.Add(1)
 		return core.View{}, nil
-	}, time.UTC, 20*time.Millisecond)
+	}, nil, time.UTC, 20*time.Millisecond)
 	e.Close()
 	if _, err := os.Stat(p); err == nil || views.Load() != 0 {
 		t.Fatal("Close wrote with nothing pending")
@@ -163,7 +163,7 @@ func TestExporterCloseWithNothingPending(t *testing.T) {
 	e2 := NewExporter(func() string { return p2 }, func() (core.View, error) {
 		views.Add(1)
 		return core.View{}, nil
-	}, time.UTC, 10*time.Millisecond)
+	}, nil, time.UTC, 10*time.Millisecond)
 	e2.Trigger()
 	deadline := time.Now().Add(2 * time.Second)
 	for views.Load() == 0 && time.Now().Before(deadline) {
@@ -172,5 +172,59 @@ func TestExporterCloseWithNothingPending(t *testing.T) {
 	e2.Close()
 	if n := views.Load(); n != 1 {
 		t.Fatalf("view calls = %d, want 1", n)
+	}
+}
+
+func goldenNotes() []core.NoteGroup {
+	restart := model.Item{Text: "restart worker", Tags: []string{"pmx"}, Description: "```\nsystemctl restart worker\n```\n"}
+	idea := model.Item{Text: "idea", Tags: []string{"inbox"}}
+	return []core.NoteGroup{
+		{Tag: "inbox", Notes: []model.Item{idea}},
+		{Tag: "pmx", Notes: []model.Item{restart}},
+	}
+}
+
+func TestNotesMarkdownGolden(t *testing.T) {
+	got := NotesMarkdown(goldenNotes())
+	want, err := os.ReadFile("testdata/notes_golden.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(want) {
+		t.Fatalf("mismatch\n--- got ---\n%q\n--- want ---\n%q", got, want)
+	}
+}
+
+func TestExporterWritesNotes(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "todo.md")
+	e := NewExporter(func() string { return p }, func() (core.View, error) { return goldenView(), nil },
+		func() ([]core.NoteGroup, error) { return goldenNotes(), nil }, time.UTC, time.Hour)
+	e.Trigger()
+	e.Close()
+	if _, err := os.Stat(p); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "notes.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != string(NotesMarkdown(goldenNotes())) {
+		t.Fatalf("notes.md = %q", b)
+	}
+}
+
+func TestExporterNoNotesLeavesFileAlone(t *testing.T) {
+	dir := t.TempDir()
+	np := filepath.Join(dir, "notes.md")
+	if err := os.WriteFile(np, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e := NewExporter(func() string { return filepath.Join(dir, "todo.md") }, func() (core.View, error) { return core.View{}, nil },
+		func() ([]core.NoteGroup, error) { return []core.NoteGroup{}, nil }, time.UTC, time.Hour)
+	e.Trigger()
+	e.Close()
+	if b, _ := os.ReadFile(np); string(b) != "keep" {
+		t.Fatalf("notes.md = %q", b)
 	}
 }

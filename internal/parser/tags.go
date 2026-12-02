@@ -30,3 +30,24 @@ func extractTags(toks []token) ([]token, []string) {
 	}
 	return rest, tags
 }
+
+// SplitTags separates #tags from the rest of input, without parsing dates or
+// priority: a note title is plain text. The input is split on whitespace
+// only, so quotes stay in the text (the task tokenizer would strip them).
+// The text has its whitespace collapsed; tags are as extractTags returns
+// them.
+func SplitTags(input string) (text string, tags []string) {
+	fields := strings.Fields(input)
+	ftoks := make([]token, len(fields))
+	for i, f := range fields {
+		ftoks[i] = token{Text: f}
+	}
+	toks, tags := extractTags(ftoks)
+	words := make([]string, 0, len(toks))
+	for _, t := range toks {
+		if t.Text != "" {
+			words = append(words, t.Text)
+		}
+	}
+	return strings.Join(words, " "), tags
+}
