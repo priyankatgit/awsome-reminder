@@ -184,7 +184,8 @@ func findMarker(s sentence) (marker, bool) {
 			n = 3
 		case (w == "i" && s.at(i+1) == "am" || w == "we" && s.at(i+1) == "are") && s.at(i+2) == "going" && s.at(i+3) == "to":
 			n = 4
-		case w == "let" && (s.at(i+1) == "me" || s.at(i+1) == "us"):
+		// "lets me" is a common slip for "let me" in quick replies.
+		case (w == "let" || w == "lets") && (s.at(i+1) == "me" || s.at(i+1) == "us"):
 			n, needAction = 2, true
 		case w == "will" || w == "shall":
 			prev := s.at(i - 1)

@@ -13,7 +13,7 @@ type fixture struct {
 	miss bool
 }
 
-// Known misses (2 of 73):
+// Known misses (2 of 75):
 //   - "It will be ready by Friday." is the user's promise in practice, but
 //     its subject is "it", not "I/we"; the rules only take first-person
 //     commitments, by design (precision over recall). The model can catch it.
@@ -57,6 +57,9 @@ var fixtures = []fixture{
 	{text: "Will get back once I hear from the vendor.", promise: true},
 	{text: "I will raise a ticket with the hosting provider.", promise: true},
 	{text: "Let me find out and get back to you.", promise: true},
+	// "lets me" is a common slip for "let me" in quick replies.
+	{text: "ok lets me check and provide more detail on that.", promise: true},
+	{text: "Lets me check with the team and revert by Friday.", promise: true, phrase: "by Friday"},
 
 	// Polite filler.
 	{text: "Will do."},
