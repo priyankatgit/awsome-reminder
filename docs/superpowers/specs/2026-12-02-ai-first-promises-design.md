@@ -89,3 +89,23 @@ A second, hidden defect: the model check runs inside the Outlook poll. The poll 
 
 - Whether the worker is triggered by a channel or a direct `go` call guarded by an atomic flag.
 - The exact greeting and sign-off regexes, within the lists above.
+
+## As built
+
+What shipped differs from the design above in these points (commits 19a13ba to 1bc999e on `claude/quick-notes-642b2d`):
+
+- **Manual check:** the check described under Testing is **PR7** in `docs/manual-test-checklist.md`, because PR1 already existed in that section. PR1 now says that with AI on, the first-scan card comes after the worker finishes.
+- **Sign-offs:** the list also has "many thanks", "thanks again", "thanks in advance" and "best wishes". A sign-off line starts the signature when something the user wrote comes before it, or when it ends in a comma ("Many thanks," then the name). A "Thanks!" before any text opens the email: it is dropped, not cut at.
+- **Greetings:** besides hi/hello/dear/hey (up to 5 words), a name alone ("Ana,", 1 to 3 capitalised words and a comma) and "Good morning/afternoon/evening …," (up to 6 words) are greetings.
+- **Rule candidates always reach the model.** They come from the whole `StripQuoted` text, as `Detect` reads it, even when they hold a phone number or sit after a sign-off. So with AI on, the model never sees fewer sentences than the rules found.
+- **The contact filter works per sentence** (after `Sentences`); greetings are dropped per line. A phone number is a run of 7 or more digits in groups (spaces, dashes, dots or parentheses between them), with no letter glued to it, after dates (`\d{1,4}[-./]\d{1,2}[-./]\d{2,4}`) are taken out. So "15-12-2026", "2026-12-15" and "INC0012345" reach the model, and "(M) 960.1400.227" does not.
+- **The worker shows the card:** a run that created quiet promises calls `OnPromises(n)`. A promise is quiet when its job is a catch-up, or when the run started with more than 3 jobs (the poll's burst rule).
+- **Followed-up jobs are dropped:** when a later email appears in a queued email's conversation, the poll marks the queued email read and removes it from the queue. It never becomes a promise.
+- **Trigger:** `Run` starts the worker after **every** poll while the queue is non-empty, whatever the poll's result (Outlook closed included). That is also how a model failure is retried and how the queue is picked up at start-up. `Run` waits for the worker before returning.
+- **Try counter:** each job keeps `tries` (in its JSON, so it survives a restart). A model failure while the watcher runs adds one and stops the run. At 3 tries, or on a failure for an email over a working day old, the rules decide the job (`mailwatch: promise queue: model failed 3 times, decided by rules`) and the run goes on to the next job.
+- **"You wrote to <Name> since" with the queue:**
+  - A poll notes on each queued job the latest later email it read to the same person in another conversation (`wroteSince` in the job).
+  - When the worker creates the promise, it applies that note. It also looks at the jobs still queued and the jobs decided earlier in its run. For those it runs the delivery check (at most 2 per promise, 3-minute timeout) and closes the promise as Replied when the model says the email delivers. Otherwise it notes the latest one.
+  - A promise created over the 50-job cap (inside the poll) only gets the note.
+- **Delivery check in the poll:** it is skipped while the worker is on the model (an atomic flag around the worker's model calls), because llama-server serves one request at a time. The note is made instead. The check also gets its own context, which ends 3 s before the poll's deadline, so a slow model never fails the poll.
+- **Counting:** a job counts as decided only once its decision is stored.
