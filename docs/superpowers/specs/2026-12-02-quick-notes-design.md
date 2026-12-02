@@ -51,7 +51,7 @@ So: a place for things the user **looks up**, not things they **do**. A deploy c
 
 ### Core
 
-- `Core.CaptureNote(title, body string, tags []string) (Item, error)`: title is required (`ErrEmpty` otherwise), tags normalised like `SetTags`, and the body is stored as the description.
+- `Core.CaptureNote(input, body string) (Item, error)`: input is the capture line with or without `note:`. Its #tags are split off (tags only, no date or priority parsing) and the rest is the title, which is required (`ErrEmpty` otherwise). The body is stored as the description. `Core.Capture` routes a `note:` line here with an empty body, so staged rows that are notes work too.
 - `Core.Notes() ([]NoteGroup, error)`: open notes grouped by tag, each note under every tag it carries (the same rule the List uses), `#inbox` first and then A→Z, notes within a group by title A→Z (case-insensitive), ties by creation. *My call:* a reference list should stay where your eye remembers it, so it is alphabetical rather than by recency.
 - Done, DoneThrough, DoneOccurrence, Snooze, StopRepeating, Reopen, **SetDue, SetRepeat and SetPriority** refuse a note (`ErrNotATask`). `SetDue` matters most: it sets `Kind = kindFor(d)` and would silently turn a note into a task. Edits go through the existing title/tags/description setters. `Update` (the re-parse used by inline edit) on a note re-parses **only #tags** out of the line, never a time or priority.
 - Delete and Undelete work as they do for items (soft delete, so the list's Undo toast works).
