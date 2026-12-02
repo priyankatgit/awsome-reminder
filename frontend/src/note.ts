@@ -36,10 +36,16 @@ export function clipBody(text: string | null | undefined): string | null {
   return wrapBody(text);
 }
 
-/** The content of the first fenced block, without the fences; null when there is none. */
+/**
+ * The content of the first fenced block, without the fences; null when there
+ * is none or it is empty. The closing fence is a line starting with ```, so a
+ * ``` inside a code line doesn't end the block.
+ */
 export function firstCode(md: string): string | null {
-  const m = /^[ \t]*```[^\n]*\n([\s\S]*?)\n?[ \t]*```/m.exec(md.replace(/\r\n?/g, "\n"));
-  return m ? m[1] : null;
+  const m = /^[ \t]*```[^\n]*\n([\s\S]*?)^[ \t]*```/m.exec(md.replace(/\r\n?/g, "\n"));
+  if (!m) return null;
+  const code = m[1].replace(/\n$/, "");
+  return code.trim() === "" ? null : code;
 }
 
 /** What Copy copies: the first code block, else the whole body, else the title. */

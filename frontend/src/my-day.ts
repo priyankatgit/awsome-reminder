@@ -10,7 +10,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
 /** The view the list window shows. */
-export type ListMode = "list" | "myday";
+export type ListMode = "list" | "myday" | "notes";
 
 /** The focus ID that opens the list on My day (internal/app MyDayFocus). */
 export const MY_DAY_FOCUS = "myday";

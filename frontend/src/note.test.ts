@@ -63,6 +63,15 @@ describe("firstCode", () => {
   it("is null without a fence", () => {
     expect(firstCode("just prose")).toBeNull();
   });
+
+  it("closes only on a line that starts with a fence", () => {
+    expect(firstCode("```\necho ```x\nmore\n```")).toBe("echo ```x\nmore");
+  });
+
+  it("is null for an empty block", () => {
+    expect(firstCode("```\n```")).toBeNull();
+    expect(firstCode("```sh\n  \n```")).toBeNull();
+  });
 });
 
 describe("copyText", () => {
@@ -73,6 +82,10 @@ describe("copyText", () => {
   it("falls back to the description, then the title", () => {
     expect(copyText(item("t", "  plain words \n"))).toBe("plain words");
     expect(copyText(item("the title", ""))).toBe("the title");
+  });
+
+  it("falls back to the description when the block is empty", () => {
+    expect(copyText(item("t", "run it\n```\n```"))).toBe("run it\n```\n```");
   });
 });
 
