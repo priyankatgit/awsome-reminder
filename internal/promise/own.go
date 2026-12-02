@@ -14,14 +14,23 @@ var (
 	// greetingRe is a greeting line ("Hi Alex,", "Dear Mr. Roe,"); at most
 	// maxGreetingWords words.
 	greetingRe = regexp.MustCompile(`(?i)^(hi|hello|dear|hey)\b.*,$`)
+	// goodMorningRe is "Good morning Ana," and the like; at most
+	// maxGoodMorningWords words.
+	goodMorningRe = regexp.MustCompile(`(?i)^good (morning|afternoon|evening)\b.*,$`)
+	// nameGreetingRe is a name alone ("Ana,", "Alex Doe,"): 1 to 3
+	// capitalised words and a comma.
+	nameGreetingRe = regexp.MustCompile(`^\p{Lu}[\p{L}'’.\-]*(\s+\p{Lu}[\p{L}'’.\-]*){0,2},$`)
 	// contactRe marks a contact line: an email address, mailto: or a URL.
 	contactRe = regexp.MustCompile(`(?i)[a-z0-9._%+\-]+@[a-z0-9\-]+(\.[a-z0-9\-]+)+|mailto:|https?://|\bwww\.`)
 	// numberRe is a run of digits with the separators phone numbers use.
 	numberRe = regexp.MustCompile(`[+(]?\d[\d\s().\-]*\d`)
+	// dateRe is a date ("15-12-2026", "2026-12-15", "1.12.26"): not a phone.
+	dateRe = regexp.MustCompile(`\d{1,4}[-./]\d{1,2}[-./]\d{2,4}`)
 )
 
 const (
-	maxGreetingWords = 5
+	maxGreetingWords    = 5
+	maxGoodMorningWords = 6
 	// phoneDigits: a run of this many digits is a phone number.
 	phoneDigits = 7
 )
@@ -29,7 +38,8 @@ const (
 // signOffs end what the user wrote: the signature follows. Compared
 // lower-cased, "&" read as "and", trailing punctuation removed.
 var signOffs = set("thanks", "thank you", "thanks and regards", "regards", "best regards", "kind regards",
-	"warm regards", "best", "cheers", "sincerely", "br", "thx")
+	"warm regards", "best", "cheers", "sincerely", "br", "thx", "many thanks", "thanks again", "thanks in advance",
+	"best wishes")
 
 func isSignOff(line string) bool {
 	l := strings.ToLower(strings.ReplaceAll(line, "&", " and "))
@@ -37,18 +47,29 @@ func isSignOff(line string) bool {
 	return signOffs[strings.TrimRight(l, ".,;:!-– ")]
 }
 
+// isGreeting reports a greeting line: "Hi Alex,", "Good morning team,", or a
+// name alone ("Ana,").
 func isGreeting(line string) bool {
-	return greetingRe.MatchString(line) && len(strings.Fields(line)) <= maxGreetingWords
+	n := len(strings.Fields(line))
+	return (greetingRe.MatchString(line) && n <= maxGreetingWords) ||
+		(goodMorningRe.MatchString(line) && n <= maxGoodMorningWords) || nameGreetingRe.MatchString(line)
 }
 
-// isContact reports an email address, mailto:, a URL or a phone number.
+// isContact reports an email address, mailto:, a URL or a phone number: a
+// run of at least phoneDigits digits in groups (spaces, dashes, dots or
+// parentheses between them) with no letter glued to it. Dates and ticket
+// numbers ("INC0012345") are not phone numbers.
 func isContact(s string) bool {
 	if contactRe.MatchString(s) {
 		return true
 	}
-	for _, m := range numberRe.FindAllString(s, -1) {
+	s = dateRe.ReplaceAllString(s, " ")
+	for _, m := range numberRe.FindAllStringIndex(s, -1) {
+		if (m[0] > 0 && isLetter(s[m[0]-1])) || (m[1] < len(s) && isLetter(s[m[1]])) {
+			continue
+		}
 		n := 0
-		for _, r := range m {
+		for _, r := range s[m[0]:m[1]] {
 			if r >= '0' && r <= '9' {
 				n++
 			}
@@ -60,6 +81,8 @@ func isContact(s string) bool {
 	return false
 }
 
+func isLetter(c byte) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+
 // OwnSentences are the sentences the user wrote in a sent body, for the
 // model to judge: the quoted thread, the greeting, the sign-off and the
 // signature after it, contact lines and one-word sentences are left out.
@@ -67,8 +90,9 @@ func isContact(s string) bool {
 // written order, without duplicates, at most MaxConfirm.
 //
 // The signature starts at the first sign-off line ("Thanks,", "Best
-// regards") that follows something the user wrote; a "Thanks!" before any
-// text opens the email and is only dropped.
+// regards") that follows something the user wrote, or that ends in a comma
+// ("Many thanks," then the name); a "Thanks!" before any text opens the
+// email and is only dropped.
 func OwnSentences(body string) []string {
 	text := StripQuoted(body)
 	var kept []string
@@ -79,7 +103,7 @@ lines:
 		switch {
 		case l == "":
 		case isSignOff(l):
-			if content {
+			if content || strings.HasSuffix(l, ",") {
 				break lines // the signature follows
 			}
 			continue

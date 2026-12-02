@@ -44,6 +44,17 @@ func TestOwnSentencesDropsFiller(t *testing.T) {
 		{"a date is not a phone number", "The release is on 12/12/2026 at 10:30.", []string{"The release is on 12/12/2026 at 10:30."}},
 		{"duplicates once", "The fix is out.\n\nThe fix is out.", []string{"The fix is out."}},
 		{"nothing", "Thanks,\nSam", nil},
+		// Dates and ticket numbers are not phone numbers; a phone line is.
+		{"dates and tickets kept", "The build will be ready on 15-12-2026.\nThe release is set for 2026-12-15.\n" +
+			"Ticket INC0012345 will be closed today.\n(M) 960.1400.227",
+			[]string{"The build will be ready on 15-12-2026.", "The release is set for 2026-12-15.", "Ticket INC0012345 will be closed today."}},
+		{"name greeting before thanks", "Ana,\n\nThanks!\n\nThe build will be ready soon.", []string{"The build will be ready soon."}},
+		{"good morning greeting", "Good morning Ana and team,\nThe build will be ready soon.", []string{"The build will be ready soon."}},
+		{"many thanks signature alone", "Many thanks,\nSam Roe\nSenior Consultant", nil},
+		{"many thanks signature", "The fix is out.\n\nMany thanks,\nSam Roe\nSenior Consultant", []string{"The fix is out."}},
+		{"more sign-offs", "The fix is out.\nThanks again!\nSam Roe\nSenior Consultant", []string{"The fix is out."}},
+		{"thanks in advance", "The fix is out.\nThanks in advance,\nSam Roe\nSenior Consultant", []string{"The fix is out."}},
+		{"best wishes", "The fix is out.\nBest wishes.\nSam Roe\nSenior Consultant", []string{"The fix is out."}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
