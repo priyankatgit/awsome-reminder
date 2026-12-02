@@ -51,6 +51,14 @@ export function Capture(input: string): $CancellablePromise<model$0.Item> {
 }
 
 /**
+ * CaptureNote stores a new note from input (with or without "note:") and an
+ * optional body.
+ */
+export function CaptureNote(input: string, body: string): $CancellablePromise<model$0.Item> {
+    return $Call.ByID(2198424378, input, body);
+}
+
+/**
  * CaptureReply stores a new reply owed, parsed from input like Capture, with
  * who it is owed to, where it came from and the quoted message from m.
  */
@@ -158,6 +166,13 @@ export function ItemDetail(id: string): $CancellablePromise<core$0.Detail> {
  */
 export function MyDay(): $CancellablePromise<myday$0.Day> {
     return $Call.ByID(2978891820);
+}
+
+/**
+ * Notes returns the open notes grouped by tag.
+ */
+export function Notes(): $CancellablePromise<core$0.NoteGroup[] | null> {
+    return $Call.ByID(2694011281);
 }
 
 /**

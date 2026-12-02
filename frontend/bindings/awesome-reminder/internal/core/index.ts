@@ -3,6 +3,7 @@
 
 export type {
     Detail,
+    NoteGroup,
     PersonGroup,
     Preview,
     TagGroup,

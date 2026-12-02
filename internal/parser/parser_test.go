@@ -119,3 +119,10 @@ func TestParseRemindMeWhenTo(t *testing.T) {
 		}
 	}
 }
+
+func TestSplitTags(t *testing.T) {
+	text, tags := SplitTags("a #X b #y")
+	if text != "a b" || !reflect.DeepEqual(tags, []string{"x", "y"}) {
+		t.Errorf("got %q %v", text, tags)
+	}
+}

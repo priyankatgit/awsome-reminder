@@ -81,6 +81,9 @@ func (c *Core) SetPriority(id, p string) (model.Item, error) {
 		return model.Item{}, ErrBadPriority
 	}
 	return c.mutate(id, func(it *model.Item, _ time.Time) error {
+		if it.Kind == model.KindNote {
+			return ErrNotATask
+		}
 		it.Priority = p
 		return nil
 	})
@@ -98,6 +101,9 @@ func (c *Core) SetDue(id string, due *time.Time) (model.Item, error) {
 		d = &u
 	}
 	return c.mutate(id, func(it *model.Item, _ time.Time) error {
+		if it.Kind == model.KindNote {
+			return ErrNotATask
+		}
 		it.DueAt, it.SnoozeUntil, it.Kind = d, nil, kindFor(d)
 		switch {
 		case d == nil:
@@ -142,6 +148,9 @@ func (c *Core) SetRepeat(id, repeat string) (model.Item, error) {
 		return model.Item{}, ErrBadRepeat
 	}
 	return c.mutate(id, func(it *model.Item, _ time.Time) error {
+		if it.Kind == model.KindNote {
+			return ErrNotATask
+		}
 		if repeat == "none" {
 			it.RRule = ""
 			clearStaleDone(it)

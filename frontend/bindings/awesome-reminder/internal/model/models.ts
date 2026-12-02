@@ -156,6 +156,11 @@ export enum Kind {
 
     KindTodo = "todo",
     KindReminder = "reminder",
+
+    /**
+     * KindNote is a quick note: no due time, never alerts, never counted.
+     */
+    KindNote = "note",
 };
 
 /**

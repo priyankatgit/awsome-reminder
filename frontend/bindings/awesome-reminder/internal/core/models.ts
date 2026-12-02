@@ -14,6 +14,14 @@ export interface Detail {
 }
 
 /**
+ * NoteGroup is the open notes carrying one tag.
+ */
+export interface NoteGroup {
+    "tag": string;
+    "notes": model$0.Item[] | null;
+}
+
+/**
  * PersonGroup is the open replies owed to one person.
  */
 export interface PersonGroup {
