@@ -334,11 +334,11 @@ Design: [quick-notes-design](superpowers/specs/2026-12-02-quick-notes-design.md)
 
 | # | Check | How | Windows 11 |
 |---|---|---|---|
-| QN1 | Note from the clipboard | Copy a command (for example `sudo systemctl restart worker`). Open the capture box and type `note: x #pmx`. A `Note` chip shows and the clipboard preview appears under the input. Enter: "Note saved"; in the Notes view the note is under #PMX and its panel shows the command in a code block. | |
+| QN1 | Note from the clipboard | Copy a command (for example `sudo systemctl restart worker`). Open the capture box and type `note: x #pmx`. A `Note` chip shows and the clipboard preview appears under the input. Enter: the box flashes and hides; in the Notes view the note is under #PMX and its panel shows the command in a code block. | |
 | QN2 | Alt+V drops the body | With a command on the clipboard type `note: y`, press Alt+V: the preview goes. Enter saves the note with an empty body. Alt+V again brings the preview back. | |
 | QN3 | Paste after the title | Type `note: z`, then paste a multi-line command: the paste goes to the body (the preview shows it) and the input keeps the title. With an empty title after `note:`, a one-line paste fills the title. | |
 | QN4 | Ctrl+E and Copy | Ctrl+E in the list window opens Notes; Ctrl+E again returns to List. Select a note and press `c` (or its Copy button): the toast says "Copied". Paste into a terminal: it is the first code block's text only. | |
 | QN5 | Copy code in the panel | Open a note with a code block: Copy code sits at the block's top-right, and a click copies the block and briefly shows a check. Paste to confirm. | |
-| QN6 | Search | In the List view search for a word from a note's body: a NOTES section lists it and Enter opens it. In the Notes view the same search filters the notes. My day shows no notes. | |
+| QN6 | Search | In the List view search for a word from a note's body: a NOTES section lists it; select the note row and press Enter to open it. In the Notes view the same search filters the notes. My day shows no notes. | |
 | QN7 | Not a task | A note never raises an alert, does not count in the pending badge, and is absent from My day and the morning brief. | |
 | QN8 | Sync and notes.md | With Sync on, the note appears on the other computer. `notes.md` beside `todo.md` lists the open notes with their bodies; deleting the last note leaves the file as it was. | |
