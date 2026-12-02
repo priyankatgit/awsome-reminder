@@ -867,3 +867,15 @@ html[data-vt] .panel {
   color: inherit;
   border-radius: 2px;
 }
+
+/* ---------- Copy button on code blocks ---------- */
+
+.md-preview pre.md-code {
+  position: relative;
+}
+
+.md-preview .md-copy {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+}

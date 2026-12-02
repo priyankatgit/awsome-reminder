@@ -12,7 +12,7 @@ import { icons } from "../icons";
 import type { Autosaver } from "./autosave";
 import * as fmt from "./format";
 import { ACCEPT, checkImageType, checkInputSize, compressImage } from "./images";
-import { attLinkId, itemLinkId, renderMarkdown, toggleChecklistLine } from "./markdown";
+import { addCopyButtons, attLinkId, itemLinkId, renderMarkdown, toggleChecklistLine } from "./markdown";
 
 export interface EditorOptions {
   /** id of the visible label that names the textarea. */
@@ -24,8 +24,11 @@ export interface EditorOptions {
 }
 
 export interface DescriptionEditor {
-  /** Shows md; switched means a new item (its image errors are cleared). */
-  fill(md: string, switched: boolean): void;
+  /**
+   * Shows md; switched means a new item (its image errors are cleared). For a
+   * note, a new item opens in Preview when it has a body and in Edit when empty.
+   */
+  fill(md: string, switched: boolean, note?: boolean): void;
 }
 
 type Mode = "edit" | "preview";
@@ -258,6 +261,7 @@ export function mountEditor(host: HTMLElement, opts: EditorOptions): Description
       img.setAttribute("aria-haspopup", "dialog");
       img.title = "Open image";
     }
+    addCopyButtons(preview);
     if (focused !== -1) boxes()[focused]?.focus();
   }
 
@@ -452,12 +456,19 @@ export function mountEditor(host: HTMLElement, opts: EditorOptions): Description
   void renderMarkdown("").catch(() => {});
 
   return {
-    fill(md, switched) {
+    fill(md, switched, note = false) {
       if (ta.value !== md) ta.value = md;
       if (switched) {
         showError("");
         ta.scrollTop = 0;
         preview.scrollTop = 0;
+        if (note) {
+          const want: Mode = md.trim() === "" ? "edit" : "preview";
+          if (want !== mode) {
+            setMode(want, false); // renders the preview itself
+            return;
+          }
+        }
       }
       if (mode === "preview") void renderPreview();
     },
