@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"awesome-reminder/internal/model"
@@ -137,6 +138,15 @@ type Watcher struct {
 	kick chan struct{}
 
 	pollMu sync.Mutex // one poll at a time
+	// queueMu guards the promise queue's read-modify-write (the poll adds,
+	// the worker removes); never held during a model call.
+	queueMu  sync.Mutex
+	queueRun sync.Mutex     // one promise worker at a time
+	queueWG  sync.WaitGroup // the running promise worker, joined by Run
+	// modelBusy is set while the promise worker is on the model: the poll
+	// then skips its delivery check (llama-server serves one request at a
+	// time).
+	modelBusy atomic.Bool
 
 	mu       sync.Mutex
 	status   Status
@@ -212,7 +222,11 @@ func (w *Watcher) Display(ctx context.Context, entryID string) error {
 
 // Run polls every PollInterval while a source is on, and on Kick, until ctx
 // ends. With both sources off (or access blocked) it only waits for Kick.
+// After each poll, and so once at start-up, sent emails queued for the model
+// are decided on another goroutine (see runPromiseQueue), even when Outlook
+// is not running; Run waits for it before returning.
 func (w *Watcher) Run(ctx context.Context) {
+	defer w.queueWG.Wait()
 	for {
 		on := false
 		if st, err := w.d.Settings(); err == nil {
@@ -221,6 +235,7 @@ func (w *Watcher) Run(ctx context.Context) {
 		if err := w.PollOnce(ctx); err != nil && !errors.Is(err, ErrNotRunning) && ctx.Err() == nil {
 			log.Printf("mailwatch: poll failed: %v", err)
 		}
+		w.startPromiseQueue(ctx)
 		w.mu.Lock()
 		blocked := w.blocked
 		w.mu.Unlock()

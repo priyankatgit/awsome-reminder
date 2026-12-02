@@ -310,12 +310,13 @@ These need the user's own classic Outlook. The plan is [my-day-promises](superpo
 
 | # | Check | How | Windows 11 |
 |---|---|---|---|
-| PR1 | Switch on | Settings › Email › Track my promises in sent email. Within 5 minutes one card "N promises from your recent emails" (the last 3 working days only; ones over a working day overdue skipped). | |
+| PR1 | Switch on | Settings › Email › Track my promises in sent email. One card "N promises from your recent emails" (the last 3 working days only; ones over a working day overdue skipped): within 5 minutes with AI off; with AI on, once the model has read the queued emails (after the worker finishes, so later by about the model time per email). | |
 | PR2 | A new promise | Send a client "I will send the details tomorrow." A promise "Promised <Name>: send the details" appears in Waiting on you with a handshake, due tomorrow at end of day; its lead-time alerts come before. | |
 | PR3 | Not a promise | "Thanks, will do", "let me know", mail to colleagues, and mail to a sender you excluded create nothing. | |
 | PR4 | Kept | Reply in the same thread: the promise clears as Replied within 5 minutes. A new email to the same person in another thread shows "You wrote to <Name> since" on the row; Done closes it. | |
 | PR5 | Quiet | Outlook doesn't stutter while the first scan reads sent mail (at most 25 emails per check). | |
 | PR6 | With local AI | Settings › AI installed, "Use AI to check promises" on. "I'll look into it" (no date) to a client becomes a promise due in 2 working days, named by the model; "will do, thanks" doesn't. A new email in another thread that sends what was promised clears it as Replied within a few polls. | |
+| PR7 | AI reads every reply | Design: [ai-first-promises](superpowers/specs/2026-12-02-ai-first-promises-design.md). With AI ready and "Use AI to check promises" on, send a client a reply with no time phrase ("let me check and get back to you"). Within about 5 minutes plus model time a "Promised <Name>: …" item appears, due in the default working days. The log shows `mailwatch: promise queue: decided 1, created 1, left 0, …ms` (no subject), the poll line stays well under 20 s, and Outlook doesn't stutter while the model runs. Quit the app before the item appears and start it again: it still appears (the queue survives). A first scan or more than 3 queued emails gives one card after the worker finishes, not a card per promise. | |
 
 ### Meeting notes: live transcript
 

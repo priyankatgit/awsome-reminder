@@ -3,6 +3,7 @@ package mailwatch_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -123,6 +124,7 @@ type env struct {
 	c        *core.Core
 	o        *fakeOutlook
 	w        *mailwatch.Watcher
+	deps     mailwatch.Deps
 	ai       fakeAI
 	summary  [][2]int
 	closedID []string
@@ -139,14 +141,15 @@ func newEnv(t *testing.T) *env {
 	e := &env{t: t, now: time.Date(2026, 11, 25, 15, 0, 0, 0, time.UTC), st: st, o: newOutlook()} // Wednesday
 	e.c = core.New(st, func() time.Time { return e.now }, time.UTC)
 	e.setMail(func(m *settings.Mail) { m.CategoryOn, m.OutsideOn = true, true })
-	e.w = mailwatch.New(mailwatch.Deps{
+	e.deps = mailwatch.Deps{
 		Reader: e.o, Items: e.c, Settings: e.c.Settings, GetMeta: e.c.SyncMeta, SetMeta: e.c.SetSyncMeta,
 		Now: func() time.Time { return e.now }, Loc: time.UTC, DeviceID: st.DeviceID(),
 		OnSummary:  func(n, over int) { e.summary = append(e.summary, [2]int{n, over}) },
 		OnClosed:   func(id string) { e.closedID = append(e.closedID, id) },
 		OnPromises: func(n int) { e.promised = append(e.promised, n) },
 		AI:         &e.ai,
-	})
+	}
+	e.w = mailwatch.New(e.deps)
 	return e
 }
 
@@ -712,21 +715,52 @@ type fakeAI struct {
 	promise  bool   // Confirm's verdict for every sentence
 	what     string // Confirm's what
 	delivers bool
+	err      error // Confirm fails with it
+	failN    int   // Confirm fails its first failN calls
+	// deliverBlock: Delivers waits for its context to end.
+	deliverBlock bool
+	// offOnConfirm: AI is switched off while Confirm runs (ai.Manager then
+	// fails with ErrUnavailable).
+	offOnConfirm bool
+	// started, when set, is signalled by Confirm, which then waits for its
+	// context to end.
+	started  chan struct{}
 	confirms int
 	checks   int
+	asked    [][]string // the sentences of each Confirm
 }
 
 func (f *fakeAI) Usable() bool { return f.on }
-func (f *fakeAI) Confirm(_ context.Context, _ string, sentences []string) ([]promise.Verdict, error) {
+func (f *fakeAI) Confirm(ctx context.Context, _ string, sentences []string) ([]promise.Verdict, error) {
 	f.confirms++
+	f.asked = append(f.asked, sentences)
+	if f.started != nil {
+		f.started <- struct{}{}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	if f.offOnConfirm {
+		f.on = false
+		return nil, errors.New("ai: not available")
+	}
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.confirms <= f.failN {
+		return nil, errors.New("model timed out")
+	}
 	out := make([]promise.Verdict, len(sentences))
 	for i := range out {
 		out[i] = promise.Verdict{IsPromise: f.promise, What: f.what}
 	}
 	return out, nil
 }
-func (f *fakeAI) Delivers(context.Context, string, string) (bool, error) {
+func (f *fakeAI) Delivers(ctx context.Context, _, _ string) (bool, error) {
 	f.checks++
+	if f.deliverBlock {
+		<-ctx.Done()
+		return false, ctx.Err()
+	}
 	return f.delivers, nil
 }
 
@@ -736,6 +770,7 @@ func TestAIConfirmsAndNamesThePromise(t *testing.T) {
 	e.ai = fakeAI{on: true, promise: true, what: "send the access details"}
 	s := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-time.Hour))
 	e.poll()
+	e.w.RunPromiseQueue(context.Background())
 	if it := promiseItem(t, e, s); it.Text != "Promised Ana Diaz: send the access details" || e.ai.confirms != 1 {
 		t.Fatalf("got %q confirms %d", it.Text, e.ai.confirms)
 	}
@@ -747,26 +782,25 @@ func TestAIRejectsCandidate(t *testing.T) {
 	e.ai = fakeAI{on: true, promise: false}
 	s := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-time.Hour))
 	e.poll()
+	e.w.RunPromiseQueue(context.Background())
 	if _, err := e.c.Item(core.MailItemID(s.Key() + "#promise")); err == nil {
 		t.Fatal("the model said no: no promise")
 	}
 }
 
-func TestAIOneEmailPerPoll(t *testing.T) {
+// One worker run decides every queued email, oldest first.
+func TestAIQueueDecidesAllInOneRun(t *testing.T) {
 	e := newEnv(t)
 	promisesOn(e)
 	e.ai = fakeAI{on: true, promise: true, what: "send it"}
 	a := e.o.send(1, "C1", "ana@client-a.com", "I'll get back to you by EOD.", e.now.Add(-2*time.Hour))
 	b := e.o.send(2, "C2", "ana@client-a.com", "I will send the draft on Monday.", e.now.Add(-time.Hour))
 	e.poll()
+	e.w.RunPromiseQueue(context.Background())
 	promiseItem(t, e, a)
-	if _, err := e.c.Item(core.MailItemID(b.Key() + "#promise")); err == nil {
-		t.Fatal("the second email waits for the next poll")
-	}
-	e.poll()
 	promiseItem(t, e, b)
-	if e.ai.confirms != 2 {
-		t.Fatalf("confirms %d", e.ai.confirms)
+	if e.ai.confirms != 2 || e.ai.asked[0][0] != "I'll get back to you by EOD." {
+		t.Fatalf("confirms %d asked %q", e.ai.confirms, e.ai.asked)
 	}
 }
 
