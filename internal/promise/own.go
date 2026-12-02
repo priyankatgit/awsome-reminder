@@ -41,11 +41,21 @@ var signOffs = set("thanks", "thank you", "thanks and regards", "regards", "best
 	"warm regards", "best", "cheers", "sincerely", "br", "thx", "many thanks", "thanks again", "thanks in advance",
 	"best wishes")
 
-func isSignOff(line string) bool {
+// closingOnly are the sign-offs that never open an email: with a comma
+// they start the signature even before any other text. "Thanks," and
+// "Thank you," may open one ("Thanks,\nThe logs look clean…").
+var closingOnly = set("regards", "best regards", "kind regards", "warm regards", "thanks and regards",
+	"many thanks", "best wishes", "sincerely", "cheers", "br")
+
+// signOff is the line as a sign-off key: lower-cased, "&" read as "and",
+// trailing punctuation removed.
+func signOff(line string) string {
 	l := strings.ToLower(strings.ReplaceAll(line, "&", " and "))
 	l = strings.Join(strings.Fields(l), " ")
-	return signOffs[strings.TrimRight(l, ".,;:!-– ")]
+	return strings.TrimRight(l, ".,;:!-– ")
 }
+
+func isSignOff(line string) bool { return signOffs[signOff(line)] }
 
 // isGreeting reports a greeting line: "Hi Alex,", "Good morning team,", or a
 // name alone ("Ana,").
@@ -90,9 +100,10 @@ func isLetter(c byte) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 
 // written order, without duplicates, at most MaxConfirm.
 //
 // The signature starts at the first sign-off line ("Thanks,", "Best
-// regards") that follows something the user wrote, or that ends in a comma
-// ("Many thanks," then the name); a "Thanks!" before any text opens the
-// email and is only dropped.
+// regards") that follows something the user wrote, or, before any text, a
+// closing-only sign-off ending in a comma ("Many thanks," "Regards," then
+// the name). "Thanks!", "Thanks," or "Thank you," before any text opens
+// the email and is only dropped.
 func OwnSentences(body string) []string {
 	text := StripQuoted(body)
 	var kept []string
@@ -103,7 +114,7 @@ lines:
 		switch {
 		case l == "":
 		case isSignOff(l):
-			if content || strings.HasSuffix(l, ",") {
+			if content || (strings.HasSuffix(l, ",") && closingOnly[signOff(l)]) {
 				break lines // the signature follows
 			}
 			continue
