@@ -353,3 +353,22 @@ func TestPutRemoteKeepsReplyFields(t *testing.T) {
 		t.Fatalf("got=%+v err=%v", got, err)
 	}
 }
+
+func TestListOpenExcludesNotes(t *testing.T) {
+	s := mem(t)
+	n := item("n", model.StatusOpen, 0)
+	n.Kind = model.KindNote
+	for _, it := range []model.Item{item("t", model.StatusOpen, 0), n} {
+		if err := s.Put(it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open, err := s.ListOpen()
+	if err != nil || len(open) != 1 || open[0].ID != "t" {
+		t.Fatalf("ListOpen = %+v, %v", open, err)
+	}
+	notes, err := s.ListNotes()
+	if err != nil || len(notes) != 1 || notes[0].ID != "n" {
+		t.Fatalf("ListNotes = %+v, %v", notes, err)
+	}
+}

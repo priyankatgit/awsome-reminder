@@ -780,3 +780,33 @@ func TestApplyRemoteSharedOldDocKeepsMail(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestValidRemoteItemNote(t *testing.T) {
+	at := time.Now()
+	n := remoteItem(idA, "dev", at)
+	n.Kind = model.KindNote
+	n.Tags = []string{"pmx"}
+	if err := validRemoteItem(n); err != nil {
+		t.Fatalf("note: %v", err)
+	}
+	d := n
+	due := at.Add(time.Hour)
+	d.DueAt = &due
+	if err := validRemoteItem(d); err == nil || err.Error() != "note has a due time" {
+		t.Fatalf("due note: %v", err)
+	}
+	r := n
+	r.RRule = "FREQ=DAILY"
+	if err := validRemoteItem(r); err == nil {
+		t.Fatal("recurring note accepted")
+	}
+	if err := validRemoteItem(remoteItem(idA, "dev", at)); err != nil {
+		t.Fatalf("todo: %v", err)
+	}
+	rem := remoteItem(idA, "dev", at)
+	rem.Kind = model.KindReminder
+	rem.DueAt = &due
+	if err := validRemoteItem(rem); err != nil {
+		t.Fatalf("reminder: %v", err)
+	}
+}

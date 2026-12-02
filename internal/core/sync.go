@@ -49,7 +49,7 @@ func validRemoteItem(it model.Item) error {
 	if !attachmentIDRe.MatchString(it.ID) {
 		return errors.New("bad id")
 	}
-	if it.Kind != model.KindTodo && it.Kind != model.KindReminder {
+	if it.Kind != model.KindTodo && it.Kind != model.KindReminder && it.Kind != model.KindNote {
 		return fmt.Errorf("bad kind %q", it.Kind)
 	}
 	switch it.Status {
@@ -63,7 +63,11 @@ func validRemoteItem(it model.Item) error {
 	if len(it.Tags) == 0 {
 		return errors.New("no tags")
 	}
-	if (it.Kind == model.KindReminder) != (it.DueAt != nil) {
+	if it.Kind == model.KindNote {
+		if it.DueAt != nil || it.RRule != "" {
+			return errors.New("note has a due time")
+		}
+	} else if (it.Kind == model.KindReminder) != (it.DueAt != nil) {
 		return errors.New("due time does not match kind")
 	}
 	if it.TZ != "" {

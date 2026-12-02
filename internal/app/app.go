@@ -103,6 +103,9 @@ func Run(opts Options) error {
 		return fmt.Errorf("open store: %w", err)
 	}
 	defer st.Close()
+	if err := repullItemsOnce(st); err != nil {
+		log.Printf("notes re-pull: %v", err)
+	}
 
 	c := core.New(st, time.Now, time.Local)
 	c.SetAttachmentDir(lay.Attachments())

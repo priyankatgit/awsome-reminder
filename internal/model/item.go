@@ -9,6 +9,8 @@ type Kind string
 const (
 	KindTodo     Kind = "todo"
 	KindReminder Kind = "reminder"
+	// KindNote is a quick note: no due time, never alerts, never counted.
+	KindNote Kind = "note"
 )
 
 // Status is the lifecycle state of an Item.
