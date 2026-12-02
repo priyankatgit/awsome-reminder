@@ -208,6 +208,55 @@ html[data-backdrop="solid"] .capture {
   display: none;
 }
 
+/* Note mode (quick notes): the body under the input, from the clipboard or a paste. */
+.cap-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0 var(--space-4) var(--space-2);
+}
+
+.cap-body[hidden] {
+  display: none;
+}
+
+.cap-body-lines {
+  margin: 0;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  line-height: var(--line-small);
+  white-space: pre;
+  text-overflow: ellipsis;
+}
+
+.cap-body-lines.is-off {
+  text-decoration: line-through;
+}
+
+.cap-body-hint {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+  line-height: var(--line-small);
+}
+
+.cap-body-hint kbd {
+  margin: 0 var(--space-1);
+}
+
+.cap-body-hint .keycap-plus {
+  margin: 0;
+}
+
+/* A note has no priority. */
+.capture[data-note] .cap-prio {
+  display: none;
+}
+
 .cap-picker-label {
   color: var(--fg-muted);
   font-size: var(--text-small);
@@ -299,6 +348,13 @@ html[data-backdrop="solid"] .capture {
 .chip-time {
   background: var(--time-chip-bg);
   color: var(--time-chip-fg);
+}
+
+/* The capture preview's kind for a note: line. */
+.chip-note {
+  background: var(--muted);
+  color: var(--fg);
+  font-weight: var(--weight-medium);
 }
 
 .chip-tag[data-hue="inbox"] { background: var(--tag-inbox-bg); color: var(--tag-inbox-fg); }

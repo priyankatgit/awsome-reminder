@@ -5,6 +5,8 @@ import { el, motionMs, tagChip } from "./dom";
 import { icons, type IconName } from "./icons";
 import { KeyGuard } from "./key-guard";
 import { canAnimate, easing, pop, ring, tokenNumber } from "./motion";
+import { createNoteMode } from "./capture-note-mode";
+import { noteTitleText } from "./note";
 import { priorityLabel, setPriorityToken, type Priority } from "./priority";
 import { mountReplyMode } from "./reply-mode";
 import { placePaste, splitPasted } from "./multi-task";
@@ -25,6 +27,9 @@ const WAKE_FOCUS_GRACE_MS = 500;
 const WAKE_ERROR_MS = 4000;
 
 const tasks = (n: number): string => `${n} ${n === 1 ? "task" : "tasks"}`;
+/** The Saved note: n tasks, and a note when one was saved too. */
+const savedText = (n: number, note: boolean): string =>
+  !note ? `Saved ${tasks(n)}` : n === 0 ? "Note saved" : `Saved ${tasks(n)} and a note`;
 
 /** Capture chips in Alt+digit order; Alt+0 clears. */
 const CHIPS: { p: Exclude<Priority, "">; text: string; key: string }[] = [
@@ -162,6 +167,16 @@ export function mountCapture(root: HTMLElement): void {
     field: root.querySelector<HTMLElement>(".cap-field")!,
     hint: root.querySelector<HTMLElement>("#cap-hint")!,
     canEditPerson: () => !busy && picker.hidden && box.dataset.voice !== "listening" && box.dataset.voice !== "transcribing",
+  });
+
+  // Note mode (a note: line): the Note chip, the clipboard body under the
+  // input, Alt+V and note pastes live in capture-note-mode.ts.
+  const noteMode = createNoteMode({
+    box,
+    input,
+    after: root.querySelector<HTMLElement>(".cap-field")!,
+    allowed: () => !reply.active && box.dataset.voice !== "listening" && box.dataset.voice !== "transcribing",
+    readClipboard: () => api.clipboardText(),
   });
 
   let seq = 0; // invalidates in-flight previews
@@ -324,18 +339,21 @@ export function mountCapture(root: HTMLElement): void {
     current = p;
     lineBody.replaceChildren();
     more.replaceChildren();
-    showPriority(p?.priority ?? "");
+    noteMode.sync();
+    const isNote = noteMode.active; // a note never shows a time or priority
+    showPriority(isNote ? "" : (p?.priority ?? ""));
     // In reply mode the lead stays the reply arrow and the nudge summary
     // (reply.render) speaks for any due time.
-    restingLead = reply.active ? "reply" : !p ? "search" : p.dueAt ? "bell" : "todo";
-    setRemind(!reply.active && Boolean(p?.dueAt), p?.human ?? "");
+    restingLead = reply.active ? "reply" : !p ? "search" : isNote ? "edit" : p.dueAt ? "bell" : "todo";
+    setRemind(!reply.active && !isNote && Boolean(p?.dueAt), p?.human ?? "");
     reply.render(p);
     if (!p) {
       if (!reply.active) lineBody.append(el("span", "cap-empty", "Type a to-do, or add a time like “tomorrow 5pm”"));
       return;
     }
-    const reminder = Boolean(p.dueAt);
-    if (!reminder && !reply.active) lineBody.append(el("span", "cap-kind", "To-do"));
+    const reminder = !isNote && Boolean(p.dueAt);
+    if (isNote) lineBody.append(el("span", "chip chip-note", "Note"));
+    else if (!reminder && !reply.active) lineBody.append(el("span", "cap-kind", "To-do"));
     for (const t of p.tags ?? []) lineBody.append(tagChip(t));
 
     if (reply.active) {
@@ -731,11 +749,19 @@ export function mountCapture(root: HTMLElement): void {
     const rows = list.items();
     const typed = input.value.trim() !== "";
     if (rows.length === 0 && !typed) return;
+    noteMode.sync();
+    // A note: input saves as a note, after the staged rows (as tasks).
+    const asNote = typed && noteMode.active;
+    if (asNote && noteTitleText(input.value) === "") {
+      showError("Add some text to save");
+      return;
+    }
+    const body = noteMode.body();
     busy = true;
     showError("");
     clearConfirm();
     const texts = typed ? [...rows, input.value] : rows;
-    const r = await saveSequential(texts, (t) => api.capture(t));
+    const r = await saveSequential(texts, (t, i) => (asNote && i === rows.length ? api.captureNote(t, body) : api.capture(t)));
     if (r.failedAt !== null) {
       busy = false;
       // Saved rows leave the list; the failing row (or the input) shows why.
@@ -773,10 +799,12 @@ export function mountCapture(root: HTMLElement): void {
       window.setTimeout(() => flash.classList.remove("is-on"), motionMs("--dur-flash"));
       void runPreview();
       updateReview();
-      showNote(`Saved ${tasks(ids.length)}`, () => undoSaved(ids, texts));
+      showNote(savedText(asNote ? rows.length : ids.length, asNote), () => undoSaved(ids, texts));
       return;
     }
-    finishSave(openList ? r.saved.at(-1)?.id : undefined);
+    const last = r.saved.at(-1)?.id;
+    // Ctrl+Enter on a note opens the list on the Notes view with it selected.
+    finishSave(openList && last ? (asNote ? `note:${last}` : last) : undefined);
   }
 
   /** Removes the saved prefix; rows added while the save ran stay. */
@@ -868,6 +896,7 @@ export function mountCapture(root: HTMLElement): void {
     }
     showError("");
     clearConfirm(); // anything else dismisses the discard confirm
+    noteMode.sync(); // at once: the clipboard is read as note mode begins
     updateReview();
     schedulePreview();
   });
@@ -897,7 +926,7 @@ export function mountCapture(root: HTMLElement): void {
       void submit(e.ctrlKey || e.metaKey);
     } else if (e.key === "Tab" && !e.shiftKey) {
       e.preventDefault();
-      void openPicker();
+      if (!noteMode.active) void openPicker(); // a note has no time
     } else if (e.key === "ArrowUp" && !reply.active && list.items().length > 0 && onFirstLine()) {
       // Up from the first line goes to the staged rows; inside a wrapped
       // task it moves the caret up a line as usual.
@@ -911,6 +940,13 @@ export function mountCapture(root: HTMLElement): void {
   // would otherwise squash the lines into one.
   input.addEventListener("paste", (e) => {
     if (reply.active || busy) return;
+    if (noteMode.paste(e)) {
+      clearConfirm();
+      showError("");
+      updateReview();
+      void runPreview();
+      return;
+    }
     const lines = splitPasted(e.clipboardData?.getData("text/plain") ?? "");
     if (lines.length < 2) return; // one line: the textarea pastes it (a trailing break becomes a space)
     e.preventDefault();
@@ -1158,11 +1194,15 @@ export function mountCapture(root: HTMLElement): void {
       if (!busy && picker.hidden) voice.toggle();
       return;
     }
+    if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && e.code === "KeyV") {
+      if (noteMode.toggle()) e.preventDefault(); // drops the note body, or brings it back
+      return;
+    }
     if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey) {
       const digit = /^(?:Digit|Numpad)([0-3])$/.exec(e.code)?.[1];
       if (digit === undefined) return;
       e.preventDefault();
-      if (busy || box.dataset.voice === "listening" || box.dataset.voice === "transcribing") return;
+      if (busy || noteMode.active || box.dataset.voice === "listening" || box.dataset.voice === "transcribing") return;
       applyPriority(digit === "0" ? "" : CHIPS[Number(digit) - 1].p);
       return;
     }
