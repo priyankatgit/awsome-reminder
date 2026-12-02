@@ -638,10 +638,14 @@ export function mountList(root: HTMLElement): void {
   }
 
   async function switchMode(next: ListMode): Promise<void> {
-    if (!(await settleEdit())) return;
-    if (next === mode) return;
-    setMode(next, true);
-    void refresh();
+    const ok = await settleEdit();
+    if (ok && next !== mode) {
+      setMode(next, true);
+      void refresh();
+    }
+    // A note to open waits only for Notes: a switch that did not land
+    // there (a failed save, or another view) drops it.
+    if (mode !== "notes") noteFocus = null;
   }
 
   /** Keeps the selection on the same row, the same item, or the same index. */

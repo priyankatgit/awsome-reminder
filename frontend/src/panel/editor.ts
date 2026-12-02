@@ -62,6 +62,9 @@ export function mountEditor(host: HTMLElement, opts: EditorOptions): Description
   const { saver, itemId } = opts;
   const uid = ++mounted;
   let mode: Mode = "edit";
+  /** The last mode chosen with the Edit/Preview toggle. A note picks its own
+   *  mode on open; a task goes back to this one. */
+  let userMode: Mode = "edit";
   let renderSeq = 0;
   let uploadSeq = 0;
 
@@ -138,7 +141,10 @@ export function mountEditor(host: HTMLElement, opts: EditorOptions): Description
     const b = el("button", "md-mode");
     b.type = "button";
     b.innerHTML = `${icon}<span>${label}</span>`;
-    b.addEventListener("click", () => setMode(m));
+    b.addEventListener("click", () => {
+      userMode = m; // a task opened later comes back to this mode
+      setMode(m);
+    });
     modes.append(b);
     return b;
   };
@@ -462,12 +468,10 @@ export function mountEditor(host: HTMLElement, opts: EditorOptions): Description
         showError("");
         ta.scrollTop = 0;
         preview.scrollTop = 0;
-        if (note) {
-          const want: Mode = md.trim() === "" ? "edit" : "preview";
-          if (want !== mode) {
-            setMode(want, false); // renders the preview itself
-            return;
-          }
+        const want: Mode = note ? (md.trim() === "" ? "edit" : "preview") : userMode;
+        if (want !== mode) {
+          setMode(want, false); // renders the preview itself
+          return;
         }
       }
       if (mode === "preview") void renderPreview();

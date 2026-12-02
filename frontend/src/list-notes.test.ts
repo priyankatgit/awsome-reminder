@@ -32,6 +32,8 @@ const api = vi.hoisted(() => ({
   deleteItem: vi.fn(async (_id: string) => {}),
   undelete: vi.fn(async (_id: string) => {}),
   done: vi.fn(async (_id: string) => {}),
+  editText: vi.fn(async (_id: string) => "read the spec"),
+  update: vi.fn(async (_id: string, _text: string) => {}),
   getSettings: async () => ({ hotkey: "Ctrl+Shift+Space", workDays: [] }),
   takePendingFocus: async () => {
     const f = h.focus;
@@ -315,6 +317,24 @@ describe("Notes view in the list window", () => {
     expect(pressed(root)).toBe("true");
     expect(row(root, "n3")!.classList.contains("is-selected")).toBe(true);
     expect(panel.openPanel).toHaveBeenCalledWith("n3", undefined);
+  });
+
+  it("a note focus that could not reach Notes is dropped", async () => {
+    const root = await mount();
+    key("ArrowDown");
+    key("F2");
+    await settle();
+    const input = root.querySelector<HTMLInputElement>(".row input, .row textarea")!;
+    input.value = "read the spec again";
+    api.update.mockRejectedValueOnce(new Error("disk full"));
+    h.focus = "note:n3";
+    h.handlers["list:focus"]();
+    await settle();
+    expect(pressed(root)).toBe("false"); // the failed save kept the edit and the List
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await openNotes(root);
+    await settle();
+    expect(panel.openPanel).not.toHaveBeenCalledWith("n3", undefined);
   });
 
   it("shows the empty state", async () => {

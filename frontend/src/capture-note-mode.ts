@@ -109,10 +109,24 @@ export function createNoteMode(host: NoteModeHost): NoteMode {
         if (text.trim() !== "") setBody(wrapBody(text));
         return true;
       }
-      if (value.trim() !== "") return false;
-      // An empty box: a pasted block whose first line is a note line is one note.
       const all = text.split("\n");
       const first = all.findIndex((l) => l.trim() !== "");
+      if (active) {
+        // note: with no title yet: a pasted block is one note too. Its first
+        // line is the title and the rest the body; a single line is left to
+        // the input.
+        if (first < 0) return false;
+        const rest = all.slice(first + 1).join("\n").replace(/^(?:[ \t]*\n)+/, "");
+        if (rest.trim() === "") return false;
+        e.preventDefault();
+        const title = all[first].trim().replace(/^note:\s*/i, "");
+        host.input.value = `${value.trimEnd()} ${title}`;
+        host.input.setSelectionRange(host.input.value.length, host.input.value.length);
+        setBody(wrapBody(rest));
+        return true;
+      }
+      if (value.trim() !== "") return false;
+      // An empty box: a pasted block whose first line is a note line is one note.
       if (first < 0 || !isNoteLine(all[first])) return false;
       const rest = all.slice(first + 1).join("\n").replace(/^(?:[ \t]*\n)+/, "");
       if (rest.trim() === "") return false;

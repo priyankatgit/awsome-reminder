@@ -1001,7 +1001,9 @@ export function mountCapture(root: HTMLElement): void {
     insert(text: string): void {
       // A transcription error shown earlier in the session stays visible;
       // a new session clears it.
-      input.value = input.value.trim() === "" ? text : `${input.value.trimEnd()} ${text}`;
+      // Voice never makes a note: a dictated "Note: ..." that starts the
+      // line loses its colon, so it saves (or stages) as a task.
+      input.value = input.value.trim() === "" ? text.replace(/^(\s*note)\s*:\s*/i, "$1 ") : `${input.value.trimEnd()} ${text}`;
       keepEndInView();
       input.classList.remove("is-dictated");
       void input.offsetWidth; // restart the fade-in

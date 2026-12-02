@@ -176,6 +176,21 @@ describe("capture box: note: lines", () => {
     expect(paste("restart worker").defaultPrevented).toBe(false);
   });
 
+  it("with an empty title a multi-line paste makes the title and body", async () => {
+    type("note: ");
+    const e = paste("restart worker\n\nsudo systemctl restart w\njournalctl -u w");
+    expect(e.defaultPrevented).toBe(true);
+    expect(input().value).toBe("note: restart worker");
+    expect(rows()).toEqual([]);
+    await settle();
+    expect(body().hidden).toBe(false);
+    key("Enter");
+    await vi.waitFor(() =>
+      expect(notes()).toEqual(["note:note: restart worker|```\nsudo systemctl restart w\njournalctl -u w\n```"]),
+    );
+    expect(h.log.some((l) => l.startsWith("capture:"))).toBe(false);
+  });
+
   it("a pasted note: block in an empty box makes one note", async () => {
     const e = paste("note: t\nline1\nline2");
     expect(e.defaultPrevented).toBe(true);

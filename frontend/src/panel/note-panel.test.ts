@@ -87,6 +87,23 @@ describe("details panel", () => {
     expect(descriptionHost.querySelector<HTMLElement>(".md-text")?.hidden).toBe(false);
   });
 
+  it("returns to Edit for a task opened after a note with a body", async () => {
+    await open({ id: "N4", kind: "note", description: "```\nls\n```" });
+    expect(descriptionHost.querySelector<HTMLElement>(".md-preview")?.hidden).toBe(false);
+    await open({ id: "T2", kind: "task", description: "" });
+    expect(descriptionHost.querySelector<HTMLElement>(".md-text")?.hidden).toBe(false);
+    expect(descriptionHost.querySelector<HTMLElement>(".md-preview")?.hidden).toBe(true);
+  });
+
+  it("keeps the mode the user chose for tasks across a note", async () => {
+    await open({ id: "T3", kind: "task", description: "x" });
+    Array.from(descriptionHost.querySelectorAll<HTMLButtonElement>(".md-mode")).find((b) => b.textContent === "Preview")?.click();
+    await open({ id: "N5", kind: "note", description: "" });
+    expect(descriptionHost.querySelector<HTMLElement>(".md-text")?.hidden).toBe(false);
+    await open({ id: "T4", kind: "task", description: "y" });
+    expect(descriptionHost.querySelector<HTMLElement>(".md-preview")?.hidden).toBe(false);
+  });
+
   it("copies the second of two code blocks", async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
