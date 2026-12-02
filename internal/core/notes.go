@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/oklog/ulid/v2"
 
@@ -93,4 +94,21 @@ func (c *Core) Notes() ([]NoteGroup, error) {
 func notePreview(rest string) Preview {
 	text, tags := parser.SplitTags(rest)
 	return Preview{Kind: model.KindNote, Text: text, Tags: withInbox(tags), Alerts: []string{}, Warnings: []string{}}
+}
+
+// updateNote re-reads only the title and tags of a note from input (a leading
+// "note:" is dropped). The kind never changes. Dates are not parsed.
+func (c *Core) updateNote(id, input string) (model.Item, error) {
+	rest, _ := NoteLine(input)
+	text, tags := parser.SplitTags(rest)
+	if text == "" {
+		return model.Item{}, ErrEmpty
+	}
+	return c.mutate(id, func(it *model.Item, _ time.Time) error {
+		if it.Kind != model.KindNote {
+			return ErrNotATask
+		}
+		it.Text, it.Tags = text, withInbox(tags)
+		return nil
+	})
 }

@@ -274,7 +274,9 @@ func (c *Core) EditText(id string) (string, error) {
 // and Status are kept; any snooze is cleared. An open item left without a
 // rule drops the DoneAt it kept from being marked done while recurring.
 func (c *Core) Update(id, input string) (model.Item, error) {
-	noteText, noteTags := parser.SplitTags(input)
+	if cur, err := c.st.Get(id); err == nil && cur.Kind == model.KindNote {
+		return c.updateNote(id, input)
+	}
 	r, _, err := c.parse(input)
 	if err != nil {
 		return model.Item{}, err
@@ -284,9 +286,7 @@ func (c *Core) Update(id, input string) (model.Item, error) {
 	}
 	return c.mutate(id, func(it *model.Item, _ time.Time) error {
 		if it.Kind == model.KindNote {
-			// A note keeps its kind: only the title and tags are re-read.
-			it.Text, it.Tags = noteText, withInbox(noteTags)
-			return nil
+			return ErrNotATask // turned into a note since the check above
 		}
 		it.Kind, it.Text, it.Tags = kindFor(r.DueAt), r.Text, withInbox(r.Tags)
 		it.DueAt, it.RRule, it.SnoozeUntil = r.DueAt, r.RRule, nil

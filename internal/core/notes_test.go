@@ -176,3 +176,22 @@ func TestNotesNeverNag(t *testing.T) {
 		t.Errorf("open = %v", o)
 	}
 }
+
+func TestUpdateNoteDatePhraseTitle(t *testing.T) {
+	e := newEnv(t)
+	n, _ := e.c.Capture("note: x")
+	it, err := e.c.Update(n.ID, "tomorrow #ops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it.Text != "tomorrow" || !reflect.DeepEqual(it.Tags, []string{"ops"}) || it.Kind != model.KindNote || it.DueAt != nil {
+		t.Errorf("got %+v", it)
+	}
+	it, err = e.c.Update(n.ID, "note: foo")
+	if err != nil || it.Text != "foo" || it.Kind != model.KindNote {
+		t.Errorf("got %+v err %v", it, err)
+	}
+	if _, err := e.c.Update(n.ID, "  #ops"); !errors.Is(err, ErrEmpty) {
+		t.Errorf("err = %v, want ErrEmpty", err)
+	}
+}
