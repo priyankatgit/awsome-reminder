@@ -194,7 +194,7 @@ func Run(opts Options) error {
 			return ""
 		}
 		return s.ExportPath
-	}, c.View, time.Local, exportDebounce)
+	}, c.View, c.Notes, time.Local, exportDebounce)
 	defer exp.Close() // writes a pending export; runs before st.Close
 	// Sync opens no Mongo client unless a connection string is saved, and
 	// never at the caller's pace: Start returns at once.
