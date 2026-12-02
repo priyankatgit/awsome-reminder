@@ -211,16 +211,7 @@ func Detect(ctx context.Context, conf Confirmer, subject, body string, sentOn ti
 		if !v.IsPromise {
 			continue
 		}
-		c := ask[i]
-		if w := strings.TrimSpace(v.What); w != "" {
-			c.What = w
-		}
-		if p := strings.TrimSpace(v.WhenPhrase); p != "" {
-			if w, ok := parser.FindWhen(p, sentOn, opt.parserConfig()); ok {
-				c.WhenPhrase, c.Due, c.HasTime = w.Phrase, dueFrom(w, sentOn, opt), w.HasTime
-			}
-		}
-		out = append(out, c)
+		out = append(out, confirmed(ask[i], v, sentOn, opt))
 	}
 	return out, nil
 }
