@@ -51,9 +51,13 @@ const (
 	// fall back to "You wrote to <Name> since". Promise detection with the
 	// model runs outside the poll (see runPromiseQueue).
 	maxAIDelivers = 1
-	// aiTimeLeft is the poll time a model call needs left.
-	aiTimeLeft = 10 * time.Second
+	// deliverMargin: the poll's delivery check ends this long before the
+	// poll's deadline, so a slow model never fails the poll.
+	deliverMargin = 3 * time.Second
 )
+
+// aiTimeLeft is the poll time a model call needs left (a var for tests).
+var aiTimeLeft = 10 * time.Second
 
 // whatOf is a promise item's "what": the text after "Promised <Name>: ".
 func whatOf(it model.Item) string {
@@ -388,9 +392,17 @@ func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings,
 				continue
 			}
 			if slices.ContainsFunc(o.d.Recipients, func(rc Recipient) bool { return slices.Contains(p.MailTo, rc.Addr) }) {
-				if aiOn && aiDelivers < maxAIDelivers && timeFor(aiTimeLeft) {
+				// Not while the worker is on the model (one request at a time),
+				// and ended before the poll's deadline: a slow model never
+				// fails the poll.
+				if aiOn && !w.modelBusy.Load() && aiDelivers < maxAIDelivers && timeFor(aiTimeLeft) {
 					aiDelivers++
-					ok, err := w.d.AI.Delivers(ctx, whatOf(p), promise.StripQuoted(o.d.Body))
+					dctx, cancel := ctx, context.CancelFunc(func() {})
+					if hasDeadline {
+						dctx, cancel = context.WithDeadline(ctx, deadline.Add(-deliverMargin))
+					}
+					ok, err := w.d.AI.Delivers(dctx, whatOf(p), promise.StripQuoted(o.d.Body))
+					cancel()
 					if err != nil {
 						log.Printf("mailwatch: delivery check failed")
 					} else if ok {
@@ -424,6 +436,19 @@ func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings,
 		return r, err
 	}
 	r.created += n // over the queue's cap: decided by the rules
+	// A queued email's promise does not exist yet: note on its job the later
+	// emails this pass read to the same person, for the worker to apply.
+	reads := make([]sentRead, 0, len(done))
+	for _, o := range done {
+		rs := sentRead{conv: o.s.ConversationID, on: o.s.SentOn}
+		for _, rc := range o.d.Recipients {
+			rs.to = append(rs.to, rc.Addr)
+		}
+		reads = append(reads, rs)
+	}
+	if err := w.noteQueued(reads); err != nil {
+		return r, err
+	}
 	for _, k := range followed {
 		if err := w.dropQueued(k, now); err != nil {
 			return r, err

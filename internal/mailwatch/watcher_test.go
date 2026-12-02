@@ -716,6 +716,9 @@ type fakeAI struct {
 	what     string // Confirm's what
 	delivers bool
 	err      error // Confirm fails with it
+	failN    int   // Confirm fails its first failN calls
+	// deliverBlock: Delivers waits for its context to end.
+	deliverBlock bool
 	// offOnConfirm: AI is switched off while Confirm runs (ai.Manager then
 	// fails with ErrUnavailable).
 	offOnConfirm bool
@@ -743,14 +746,21 @@ func (f *fakeAI) Confirm(ctx context.Context, _ string, sentences []string) ([]p
 	if f.err != nil {
 		return nil, f.err
 	}
+	if f.confirms <= f.failN {
+		return nil, errors.New("model timed out")
+	}
 	out := make([]promise.Verdict, len(sentences))
 	for i := range out {
 		out[i] = promise.Verdict{IsPromise: f.promise, What: f.what}
 	}
 	return out, nil
 }
-func (f *fakeAI) Delivers(context.Context, string, string) (bool, error) {
+func (f *fakeAI) Delivers(ctx context.Context, _, _ string) (bool, error) {
 	f.checks++
+	if f.deliverBlock {
+		<-ctx.Done()
+		return false, ctx.Err()
+	}
 	return f.delivers, nil
 }
 

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"awesome-reminder/internal/model"
@@ -142,6 +143,10 @@ type Watcher struct {
 	queueMu  sync.Mutex
 	queueRun sync.Mutex     // one promise worker at a time
 	queueWG  sync.WaitGroup // the running promise worker, joined by Run
+	// modelBusy is set while the promise worker is on the model: the poll
+	// then skips its delivery check (llama-server serves one request at a
+	// time).
+	modelBusy atomic.Bool
 
 	mu       sync.Mutex
 	status   Status
