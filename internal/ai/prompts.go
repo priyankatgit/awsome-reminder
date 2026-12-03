@@ -15,7 +15,7 @@ import (
 
 // PromptVersion changes whenever a prompt or schema below changes, so a
 // measurement in the plan can be matched to the prompts it used.
-const PromptVersion = 4
+const PromptVersion = 5
 
 // ErrUnavailable means local AI is not installed, or its switch for this
 // use is off; callers fall back (promise rules) or hide the feature.
@@ -47,7 +47,7 @@ Kinds:
 - "already done": "I have attached the files.", "We fixed it this morning."
 - "polite closing": "Let me know.", "Happy to help.", "Will do.", "I'll keep you posted."
 Then:
-- what: for "my promise", the promised action as a short command of at most 12 words, such as "send the access details"; otherwise empty;
+- what: for "my promise", the promised action as a short command of at most 12 words; for "question or request", what the recipient is asked to do, as a short command of at most 12 words, such as "confirm the go-live date"; otherwise empty;
 - when_phrase: the time words exactly as written, such as "by EOD", "tomorrow", "next week"; empty when there are none or it is not a promise.`
 
 // confirmKinds are the kinds the model picks from; the first is a promise.
@@ -141,6 +141,9 @@ func (m *Manager) confirmOne(ctx context.Context, user string) (promise.Verdict,
 		return promise.Verdict{}, errors.New("ai: the model's promise check was not valid JSON")
 	}
 	// Picking a kind is more reliable for a small model than a bare yes/no.
+	if raw.Kind == confirmKinds[1] {
+		return promise.Verdict{Ask: true, What: capWords(oneLine(raw.What, 200), MaxWhatWords)}, nil
+	}
 	if raw.Kind != confirmKinds[0] {
 		return promise.Verdict{}, nil
 	}
