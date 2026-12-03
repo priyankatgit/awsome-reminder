@@ -127,7 +127,18 @@ func TestUpcomingMatchesPlanCards(t *testing.T) {
 	occs := Upcoming([]model.Item{due, snoozed, r1}, r, upNow, nov(27, 23, 0))
 	plan := func(it model.Item, at time.Time) []Alert {
 		fire, _, _ := Plan([]model.Item{it}, r, at, none)
-		return fire
+		if it.Reply {
+			return fire
+		}
+		// The wrap now also fires for a task left over today; Upcoming's
+		// sweeps stay replies-only, so leave it out for a plain task.
+		var out []Alert
+		for _, a := range fire {
+			if a.Kind != KindSweep {
+				out = append(out, a)
+			}
+		}
+		return out
 	}
 	var sawReminder, sawSnooze, sawNudge, sawSweep bool
 	for _, o := range occs {

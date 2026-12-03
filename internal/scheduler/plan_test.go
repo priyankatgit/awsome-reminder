@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,6 +20,8 @@ func rem(id string, due time.Time, created time.Time) model.Item {
 }
 
 func none(string) bool { return false }
+
+func allNudges(k string) bool { return strings.Contains(k, "|nudge|") }
 
 var leads = []time.Duration{time.Hour, 10 * time.Minute}
 
@@ -458,7 +461,6 @@ func TestSweepAtEndOfDay(t *testing.T) {
 	priyaAgain.OwedTo = " priya "
 	items := []model.Item{anon, priyaAgain, priya}
 
-	allNudges := func(k string) bool { return strings.Contains(k, "|nudge|") }
 	if _, _, next := Plan(items, sweepRules(loc), wed(loc, 17, 30), allNudges); !next.Equal(time.Date(2026, 12, 3, 17, 30, 0, 0, loc)) {
 		t.Fatalf("firing: next=%v, want Thursday's sweep", next.In(loc))
 	}
@@ -498,16 +500,79 @@ func TestSweepAtEndOfDay(t *testing.T) {
 		t.Fatalf("sweep off: %+v", sweeps(fire))
 	}
 
-	// No open replies: no sweep, and no wake for one.
+	// No open replies and nothing left over: covered silently, and the wrap
+	// still wakes for 17:30.
 	done := priya
 	done.Status, done.ReplyOutcome = model.StatusDone, model.ReplyReplied
 	other := rem("r", wed(loc, 20, 0), wed(loc, 9, 0))
 	fire, cov, next = Plan([]model.Item{done, other}, sweepRules(loc), wed(loc, 17, 30), none)
-	if len(fire) != 0 || len(cov) != 0 || !next.Equal(wed(loc, 20, 0)) {
+	if len(sweeps(fire)) != 0 || !slices.Contains(cov, "sweep|2026-12-02") || !next.Equal(wed(loc, 20, 0)) {
 		t.Fatalf("no replies: fire=%+v cov=%v next=%v", fire, cov, next.In(loc))
 	}
-	if _, _, next := Plan([]model.Item{done}, sweepRules(loc), wed(loc, 17, 0), none); !next.IsZero() {
-		t.Fatalf("no replies: next=%v, want none", next.In(loc))
+	if _, _, next := Plan([]model.Item{done}, sweepRules(loc), wed(loc, 17, 0), none); !next.Equal(wed(loc, 17, 30)) {
+		t.Fatalf("no replies: next=%v, want the wrap at 17:30", next.In(loc))
+	}
+}
+
+func TestWrapFiresWithLeftoversNoReplies(t *testing.T) {
+	loc := kolkata(t)
+	task := rem("t", wed(loc, 15, 0), wed(loc, 9, 0))
+	fire, cov, _ := Plan([]model.Item{task}, sweepRules(loc), wed(loc, 17, 30), none)
+	sw := sweeps(fire)
+	if len(sw) != 1 || sw[0].Key != "sweep|2026-12-02" || len(sw[0].People) != 0 {
+		t.Fatalf("sweeps %+v", sw)
+	}
+	if !slices.Contains(cov, "sweep|2026-12-02") {
+		t.Fatalf("not covered: %v", cov)
+	}
+}
+
+func TestWrapSilentOnCleanDay(t *testing.T) {
+	loc := kolkata(t)
+	task := rem("t", time.Date(2026, 12, 3, 15, 0, 0, 0, loc), wed(loc, 9, 0))
+	fire, cov, _ := Plan([]model.Item{task}, sweepRules(loc), wed(loc, 17, 30), none)
+	if sw := sweeps(fire); len(sw) != 0 {
+		t.Fatalf("sweeps %+v", sw)
+	}
+	if !slices.Contains(cov, "sweep|2026-12-02") {
+		t.Fatalf("not covered: %v", cov)
+	}
+}
+
+func TestWrapWakesWithoutReplies(t *testing.T) {
+	loc := kolkata(t)
+	if _, _, next := Plan(nil, sweepRules(loc), wed(loc, 17, 0), none); !next.Equal(wed(loc, 17, 30)) {
+		t.Fatalf("next=%v, want 17:30", next.In(loc))
+	}
+}
+
+func TestWrapIgnoresMailKindsAndNotes(t *testing.T) {
+	loc := kolkata(t)
+	aw := rem("a", wed(loc, 15, 0), wed(loc, 9, 0))
+	aw.MailKind = "awaiting"
+	note := rem("n", wed(loc, 15, 0), wed(loc, 9, 0))
+	note.Kind = model.KindNote
+	fire, _, _ := Plan([]model.Item{aw, note}, sweepRules(loc), wed(loc, 17, 30), none)
+	if sw := sweeps(fire); len(sw) != 0 {
+		t.Fatalf("sweeps %+v", sw)
+	}
+}
+
+// A snooze after now and before the due time is the effective time, so the
+// task is not a leftover; one past the due time leaves the due time.
+func TestWrapEffectiveTimeUsesSnooze(t *testing.T) {
+	loc := kolkata(t)
+	task := rem("t", wed(loc, 20, 0), wed(loc, 9, 0))
+	sn := wed(loc, 19, 0)
+	task.SnoozeUntil = &sn
+	if fire, _, _ := Plan([]model.Item{task}, sweepRules(loc), wed(loc, 17, 30), none); len(sweeps(fire)) != 0 {
+		t.Fatalf("future snooze counted as leftover")
+	}
+	task2 := rem("t2", wed(loc, 15, 0), wed(loc, 9, 0))
+	sn2 := wed(loc, 19, 0)
+	task2.SnoozeUntil = &sn2 // after due: the due time still counts
+	if fire, _, _ := Plan([]model.Item{task2}, sweepRules(loc), wed(loc, 17, 30), none); len(sweeps(fire)) != 1 {
+		t.Fatalf("overdue task with a later snooze should be a leftover")
 	}
 }
 
