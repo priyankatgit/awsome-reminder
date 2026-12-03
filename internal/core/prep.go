@@ -85,9 +85,7 @@ func buildPrep(m PrepMeeting, open []model.Item) Prep {
 	if names != nil {
 		p.People = names
 	}
-	for _, l := range m.Agenda {
-		p.Agenda = append(p.Agenda, l)
-	}
+	p.Agenda = append(p.Agenda, m.Agenda...)
 
 	prefix := meeting.TaskPrefix(m.Subject)
 	used := map[string]bool{}
@@ -130,7 +128,7 @@ func firstName(name, addr string) string {
 				return f[0]
 			}
 		}
-		return strings.Fields(name)[0]
+		return strings.TrimRight(strings.Fields(name)[0], ",")
 	}
 	local, _, _ := strings.Cut(strings.TrimSpace(addr), "@")
 	if local == "" {
