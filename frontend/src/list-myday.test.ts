@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Item, MyDay, View } from "./api";
+import type { Gap, Item, MyDay, View } from "./api";
 
 // The list's My day mode against a fake API. jsdom has no matchMedia,
 // ResizeObserver or scrollIntoView. Names are made up.
@@ -20,6 +20,13 @@ const api = vi.hoisted(() => ({
   reopen: vi.fn(async (_id: string) => {}),
   snooze: vi.fn(async (_id: string, _preset: string) => {}),
   openURL: vi.fn(async (_url: string) => {}),
+  planAt: vi.fn(async (id: string, _at: Date) => ({ id, dueAt: null as string | null, snoozeUntil: null as string | null })),
+  restoreTimes: vi.fn(async (_ts: unknown[]) => {}),
+  // The panel (a planned block opens it): loads, never gets its item.
+  ai: { status: async () => ({ state: "off" }), summarizeItem: async () => [] },
+  itemDetail: () => new Promise(() => {}),
+  widenList: async () => {},
+  restoreListWidth: async () => {},
   getSettings: async () => ({ hotkey: "Ctrl+Shift+Space", workDays: ["monday", "tuesday", "wednesday", "thursday", "friday"], calendar: h.calendar }),
   takePendingFocus: vi.fn(async () => {
     const f = h.focus;
@@ -266,5 +273,150 @@ describe("My day keys and focus", () => {
     expect(pressed(root)).toBe("true");
     expect(document.activeElement).not.toBe(document.body);
     expect((document.activeElement as HTMLElement).closest("#myday-timeline, .sec, .view-switch")).not.toBeNull();
+  });
+});
+
+describe("Planning from My day", () => {
+  // Lists mounted by earlier tests keep their document listeners and act on
+  // their own rows, so each test plans its own item and checks its own root.
+  const task = (id: string, text: string) => item(id, text, { kind: "todo" as Item["kind"], dueAt: null });
+  const gap = (a: Date, b: Date, fits: string[] = [], past = false): Gap => ({ start: a.toISOString(), end: b.toISOString(), past, fits });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(at(14)); // Monday 14:00
+    h.view = view();
+    h.focus = "";
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    document.querySelectorAll(".plan-popover").forEach((n) => n.remove());
+  });
+
+  async function openDay(d: MyDay): Promise<HTMLElement> {
+    h.day = d;
+    const root = await mount();
+    ctrlD();
+    for (let i = 0; i < 4; i++) await tick();
+    return root;
+  }
+
+  const press = (key: string) => document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  const toastText = (root: HTMLElement) => root.querySelector("#list-toast-text")!.textContent;
+
+  it("the Plan button opens the popover with the gap's suggestions; a pick plans it at the gap's start", async () => {
+    const a = task("pa", "File expenses");
+    const b = task("pb", "Review the board deck");
+    const c = task("pc", "Book the venue");
+    const root = await openDay(myDay({ gaps: [gap(at(15), at(16, 30), ["pb", "pa"])], plannable: [b, a, c] }));
+    root.querySelector<HTMLButtonElement>(".myday-gap-plan")!.click();
+    const pop = document.querySelector<HTMLElement>(".plan-popover")!;
+    expect(pop).not.toBeNull();
+    const opts = Array.from(pop.querySelectorAll<HTMLElement>(".plan-option"));
+    expect(opts.map((o) => o.querySelector(".plan-option-text")!.textContent)).toEqual(["Review the board deck", "File expenses"]);
+    opts[1].click();
+    for (let i = 0; i < 3; i++) await tick();
+    expect(api.planAt).toHaveBeenCalledWith("pa", at(15));
+    expect(document.querySelector(".plan-popover")).toBeNull();
+    expect(toastText(root)).toBe("Planned 15:00");
+  });
+
+  it("the timeline holds still under the open popover across a minute tick, and catches up once it closes", async () => {
+    const a = task("pt", "File expenses");
+    const root = await openDay(myDay({ gaps: [gap(at(15), at(16, 30), ["pt"])], plannable: [a] }));
+    const btn = root.querySelector<HTMLButtonElement>(".myday-gap-plan")!;
+    btn.click();
+    expect(document.querySelector(".plan-popover")).not.toBeNull();
+    vi.setSystemTime(at(14, 1));
+    root.querySelector<HTMLInputElement>("#list-search")!.dispatchEvent(new Event("input")); // a render
+    expect(root.querySelector(".myday-gap-plan")).toBe(btn);
+    expect(btn.isConnected).toBe(true);
+    expect(root.querySelector(".myday-now-label")!.textContent).toBe("now 14:00");
+
+    document.querySelector<HTMLElement>(".plan-popover")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    for (let i = 0; i < 2; i++) await tick();
+    expect(document.querySelector(".plan-popover")).toBeNull();
+    expect(root.querySelector(".myday-now-label")!.textContent).toBe("now 14:01");
+    expect(document.activeElement).toBe(root.querySelector("#myday-timeline")); // the Plan button was redrawn
+  });
+
+  it("P plans the selected Due row into the next gap, from now rounded up; Undo restores it", async () => {
+    vi.setSystemTime(at(14, 5));
+    const d = item("pd", "Send the draft", { dueAt: at(13).toISOString() });
+    const before = { id: "pd", dueAt: at(13).toISOString(), snoozeUntil: null };
+    api.planAt.mockImplementation(async (id: string) => (id === "pd" ? before : { id, dueAt: null, snoozeUntil: null }));
+    const root = await openDay(myDay({ due: [d], gaps: [gap(at(12), at(13), [], true), gap(at(13, 30), at(16))], plannable: [d] }));
+    press("ArrowDown"); // selects the first row
+    press("p");
+    for (let i = 0; i < 3; i++) await tick();
+    expect(api.planAt).toHaveBeenCalledWith("pd", at(14, 15));
+    expect(toastText(root)).toBe("Planned 14:15");
+    root.querySelector<HTMLButtonElement>("#list-toast-action")!.click();
+    expect(api.restoreTimes).toHaveBeenCalledWith([before]);
+    api.planAt.mockReset();
+  });
+
+  it("P with no gap left says so and plans nothing", async () => {
+    vi.setSystemTime(at(17, 10));
+    const d = item("pn", "Send the notes", { dueAt: at(13).toISOString() });
+    const root = await openDay(myDay({ due: [d], gaps: [gap(at(15), at(16), [], true), gap(at(17), at(17, 30), [], true)], plannable: [d] }));
+    press("ArrowDown");
+    press("P");
+    for (let i = 0; i < 3; i++) await tick();
+    expect(api.planAt).not.toHaveBeenCalledWith("pn", expect.anything());
+    expect(toastText(root)).toBe("No free time left today");
+  });
+
+  it("P on a reply says replies can't be planned", async () => {
+    const reply = item("pr", "Reply to Sam", { reply: true, owedTo: "Sam", dueAt: at(13).toISOString() });
+    const root = await openDay(myDay({ due: [reply], waiting: [], gaps: [gap(at(15), at(16))] }));
+    press("ArrowDown");
+    press("p");
+    for (let i = 0; i < 3; i++) await tick();
+    expect(api.planAt).not.toHaveBeenCalledWith("pr", expect.anything());
+    expect(toastText(root)).toBe("Replies can't be planned");
+  });
+
+  it("P does nothing in the list view", async () => {
+    h.day = myDay();
+    const t = task("pl", "Read the spec");
+    h.view = view({ tags: [{ tag: "inbox", items: [t] }] });
+    const root = await mount();
+    press("ArrowDown");
+    press("p");
+    for (let i = 0; i < 3; i++) await tick();
+    expect(api.planAt).not.toHaveBeenCalledWith("pl", expect.anything());
+    expect(toastText(root)).toBe("");
+  });
+
+  it("Due rows drag their item; a drop on a gap plans it there", async () => {
+    const d = item("pg", "Draft the brief", { dueAt: at(13).toISOString() });
+    const reply = item("pq", "Reply to Priya", { reply: true, owedTo: "Priya", dueAt: at(13).toISOString() });
+    const root = await openDay(myDay({ due: [d, reply], waiting: [], gaps: [gap(at(15), at(16))], plannable: [d] }));
+    const row = root.querySelector<HTMLElement>('.sec[data-key="myday-due"] .row[data-id="pg"]')!;
+    expect(row.getAttribute("draggable")).toBe("true");
+    expect(root.querySelector<HTMLElement>('.row[data-id="pq"]')!.getAttribute("draggable")).not.toBe("true");
+
+    const setData = vi.fn();
+    const start = new Event("dragstart", { bubbles: true, cancelable: true });
+    Object.defineProperty(start, "dataTransfer", { value: { setData, effectAllowed: "" } });
+    row.dispatchEvent(start);
+    expect(setData).toHaveBeenCalledWith("text/x-item-id", "pg");
+
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: { types: ["text/x-item-id"], getData: (t: string) => (t === "text/x-item-id" ? "pg" : "") } });
+    root.querySelector<HTMLElement>(".myday-gap")!.dispatchEvent(drop);
+    for (let i = 0; i < 3; i++) await tick();
+    expect(api.planAt).toHaveBeenCalledWith("pg", at(15));
+    expect(toastText(root)).toBe("Planned 15:00");
+  });
+
+  it("a planned block opens its item in the panel", async () => {
+    const d = item("pp", "Write the summary", { dueAt: at(15).toISOString() });
+    const root = await openDay(myDay({ due: [d], planned: [{ item: d, start: at(15).toISOString() }], plannable: [d] }));
+    root.querySelector<HTMLButtonElement>('.myday-planned[data-id="pp"] .myday-planned-btn')!.click();
+    for (let i = 0; i < 4; i++) await tick();
+    expect(root.querySelector('.row[data-id="pp"]')!.classList.contains("is-selected")).toBe(true);
   });
 });
