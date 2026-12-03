@@ -269,6 +269,11 @@ export function installDemo(): void {
     },
     reopen: async (id: string) => patch(id, { status: "open" as Item["status"], doneAt: null, replyOutcome: "" }),
     dropReply: async (id: string) => patch(id, { status: "done" as Item["status"], doneAt: new Date().toISOString(), replyOutcome: "dropped" }),
+    moveToTomorrow: async (ids: string[]) => {
+      console.info(`demo: move ${ids.length} to tomorrow`);
+      return ids.map((id) => ({ id }));
+    },
+    restoreTimes: async () => console.info("demo: restore times"),
     snoozeReplies: async () => {
       const until = new Date(Date.now() + 16 * 3_600_000).toISOString();
       for (const it of items.filter((i) => i.reply && i.status === "open")) patch(it.id, { snoozeUntil: until });
@@ -626,7 +631,25 @@ function installAlertDemo(): void {
   const nudges: AlertCard[] = [
     card("r3|nudge", 'Reply: "is the staging DB back?"', [], 0, { itemId: "r3", kind: "nudge", source: "Chrome", waitingSince: ago(12) }),
     card("r1|nudge", 'Reply to Priya: "can you check the deploy before 5?"', [], 0, { itemId: "r1", kind: "nudge", person: "Priya", source: "Teams", waitingSince: ago(125) }),
-    card("sweep|today", "", [], 0, { itemId: "", kind: "sweep", people: ["Priya", "Sam", "Someone"] }),
+    card("sweep|today", "", [], 0, {
+      itemId: "",
+      kind: "sweep",
+      people: ["Priya", "Sam", "Someone"],
+      wrap: {
+        done: 6,
+        left: [
+          { id: "w1", text: "send the Q4 invoice" },
+          { id: "w2", text: "book flights for the offsite" },
+          { id: "w3", text: "review Sam's PR" },
+          { id: "w4", text: "renew the staging cert" },
+        ],
+        leftMore: 2,
+        people: ["Priya", "Sam", "Someone"],
+        tomorrow: "Tomorrow starts 09:30 with Standup",
+        nextDay: new Date(now + 24 * 3_600_000).toISOString(),
+        nextDue: 3,
+      },
+    }),
   ];
   const meetingCards: AlertCard[] = [
     card("meeting-done:S9", "Standup", [], -40, { itemId: "", kind: "meeting-done", meeting: "S9", progress: 40 }),
@@ -662,6 +685,11 @@ function installAlertDemo(): void {
       await (snooze as (id: string, p: string) => Promise<void>)(id, preset);
       drop((c) => c.itemId === id);
     },
+    moveToTomorrow: async (ids: string[]) => {
+      console.info(`demo: move ${ids.length} to tomorrow`);
+      return ids.map((id) => ({ id }));
+    },
+    restoreTimes: async () => console.info("demo: restore times"),
     snoozeReplies: async () => {
       await (snoozeReplies as () => Promise<void>)();
       drop((c) => c.kind !== "");

@@ -1293,6 +1293,43 @@ html[data-demo] .alert-app {
   line-height: var(--line-small);
 }
 
+/* The end-of-day wrap: what got done, what is left, who waits. */
+.alert-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+  line-height: var(--line-small);
+}
+
+.alert-wrap[hidden] {
+  display: none;
+}
+
+.alert-wrap-item {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.alert-wrap-item:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+
 .alert-card[data-when="meeting"] .alert-when {
   color: var(--fg-muted);
 }
