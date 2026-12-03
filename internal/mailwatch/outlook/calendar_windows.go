@@ -100,6 +100,7 @@ func (ss *Session) Meetings(from, to time.Time) ([]myday.Meeting, error) {
 	if err != nil {
 		return nil, classify("Items.Restrict", err)
 	}
+	me, _ := ss.Me() // the user's own addresses; a failure only means they are not filtered out
 	out := []myday.Meeting{}
 	method := "GetFirst"
 	for range maxOccurrences {
@@ -119,7 +120,7 @@ func (ss *Session) Meetings(from, to time.Time) ([]myday.Meeting, error) {
 			}
 			return out, nil // no object: the end of the list
 		}
-		m, keep, stop, err := meeting(&s, appt, to)
+		m, keep, stop, err := meeting(&s, appt, to, me)
 		s.release()
 		if err != nil {
 			return nil, err
@@ -137,7 +138,7 @@ func (ss *Session) Meetings(from, to time.Time) ([]myday.Meeting, error) {
 
 // meeting reads one appointment. keep is false for declined or cancelled
 // ones; stop once they start at or after to.
-func meeting(s *scope, appt *ole.IDispatch, to time.Time) (m myday.Meeting, keep, stop bool, err error) {
+func meeting(s *scope, appt *ole.IDispatch, to time.Time, me []string) (m myday.Meeting, keep, stop bool, err error) {
 	sv, err := value(appt, false, "Start")
 	if err != nil {
 		return m, false, false, classify("Start", err)
@@ -168,21 +169,52 @@ func meeting(s *scope, appt *ole.IDispatch, to time.Time) (m myday.Meeting, keep
 		m.AllDay, _ = all.(bool)
 	}
 	solo := status == olNonMeeting
-	if recips, err := s.obj(appt, false, "Recipients"); err == nil {
-		if n, err := num(recips, "Count"); err == nil && n <= 1 {
-			solo = true
+	var recips *ole.IDispatch
+	var count int64
+	if r, err := s.obj(appt, false, "Recipients"); err == nil {
+		recips = r
+		if n, err := num(recips, "Count"); err == nil {
+			count = n
+			if n <= 1 {
+				solo = true
+			}
 		}
 	}
 	m.Solo = solo
+	m.Attendees = []myday.Attendee{}
+	m.Agenda = []string{}
 	m.JoinURL = JoinURL(m.Location)
-	if m.JoinURL == "" && !m.AllDay {
+	timed := !m.AllDay
+	prep := timed && !solo && recips != nil
+	if prep {
+		for i := int32(1); i <= int32(count) && i <= maxAttendees; i++ {
+			rc, err := s.obj(recips, false, "Item", i)
+			if err != nil {
+				continue
+			}
+			typ, _ := num(rc, "Type")
+			name, _ := str(rc, "Name")
+			addr := propString(s, rc, propSMTPAddress)
+			if !strings.Contains(addr, "@") {
+				addr, _ = str(rc, "Address")
+			}
+			m.Attendees = addAttendee(m.Attendees, me, int32(typ), name, addr)
+		}
+	}
+	if timed && (m.JoinURL == "" || prep) {
 		body, err := str(appt, "Body")
 		if err != nil {
 			if c := classify("Body", err); errors.Is(c, mailwatch.ErrBlocked) {
 				return m, false, false, c // never prompt again and again
 			}
 		} else {
-			m.JoinURL = JoinURL(strings.ToValidUTF8(body, ""))
+			body = strings.ToValidUTF8(body, "")
+			if m.JoinURL == "" {
+				m.JoinURL = JoinURL(body)
+			}
+			if prep {
+				m.Agenda = myday.AgendaLines(body)
+			}
 		}
 	}
 	return m, true, false, nil
