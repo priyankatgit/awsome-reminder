@@ -373,13 +373,7 @@ func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings,
 			}
 		}
 	}
-	if len(acs) > MaxCreate {
-		acs = acs[len(acs)-MaxCreate:] // the newest
-	}
-	if len(caps) > MaxCreate {
-		r.over = len(caps) - MaxCreate
-		caps = caps[len(caps)-MaxCreate:] // the newest
-	}
+	caps, acs, r.over = newestCreates(caps, acs)
 	r.quiet = catchUp || len(caps) > burstLimit
 	for _, cp := range caps {
 		if err := ctx.Err(); err != nil {
@@ -500,6 +494,21 @@ func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings,
 	log.Printf("mailwatch: promises: sent %d, opened %d, created %d (quiet %v), noted %d, delivered %d, model checks %d, asks %d",
 		len(sent), r.opened, r.created, r.quiet, r.wrote, r.delivered, aiDelivers, r.asks)
 	return r, nil
+}
+
+// newestCreates keeps the newest MaxCreate promises and awaiting items (each
+// list is oldest first); over counts those left out.
+func newestCreates(caps []PromiseCapture, acs []AwaitingCapture) ([]PromiseCapture, []AwaitingCapture, int) {
+	over := 0
+	if len(acs) > MaxCreate {
+		over = len(acs) - MaxCreate
+		acs = acs[len(acs)-MaxCreate:]
+	}
+	if len(caps) > MaxCreate {
+		over += len(caps) - MaxCreate
+		caps = caps[len(caps)-MaxCreate:]
+	}
+	return caps, acs, over
 }
 
 // promiseIn returns the promise the rules find in one sent email to a

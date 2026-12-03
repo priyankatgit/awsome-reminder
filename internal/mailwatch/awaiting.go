@@ -93,6 +93,9 @@ func (j PromiseJob) awaiting(asks []promise.Ask, hours WorkHours, days int, now 
 		sentence, what = asks[0].Sentence, asks[0].What
 	case j.Mail.Flagged:
 		sentence, what = j.Mail.Subject, subjectWhat(j.Mail.Subject)
+		if what == "" {
+			return AwaitingCapture{}, false // "RE:" alone: nothing to name the ask by
+		}
 	default:
 		return AwaitingCapture{}, false
 	}
@@ -141,6 +144,8 @@ func (w *Watcher) awaitingClosing(cfg Config, days int, it model.Item, byConv ma
 	if !ok {
 		return "", nil
 	}
+	// Core keeps MailWroteSince to the millisecond: finer noise is no new email.
+	wrote = wrote.Truncate(time.Millisecond)
 	floor := it.CreatedAt.Add(time.Second)
 	if it.MailWroteSince != nil && it.MailWroteSince.After(floor) {
 		floor = *it.MailWroteSince

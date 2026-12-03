@@ -495,3 +495,72 @@ func TestChaseTomorrowSurvivesPoll(t *testing.T) {
 		}
 	}
 }
+
+// A flag on an email whose subject leaves no what is no ask.
+func TestFlaggedEmptySubjectNoAwaiting(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	a := e.o.send(1, "C1", "ana@client-a.com", "Please see the attached plan.", at(25, 14, 0))
+	flagSent(e, a, "RE:")
+	b := e.o.send(2, "C2", "ana@client-a.com", "Please see the attached plan.", at(25, 14, 10))
+	flagSent(e, b, "  ")
+	e.poll()
+	for _, s := range []mailwatch.SentMail{a, b} {
+		if it, ok := awaitingOf(e, s); ok {
+			t.Fatalf("%s: an empty subject makes no ask, got %q", s.EntryID, it.Text)
+		}
+	}
+}
+
+// Asks cut over MaxCreate count as over, as promises do.
+func TestNewestCreatesCountsAsksOver(t *testing.T) {
+	for _, c := range []struct{ caps, asks, wantCaps, wantAsks, over int }{
+		{3, 4, 3, 4, 0},
+		{52, 0, mailwatch.MaxCreate, 0, 2},
+		{0, 53, 0, mailwatch.MaxCreate, 3},
+		{51, 51, mailwatch.MaxCreate, mailwatch.MaxCreate, 2},
+	} {
+		caps, asks, over := mailwatch.NewestCreates(c.caps, c.asks)
+		if caps != c.wantCaps || asks != c.wantAsks || over != c.over {
+			t.Errorf("%d/%d: kept %d/%d over %d, want %d/%d over %d", c.caps, c.asks, caps, asks, over, c.wantCaps, c.wantAsks, c.over)
+		}
+	}
+}
+
+// restartCounter counts the watcher's RestartAwaiting calls.
+type restartCounter struct {
+	mailwatch.Items
+	restarts int
+}
+
+func (r *restartCounter) RestartAwaiting(id string, wrote, due time.Time) error {
+	r.restarts++
+	return r.Items.RestartAwaiting(id, wrote, due)
+}
+
+// A sent time with sub-millisecond noise restarts the clock once, not on
+// every poll (core keeps MailWroteSince to the millisecond).
+func TestRestartIgnoresSubMillisecond(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	useAI(e, goLiveAI())
+	s := e.o.send(1, "C1", "ana@client-a.com", askBody, at(25, 14, 0))
+	e.poll()
+	e.runQueue()
+	rc := &restartCounter{Items: e.c}
+	e.deps.Items = rc
+	e.w = mailwatch.New(e.deps)
+	e.now = at(25, 17, 0)
+	e.o.sent["C1"] = at(25, 16, 30).Add(500 * time.Microsecond)
+	e.poll()
+	if it := mustAwaiting(e, s); !it.DueAt.Equal(at(27, 16, 30)) {
+		t.Fatalf("due %v", it.DueAt)
+	}
+	e.now = at(25, 17, 5)
+	e.poll()
+	e.now = at(25, 17, 10)
+	e.poll()
+	if rc.restarts != 1 {
+		t.Fatalf("RestartAwaiting called %d times, want once", rc.restarts)
+	}
+}
