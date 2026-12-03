@@ -242,6 +242,27 @@ Tokens live in `tokens.css` (the "Motion" blocks); JS reads them through `fronte
 - Same card, same `--remind` tint and bar, but the lead icon is the reply icon, not the bell. A **nudge** reads `waiting 2 h · Priya` on the time line (recomputed every tick), the reply text as the body, and **Replied** (primary), **Snooze** and **Open**; Snooze works for a reply with no due time. A snoozed reply comes back as this same nudge card (never "snoozed · was due …"), with or without a due time.
 - The **sweep** is one card for the day, not tied to an item: the time line reads `end of day`, the body `3 people are still waiting on you — Priya, Sam, Ops channel`, and the buttons are **Open list** (shows the Waiting section) and **Tomorrow** (snoozes every open reply to the next working day at the default time). A newer sweep replaces an older one; the card has no Snooze row.
 
+### Meeting prep
+The meeting heads-up card (kind `heads-up`) carries a prep block under the subject when Go sends one (`AlertCard.prep`; absent when there are no people, agenda or open rows, so a solo block or a bare invite keeps the plain card). Spec: [meeting prep](2026-12-03-meeting-prep-design.md).
+```
+┌ ● in 5 min · 14:00                                   ✕ ┐
+│ Quarterly review – Acme                                │
+│ With Priya, Sam, Ana +2                                │
+│ Review Q3 numbers; agree the January rollout plan      │
+│ OPEN WITH THEM                                         │
+│  ✋ Promised Priya: send the revised SOW                │
+│  ⌛ Waiting on Sam: confirm the go-live date            │
+│ [Join]  [Open in Outlook]                   [Snooze ▾] │
+└────────────────────────────────────────────────────────┘
+```
+- Still a light-red reminder card: same tint, bar and buttons. The block (`.alert-prep`) sits right after the subject (`.alert-text`), 4 px (`--space-1`) between its lines; each part shows only when it has content.
+- **People** (`.alert-prep-people`): "With" and up to 4 first names, then "+N" for the rest. **Agenda** (`ul.alert-prep-agenda`): up to 3 lines of the invite's own text. Both `--fg-muted`, `--text-small` / `--line-small` (contrast on the tint as above: 6.4 / 6.0).
+- **"Open with them"** (`.alert-prep-label`): the small section label, as `.sec-head` (`--fg-muted`, 12 px semibold, `--tracking-header`, uppercase). Under it up to 4 rows.
+- **Rows** (`button.alert-prep-row`, in a `role="group"` labelled by the label): a 14 px (`--icon-size-inline`) Lucide icon in `--fg-muted` by kind, then the text in `--fg`, 12 px. Icons: promise `hand`, reply `reply`, waiting `hourglass`, task `square-check`. 32 px tall (`--control-height`); the icon lines up with the text above and the hover fill (`--muted`, as ghost buttons on the tint) bleeds 8 px out to each side. The focus ring is the usual `--ring`, drawn inside the row. `title` is the full text and the label reads "Open: <text>".
+- Clicking a row (or Enter / Space on it) opens the list window with that item in the details panel (`api.openList(id)`) and dismisses the card, like a reminder's **Open**.
+- **Clipping:** every prep line is one line ending in an ellipsis (`white-space: nowrap; text-overflow: ellipsis`); the card never wraps them. A full card is about 350 px tall; the alert window's height follows its content up to 560 px, then scrolls.
+- **Shipped deviation:** the sketch's `[Snooze ▾]` is not on the heads-up card; it keeps its Join and Open in Outlook only (the ✕ dismisses it), as before.
+
 ## Settings
 - A single scrolling form, 520 px, with labeled fields (labels above, helper text below in `--fg-muted`, errors inline in `--danger`).
 - Hotkey recorder: a pill showing keycaps; click → "Press keys…" → captures the combo; shows the registration error inline.

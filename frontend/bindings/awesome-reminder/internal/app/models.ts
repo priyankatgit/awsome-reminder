@@ -3,6 +3,9 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as core$0 from "../core/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as meeting$0 from "../meeting/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -89,6 +92,11 @@ export interface AlertCard {
      * opens the appointment in Outlook
      */
     "entryId": string;
+
+    /**
+     * Prep is who is coming and what is open with them; nil when empty.
+     */
+    "prep"?: core$0.Prep | null;
 
     /**
      * Meeting is the meeting session of a meeting card (Kind

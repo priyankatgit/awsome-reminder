@@ -4,7 +4,7 @@
 // load and gets the whole queue again with every alerts:show event. Besides
 // reminders it shows reply nudges (kind "nudge": Replied instead of Done)
 // and the end-of-day sweep (kind "sweep": Open list and Tomorrow).
-import { api, errorText, events, on, type AlertCard, type SnoozePreset } from "./api";
+import { api, errorText, events, on, type AlertCard, type Prep, type PrepKind, type PrepLine, type SnoozePreset } from "./api";
 import { el, motionMs, tagChip } from "./dom";
 import { icons } from "./icons";
 import { agoLabel, timeLabel } from "./item-row";
@@ -103,6 +103,65 @@ export function whenLabel(c: AlertCard, now: Date): { text: string; state: WhenS
   if (-diff <= NOW_WINDOW) return { text: `now · ${at}`, state: "now" };
   if (c.snoozed) return { text: `snoozed · was due ${at}`, state: "snoozed" };
   return { text: `overdue ${agoLabel(due, now)} · ${at}`, state: "overdue" };
+}
+
+/** A meeting prep's people line: "With Priya, Sam, Ana +2"; "" with nobody. */
+export function peopleLine(p: Prep): string {
+  const people = p.people ?? [];
+  if (!people.length) return "";
+  return `With ${people.join(", ")}${p.more > 0 ? ` +${p.more}` : ""}`;
+}
+
+/** The 14 px icon of an open row, by what the item is. */
+const PREP_ICONS: Record<PrepKind, string> = {
+  promise: icons.hand,
+  reply: icons.reply,
+  waiting: icons.hourglass,
+  task: icons.checkSquare,
+};
+
+/**
+ * The heads-up card's prep block, under the subject: who is coming, the
+ * invite's agenda lines, and "Open with them" rows that open their item.
+ * Every line is one line with an ellipsis. Null when there is nothing to
+ * show, so the card stays the plain heads-up.
+ */
+function prepBlock(p: Prep, id: string, open: (line: PrepLine) => void): HTMLElement | null {
+  const people = peopleLine(p);
+  const agenda = p.agenda ?? [];
+  const rows = p.open ?? [];
+  if (!people && !agenda.length && !rows.length) return null;
+  const block = el("div", "alert-prep");
+  if (people) block.append(el("p", "alert-prep-people", people));
+  if (agenda.length) {
+    const list = el("ul", "alert-prep-agenda");
+    list.setAttribute("aria-label", "Agenda");
+    for (const line of agenda) {
+      const li = el("li", undefined, line);
+      li.title = line;
+      list.append(li);
+    }
+    block.append(list);
+  }
+  if (rows.length) {
+    const label = el("p", "alert-prep-label", "Open with them");
+    label.id = `${id}-label`;
+    const group = el("div", "alert-prep-open");
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-labelledby", label.id);
+    for (const line of rows) {
+      const row = el("button", "alert-prep-row");
+      row.type = "button";
+      row.title = line.text;
+      row.setAttribute("aria-label", `Open: ${line.text}`);
+      row.innerHTML = PREP_ICONS[line.kind] ?? icons.checkSquare;
+      row.append(el("span", "alert-prep-row-text", line.text));
+      row.addEventListener("click", () => open(line));
+      group.append(row);
+    }
+    block.append(label, group);
+  }
+  return block;
 }
 
 const TEMPLATE = `
@@ -282,6 +341,15 @@ export function mountAlert(root: HTMLElement): void {
       buttons.push(open);
       actions.replaceChildren(...buttons);
       snoozeRow.remove();
+      // Meeting prep under the subject; a row opens its item in the list
+      // window's panel and closes the card, like a reminder's Open.
+      const prep = card.prep
+        ? prepBlock(card.prep, `${id}-prep`, (line) => {
+            void api.openList(line.id).catch(() => undefined);
+            void act(v, () => api.dismissAlert(card.key), false);
+          })
+        : null;
+      if (prep) text.after(prep);
     }
     if (card.kind === "chase") {
       // A reply a client owes: the email, Got it (they answered), Tomorrow;

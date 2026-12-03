@@ -38,6 +38,8 @@ type AlertCard struct {
 	JoinURL  string `json:"joinUrl"`  // the online-meeting link, or ""
 	Location string `json:"location"` // the meeting's location, or ""
 	EntryID  string `json:"entryId"`  // opens the appointment in Outlook
+	// Prep is who is coming and what is open with them; nil when empty.
+	Prep *core.Prep `json:"prep,omitempty"`
 	// Meeting is the meeting session of a meeting card (Kind
 	// KindMeetingAsk or KindMeetingLive); Text is its subject, DueAt when it
 	// was noticed or started recording.
