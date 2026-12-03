@@ -461,7 +461,9 @@ html[data-vt] .panel {
   padding-top: var(--space-3);
 }
 
-.panel.is-expanded:not(.show-props) .panel-desc-label {
+/* The Description label is for screen readers only (the editor is labelled
+   by it): the toolbar already says what the box is, and the row goes to the text. */
+.panel .panel-desc-label {
   position: absolute;
   width: var(--hairline);
   height: var(--hairline);

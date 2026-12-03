@@ -18,7 +18,7 @@ import { copyText } from "./note";
 import { createNoteRow, fillNoteRow, noteSignature } from "./note-row";
 import { dayBrief } from "./day-brief";
 import { closeMenu, isMenuOpen, openMenu, type MenuItem } from "./menu";
-import { DRAG_ITEM_TYPE, MY_DAY_FOCUS, clockRange, dayLabel, headerLine, joinable, nextMeeting, nextPlanGap, planStart, renderTimeline, shouldOpenMyDay, type ListMode } from "./my-day";
+import { DRAG_ITEM_TYPE, MY_DAY_FOCUS, clockRange, dayLabel, headerLine, joinable, nextMeeting, nextPlanGap, planStart, renderTimeline, type ListMode } from "./my-day";
 import { plannable, planTask } from "./plan";
 import { dropIndex, orderAfterDrop } from "./tag-drag";
 import { isPlanPopoverOpen, openPlanPopover } from "./plan-popover";
@@ -1827,20 +1827,17 @@ export function mountList(root: HTMLElement): void {
     } catch {
       // no backend
     }
-    let workDays: string[] = [];
-    let myDayMorning = false; // List is the default view
     try {
       const st = await api.getSettings();
       if (st?.hotkey) {
         hotkey = st.hotkey;
         renderEmpty();
       }
-      workDays = st?.workDays ?? [];
-      myDayMorning = st?.calendar?.myDayMorning === true; // Settings › Calendar
     } catch {
       // defaults
     }
-    if (focus === MY_DAY_FOCUS || (focus === "" && myDayMorning && shouldOpenMyDay(new Date(), workDays))) setMode("myday");
+    // The list opens on List; only a request for My day (its hotkey or a tray item) opens My day.
+    if (focus === MY_DAY_FOCUS) setMode("myday");
     else if (focus) {
       if (focus.startsWith(NOTE_FOCUS)) setMode("notes");
       focusAfterLoad = focus;

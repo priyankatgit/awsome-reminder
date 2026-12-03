@@ -101,6 +101,7 @@ describe("mountCalendarSection", () => {
     h.supported = false;
     const host = await mount();
     expect(host.querySelector<HTMLElement>("#cal-meetings-field")!.hidden).toBe(true);
-    expect(host.querySelector<HTMLInputElement>("#cal-morning")!.closest<HTMLElement>(".field")!.hidden).toBe(false);
+    expect(host.querySelector<HTMLInputElement>("#cal-brief")!.closest<HTMLElement>(".field")!.hidden).toBe(false);
+    expect(host.querySelector("#cal-morning")).toBeNull(); // the list always opens on List
   });
 });

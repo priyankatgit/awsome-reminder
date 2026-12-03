@@ -1,8 +1,8 @@
 // Settings › Calendar: Outlook meetings in My day, the heads-up before each
-// one, the morning brief and "Open My day in the morning"
-// (internal/app/calendar.go). Every control saves at once; the section sits
+// one and the morning brief (internal/app/calendar.go). The list always
+// opens on List; the stored myDayMorning switch is no longer used. Every control saves at once; the section sits
 // outside the form's save flow, like the email one. The meeting controls are
-// Windows only; the two "how your day starts" switches work everywhere.
+// Windows only; the morning brief switch works everywhere.
 import { api, calendarStatus, errorText, events, on, type CalendarSettings, type CalendarStatus } from "./api";
 import { agoText } from "./email-settings";
 
@@ -14,7 +14,6 @@ export const MEETINGS_HELP =
   "Declined and cancelled meetings are left out. Your calendar stays on this computer.";
 export const SOLO_HELP = "Appointments with no one else invited, like a focus block, show in My day without a heads-up.";
 export const BRIEF_HELP = "On working days at your default time, a card says how your day looks, with Open My day.";
-export const MORNING_HELP = "Before noon on working days, the list opens on My day.";
 
 /** "5 min before", "Off". */
 export function headsUpLabel(min: number): string {
@@ -65,13 +64,6 @@ const TEMPLATE = `
   </div>
   <p class="field-help" id="cal-brief-help"></p>
 </div>
-<div class="field">
-  <div class="field-row field-switch">
-    <label class="field-label" for="cal-morning">Open My day in the morning</label>
-    <input class="switch" id="cal-morning" type="checkbox" role="switch" aria-describedby="cal-morning-help" />
-  </div>
-  <p class="field-help" id="cal-morning-help"></p>
-</div>
 <p class="field-error" id="cal-error" role="alert" hidden></p>`;
 
 /** Mounts the section into host (#calendar-section in Settings › Calendar). */
@@ -81,14 +73,12 @@ export function mountCalendarSection(host: HTMLElement): void {
   $("cal-on-help").textContent = MEETINGS_HELP;
   $("cal-solo-help").textContent = SOLO_HELP;
   $("cal-brief-help").textContent = BRIEF_HELP;
-  $("cal-morning-help").textContent = MORNING_HELP;
   const meetingsField = $("cal-meetings-field");
   const meetingFields = $("cal-meeting-fields");
   const onSwitch = $<HTMLInputElement>("cal-on");
   const headsUp = $<HTMLSelectElement>("cal-heads-up");
   const solo = $<HTMLInputElement>("cal-solo");
   const brief = $<HTMLInputElement>("cal-brief");
-  const morning = $<HTMLInputElement>("cal-morning");
   const statusBox = $("cal-status");
   const statusP = $("cal-status-text");
   const errBox = $("cal-error");
@@ -111,7 +101,6 @@ export function mountCalendarSection(host: HTMLElement): void {
     headsUp.value = String(c.headsUp);
     solo.checked = c.skipSolo;
     brief.checked = c.morningBrief;
-    morning.checked = c.myDayMorning;
   }
 
   /** Applies change to the stored settings (read again first) and saves; saves run in order. */
@@ -147,10 +136,6 @@ export function mountCalendarSection(host: HTMLElement): void {
   brief.addEventListener("change", () => {
     const v = brief.checked;
     save((n) => (n.morningBrief = v));
-  });
-  morning.addEventListener("change", () => {
-    const v = morning.checked;
-    save((n) => (n.myDayMorning = v));
   });
 
   on(events.calendarStatus, (s) => {

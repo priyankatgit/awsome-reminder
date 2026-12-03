@@ -21,12 +21,10 @@ import {
   planStart,
   renderTimeline,
   roundUp15,
-  shouldOpenMyDay,
 } from "./my-day";
 
 // Monday 30 Nov 2026, local time. Names are made up.
 const at = (h: number, m = 0) => new Date(2026, 10, 30, h, m);
-const WORK = ["monday", "tuesday", "wednesday", "thursday", "friday"];
 
 function meeting(key: string, start: Date, end: Date, extra: Partial<Meeting> = {}): Meeting {
   return { key, subject: `Meeting ${key}`, start: start.toISOString(), end: end.toISOString(), location: "", joinUrl: "", allDay: false, solo: false, entryId: "", ...extra };
@@ -86,14 +84,6 @@ describe("headerLine", () => {
     expect(headerLine({ meetings: 4, due: 3, waiting: 2, promises: 1, awaiting: 0 })).toBe("4 meetings · 3 due · 2 waiting · 1 promise");
     expect(headerLine({ meetings: 1, due: 0, waiting: 0, promises: 2, awaiting: 0 })).toBe("1 meeting · 2 promises");
     expect(headerLine({ meetings: 0, due: 0, waiting: 0, promises: 0, awaiting: 0 })).toBe("Nothing due today");
-  });
-});
-
-describe("shouldOpenMyDay", () => {
-  it("is true on a working day before noon only", () => {
-    expect(shouldOpenMyDay(at(11, 59), WORK)).toBe(true);
-    expect(shouldOpenMyDay(at(12, 0), WORK)).toBe(false);
-    expect(shouldOpenMyDay(new Date(2026, 11, 5, 9), WORK)).toBe(false); // Saturday
   });
 });
 

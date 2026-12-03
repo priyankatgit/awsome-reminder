@@ -23,11 +23,6 @@ export type ListMode = "list" | "myday" | "notes";
 /** The focus ID that opens the list on My day (internal/app MyDayFocus). */
 export const MY_DAY_FOCUS = "myday";
 
-/** My day opens by itself before this hour on working days. */
-const MORNING_UNTIL_HOUR = 12;
-
-const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-
 function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -41,11 +36,6 @@ export function headerLine(c: MyDayCounts): string {
   if (c.promises > 0) parts.push(plural(c.promises, "promise", "promises"));
   if (c.awaiting > 0) parts.push(`${c.awaiting} to chase`);
   return parts.length ? parts.join(" · ") : "Nothing due today";
-}
-
-/** Whether the list window opens on My day: a working day, before noon. */
-export function shouldOpenMyDay(now: Date, workDays: string[]): boolean {
-  return now.getHours() < MORNING_UNTIL_HOUR && workDays.includes(WEEKDAYS[now.getDay()]);
 }
 
 function pad(n: number): string {
