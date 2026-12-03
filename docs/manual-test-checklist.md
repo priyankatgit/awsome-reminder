@@ -318,6 +318,16 @@ These need the user's own classic Outlook. The plan is [my-day-promises](superpo
 | PR6 | With local AI | Settings › AI installed, "Use AI to check promises" on. "I'll look into it" (no date) to a client becomes a promise due in 2 working days, named by the model; "will do, thanks" doesn't. A new email in another thread that sends what was promised clears it as Replied within a few polls. | |
 | PR7 | AI reads every reply | Design: [ai-first-promises](superpowers/specs/2026-12-02-ai-first-promises-design.md). With AI ready and "Use AI to check promises" on, send a client a reply with no time phrase ("let me check and get back to you"). Within about 5 minutes plus model time a "Promised <Name>: …" item appears, due in the default working days. The log shows `mailwatch: promise queue: decided 1, created 1, left 0, …ms` (no subject), the poll line stays well under 20 s, and Outlook doesn't stutter while the model runs. Quit the app before the item appears and start it again: it still appears (the queue survives). A first scan or more than 3 queued emails gives one card after the worker finishes, not a card per promise. | |
 
+## Waiting on them (replies clients owe you)
+
+Design: [waiting-on-them](superpowers/specs/2026-12-03-waiting-on-them-design.md). Needs the user's classic Outlook with Settings › Email › **Watch my promises** and **Chase replies clients owe you** on (after 2 working days by default).
+
+| # | Check | How | Windows 11 |
+|---|---|---|---|
+| WT1 | An ask becomes an item | With AI ready, send a client "Could you confirm the go-live date?". Within about 5 minutes plus model time, the List shows **Waiting on them (1)** below Waiting on you, under the client's name: "Waiting on <Name>: confirm the go-live date", due column "chase <day>" two working days later at the sent time (a Friday send chases on Tuesday). It is not under Waiting on you, does not raise the tray badge, and is not in the end-of-day sweep. The log shows `… asks 1, …ms` and no subject. A "Let me know if you have any questions." email makes no item. At the chase time one card appears, "Chase <Name>: confirm the go-live date", "no reply in 2 days", with Open in Outlook, Got it and Tomorrow; no repeat nudges follow. | |
+| WT2 | Their reply closes it | Have the client reply in the same conversation. Within one poll (5 minutes) the item leaves Waiting on them and its card goes. Writing again yourself in the conversation instead keeps it open and moves its chase time to 2 working days after your new email. | |
+| WT3 | Follow-up flag with AI off | Turn AI off (or "Use AI to check promises" off). Send a client an email and flag it in Sent Items (Follow Up › Flag Message). Within one poll an item "Waiting on <Name>: <subject without RE:/FW:>" appears. An unflagged sent email makes none. | |
+
 ### Meeting notes: live transcript
 
 Plan and measurements: [meeting-live-transcript](superpowers/plans/2026-11-30-meeting-live-transcript.md). Turn on Settings › Meetings › **Live transcript during the call** (it downloads the Base speech model, 148 MB, once, unless Base is your speech model).
