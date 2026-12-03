@@ -47,6 +47,7 @@ type Counts struct {
 	Due      int `json:"due"`      // tasks due today or overdue
 	Waiting  int `json:"waiting"`  // replies owed without a due time today
 	Promises int `json:"promises"` // replies with a due time by tonight
+	Awaiting int `json:"awaiting"` // replies awaited with a chase time by tonight
 }
 
 // Day is the My day view. Slices are never nil.
@@ -57,7 +58,10 @@ type Day struct {
 	// end of today (overdue first), in time order.
 	Due []model.Item `json:"due"`
 	// Waiting holds the open replies not in Due, by person like the list.
-	Waiting  []core.PersonGroup `json:"waiting"`
+	Waiting []core.PersonGroup `json:"waiting"`
+	// Awaiting holds the open replies awaited from clients, by person like
+	// the list's Waiting on them; never in Due or Waiting.
+	Awaiting []core.PersonGroup `json:"awaiting"`
 	Meetings []Meeting          `json:"meetings"` // today's, by start
 	Calendar CalendarState      `json:"calendar"`
 	// Gaps are free stretches of at least 30 minutes in the working hours,
@@ -106,6 +110,7 @@ func Build(in Input) Day {
 		WorkDay:   in.Settings.IsWorkDay(now.Weekday()),
 		Due:       []model.Item{},
 		Waiting:   []core.PersonGroup{},
+		Awaiting:  []core.PersonGroup{},
 		Meetings:  []Meeting{},
 		Calendar:  in.Calendar.State,
 		Gaps:      []Gap{},
@@ -116,9 +121,18 @@ func Build(in Input) Day {
 		d.Calendar = CalendarNotConnected
 	}
 
-	var replies []model.Item
+	var replies, awaiting []model.Item
 	for _, it := range in.Open {
 		if it.Status != model.StatusOpen {
+			continue
+		}
+		if it.MailKind == model.MailKindAwaiting {
+			if it.ReplyOutcome == "" {
+				awaiting = append(awaiting, it)
+				if it.DueAt != nil && core.EffectiveTime(it, in.Now).Before(tomorrow) {
+					d.Counts.Awaiting++
+				}
+			}
 			continue
 		}
 		owed := it.Reply && it.ReplyOutcome == ""
@@ -143,6 +157,7 @@ func Build(in Input) Day {
 	})
 	d.Waiting = core.GroupReplies(replies)
 	d.Counts.Waiting = len(replies)
+	d.Awaiting = core.GroupAwaiting(awaiting)
 
 	var timed []Meeting
 	for _, m := range in.Calendar.Meetings {

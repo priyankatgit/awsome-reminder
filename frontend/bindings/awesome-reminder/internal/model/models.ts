@@ -128,13 +128,14 @@ export interface Item {
 
     /**
      * MailKind is "" for an unanswered client email, MailKindPromise for a
-     * promise the user made in a sent email.
+     * promise the user made in a sent email, MailKindAwaiting for a reply a
+     * client owes the user (an ask in a sent email).
      */
     "mailKind": string;
 
     /**
-     * MailTo are a promise's To addresses (lowercase), to notice a later
-     * email to the same person.
+     * MailTo are a promise's or an awaiting item's To addresses
+     * (lowercase), to notice a later email to or from the same person.
      */
     "mailTo": string[] | null;
 

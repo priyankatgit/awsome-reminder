@@ -187,7 +187,7 @@ export function installDemo(): void {
     const names = [...groups.keys()].sort((a, b) => (a === "inbox" ? -1 : b === "inbox" ? 1 : a.localeCompare(b)));
     // Like Go's View: tag groups sort by priority (stable), Upcoming keeps time order.
     const tags = names.map((tag) => ({ tag, items: [...groups.get(tag)!].sort(byPriority) }));
-    return { upcoming, tags, done: items.filter((i) => i.status === "done"), waiting: waiting(all), pending: [...pendingIds] };
+    return { upcoming, tags, done: items.filter((i) => i.status === "done"), waiting: waiting(all), awaiting: [], pending: [...pendingIds] };
   };
   // My day: meetings placed around now, a free gap, Go's due/waiting split.
   const myDay = (): MyDay => {
@@ -238,6 +238,7 @@ export function installDemo(): void {
       workDay: true,
       due: dueNow,
       waiting: owed,
+      awaiting: [],
       meetings,
       calendar: noCal ? "notConnected" : "ok",
       gaps,
@@ -246,6 +247,7 @@ export function installDemo(): void {
         due: dueNow.filter((i) => !i.reply).length,
         waiting: owed.reduce((n, g) => n + (g.items?.length ?? 0), 0),
         promises: dueNow.filter((i) => i.reply).length,
+        awaiting: 0,
       },
       dayStart: new Date(meetings.length ? floorH(first) : hour(9).getTime()).toISOString(),
       dayEnd: new Date(meetings.length ? ceilH(last) : hour(18).getTime()).toISOString(),

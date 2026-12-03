@@ -25,6 +25,7 @@ const (
 	KindNudge = "nudge" // an owed reply is still open
 	KindSweep = "sweep" // the end-of-day sweep of owed replies
 	KindBrief = "brief" // the morning brief (My day)
+	KindChase = "chase" // a reply a client owes is still missing
 )
 
 // Alert is one notification to show.
@@ -37,7 +38,7 @@ type Alert struct {
 	Missed bool          `json:"missed"` // fire time was > 2 min ago
 	Snooze bool          `json:"snooze"` // fired at the end of a snooze
 
-	Kind         string    `json:"kind"`         // "" normal, "nudge", "sweep", "brief"
+	Kind         string    `json:"kind"`         // "" normal, "nudge", "sweep", "brief", "chase"
 	WaitingSince time.Time `json:"waitingSince"` // nudge: when the reply was captured
 	People       []string  `json:"people"`       // sweep only: who replies are owed to
 }
@@ -108,6 +109,7 @@ func Plan(items []model.Item, r Rules, now time.Time, notified func(key string) 
 		if it.Status != model.StatusOpen || (it.DueAt == nil && !owed) {
 			continue
 		}
+		chase := it.MailKind == model.MailKindAwaiting
 		var cands []candidate
 		ref := it.CreatedAt // leads firing before the item was created or last edited are skipped
 		if it.UpdatedAt.After(ref) {
@@ -125,7 +127,9 @@ func Plan(items []model.Item, r Rules, now time.Time, notified func(key string) 
 			}
 			a := Alert{Key: fmt.Sprintf("%s|snooze|%d", it.ID, it.SnoozeUntil.Unix()),
 				ItemID: it.ID, Text: it.Text, DueAt: due, Snooze: true}
-			if owed {
+			if chase {
+				a.Kind, a.Text, a.WaitingSince = KindChase, chaseText(it), waitingSince(it)
+			} else if owed {
 				// A snoozed reply comes back as a nudge card (Replied, who is
 				// waiting and for how long), not as a plain reminder.
 				a.Kind, a.WaitingSince = KindNudge, it.CreatedAt
@@ -133,7 +137,9 @@ func Plan(items []model.Item, r Rules, now time.Time, notified func(key string) 
 			cands = append(cands, candidate{alert: a, fire: *it.SnoozeUntil})
 		}
 		leads := it.LeadTimes
-		if leads == nil {
+		if chase {
+			leads = []time.Duration{} // one alert, at the chase time
+		} else if leads == nil {
 			leads = r.Leads
 		}
 		all := append([]time.Duration{0}, leads...)
@@ -151,11 +157,12 @@ func Plan(items []model.Item, r Rules, now time.Time, notified func(key string) 
 				if it.SnoozeUntil != nil && !fire.After(after) {
 					continue
 				}
-				cands = append(cands, candidate{
-					alert: Alert{Key: fmt.Sprintf("%s|%d|%d", it.ID, due.Unix(), int64(l/time.Second)),
-						ItemID: it.ID, Text: it.Text, DueAt: due, Lead: l},
-					fire: fire,
-				})
+				a := Alert{Key: fmt.Sprintf("%s|%d|%d", it.ID, due.Unix(), int64(l/time.Second)),
+					ItemID: it.ID, Text: it.Text, DueAt: due, Lead: l}
+				if chase {
+					a.Kind, a.Text, a.WaitingSince = KindChase, chaseText(it), waitingSince(it)
+				}
+				cands = append(cands, candidate{alert: a, fire: fire})
 			}
 		}
 		if it.DueAt != nil {
@@ -230,6 +237,21 @@ func Plan(items []model.Item, r Rules, now time.Time, notified func(key string) 
 		fireNow = append(fireNow, c.alert)
 	}
 	return fireNow, covered, next
+}
+
+// chaseText is the chase card's text: "Waiting on Priya: the contract"
+// becomes "Chase Priya: the contract".
+func chaseText(it model.Item) string {
+	return "Chase " + strings.TrimPrefix(it.Text, "Waiting on ")
+}
+
+// waitingSince is when the wait began: the user's last message in the
+// conversation if they wrote again, else when the item was created (sent).
+func waitingSince(it model.Item) time.Time {
+	if it.MailWroteSince != nil {
+		return *it.MailWroteSince
+	}
+	return it.CreatedAt
 }
 
 // sweep plans the end-of-day wrap: the open replies plus today's leftover

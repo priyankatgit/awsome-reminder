@@ -76,6 +76,17 @@ export function ChangeDataFolder(picked: string, confirm: boolean): $Cancellable
 }
 
 /**
+ * ChaseTomorrow moves an open "Waiting on them" item's chase time to
+ * tomorrow at the default time (the next working day when tomorrow is not
+ * one; a chase card's Tomorrow and the list's Chase tomorrow). Its alert
+ * cards go, like Snooze's: the chase they were about moved to tomorrow
+ * (even when tomorrow's chase time is the one it had).
+ */
+export function ChaseTomorrow(id: string): $CancellablePromise<void> {
+    return $Call.ByID(4034173777, id);
+}
+
+/**
  * CheckDataFolder inspects a folder picked for the new data folder.
  */
 export function CheckDataFolder(picked: string): $CancellablePromise<datamove$0.Check> {

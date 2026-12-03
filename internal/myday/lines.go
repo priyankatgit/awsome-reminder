@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"awesome-reminder/internal/core"
 	"awesome-reminder/internal/model"
 )
 
@@ -48,7 +49,42 @@ func Lines(d Day, now time.Time) []string {
 			lines = append(lines, fmt.Sprintf("waiting on you: %s, re: %s, %s", who, strings.TrimSpace(it.Text), ago(now.Sub(it.CreatedAt))))
 		}
 	}
+	for _, g := range d.Awaiting {
+		for _, it := range g.Items {
+			if l, ok := awaitingLine(it, now); ok {
+				lines = append(lines, l)
+			}
+		}
+	}
 	return lines
+}
+
+// awaitingLine is "waiting on David since Mon: confirm the go-live date" for
+// a reply awaited whose chase time is today or earlier; since is the day the
+// ask was sent, with the date once it is more than 6 days back.
+func awaitingLine(it model.Item, now time.Time) (string, bool) {
+	loc := now.Location()
+	y, m, dd := now.Date()
+	tomorrow := time.Date(y, m, dd+1, 0, 0, 0, 0, loc)
+	if it.DueAt == nil || !core.EffectiveTime(it, now).Before(tomorrow) {
+		return "", false
+	}
+	who, what, ok := strings.Cut(strings.TrimPrefix(strings.TrimSpace(it.Text), "Waiting on "), ": ")
+	if !ok {
+		who, _, _ = strings.Cut(strings.TrimSpace(it.OwedTo), " ")
+		what = strings.TrimSpace(it.Text)
+	}
+	if who = strings.TrimSpace(who); who == "" {
+		who = "someone"
+	}
+	sent := it.CreatedAt.In(loc)
+	sy, sm, sd := sent.Date()
+	days := int(time.Date(y, m, dd, 0, 0, 0, 0, time.UTC).Sub(time.Date(sy, sm, sd, 0, 0, 0, 0, time.UTC)) / (24 * time.Hour))
+	since := sent.Format("Mon")
+	if days > 6 {
+		since = sent.Format("Mon 2 Jan")
+	}
+	return "waiting on " + who + " since " + since + ": " + strings.TrimSpace(what), true
 }
 
 func dueLine(it model.Item, now time.Time, clock func(time.Time) string) string {

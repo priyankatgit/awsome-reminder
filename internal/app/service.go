@@ -146,6 +146,19 @@ func (s *Service) DropReply(id string) error {
 	return nil
 }
 
+// ChaseTomorrow moves an open "Waiting on them" item's chase time to
+// tomorrow at the default time (the next working day when tomorrow is not
+// one; a chase card's Tomorrow and the list's Chase tomorrow). Its alert
+// cards go, like Snooze's: the chase they were about moved to tomorrow
+// (even when tomorrow's chase time is the one it had).
+func (s *Service) ChaseTomorrow(id string) error {
+	if _, err := s.d.Core.ChaseTomorrow(id); err != nil {
+		return err
+	}
+	s.dropItemAlerts(id)
+	return nil
+}
+
 // errNoWorkDays is returned by SnoozeReplies when no working day is set.
 var errNoWorkDays = errors.New("No working days are set")
 

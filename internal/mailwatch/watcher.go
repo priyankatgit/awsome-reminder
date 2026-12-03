@@ -63,6 +63,8 @@ type Reader interface {
 }
 
 // Items is what the watcher needs from the item store (*core.Core).
+// OpenMail returns the open replies owed and the open replies awaited
+// (MailKind awaiting).
 type Items interface {
 	OpenMail() ([]model.Item, error)
 	KnownMail(key string) (bool, error)
@@ -70,6 +72,8 @@ type Items interface {
 	CloseMail(id, outcome string) (bool, error)
 	CreatePromise(p PromiseCapture, quiet bool) (model.Item, bool, error)
 	SetWroteSince(id string, at time.Time) error
+	CreateAwaiting(a AwaitingCapture) (model.Item, bool, error)
+	RestartAwaiting(id string, wrote, due time.Time) error
 	SentSeen(key string) (bool, error)
 	MarkSentSeen(key string, at time.Time) error
 }
@@ -387,9 +391,14 @@ func (w *Watcher) pass(ctx context.Context, c Conn, st settings.Settings) (pollR
 			}
 		}
 	}
-	sentAfter := func(conv string, t time.Time) bool {
+	// sentAt is the latest sent time in a conversation.
+	sentAt := func(conv string) (time.Time, bool) {
 		at, ok := sent[conv]
-		return conv != "" && ok && at.After(t)
+		return at, conv != "" && ok
+	}
+	sentAfter := func(conv string, t time.Time) bool {
+		at, ok := sentAt(conv)
+		return ok && at.After(t)
 	}
 	rows, err := c.Inbox(since)
 	if err != nil {
@@ -399,8 +408,12 @@ func (w *Watcher) pass(ctx context.Context, c Conn, st settings.Settings) (pollR
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Received.After(rows[j].Received) })
 	r.inbox = len(rows)
 	byKey := make(map[string]Header, len(rows))
+	byConv := map[string][]Header{} // for the replies awaited
 	for _, h := range rows {
 		byKey[h.Key()] = h
+		if h.ConversationID != "" {
+			byConv[h.ConversationID] = append(byConv[h.ConversationID], h)
+		}
 	}
 
 	// Close what the user dealt with in Outlook.
@@ -426,6 +439,20 @@ func (w *Watcher) pass(ctx context.Context, c Conn, st settings.Settings) (pollR
 	for _, it := range open {
 		if err := ctx.Err(); err != nil {
 			return r, err
+		}
+		if it.MailKind == model.MailKindAwaiting {
+			// A reply awaited, not owed: closed by the client's reply, never
+			// by the reply-owed rules, and no part of the one-per-thread rule.
+			outcome, err := w.awaitingClosing(cfg, st.Mail.ChaseDays, it, byConv, sentAt)
+			if err != nil {
+				return r, err
+			}
+			if outcome != "" {
+				if err := closeItem(it.ID, outcome); err != nil {
+					return r, err
+				}
+			}
+			continue
 		}
 		outcome, err := w.closing(c, cfg, it, byKey, sentAfter)
 		if err != nil {
@@ -568,6 +595,8 @@ func (w *Watcher) pass(ctx context.Context, c Conn, st settings.Settings) (pollR
 	if err != nil {
 		return r, err
 	}
+	// Status.Waiting and the unmapped projects count the replies owed only.
+	open = slices.DeleteFunc(open, func(it model.Item) bool { return it.MailKind == model.MailKindAwaiting })
 	r.open = len(open)
 	r.unmapped = []string{}
 	for _, it := range open {
@@ -598,6 +627,9 @@ func senderOf(cd candidate) string {
 // still in this poll's Inbox rows is judged from its row; otherwise Outlook
 // is asked where it is.
 func (w *Watcher) closing(c Conn, cfg Config, it model.Item, byKey map[string]Header, sentAfter func(string, time.Time) bool) (string, error) {
+	if it.MailKind == model.MailKindAwaiting {
+		return "", nil // see awaitingClosing
+	}
 	if it.MailKind == model.MailKindPromise {
 		// A promise closes when the user writes again in its conversation
 		// (its own email was sent at CreatedAt, to the second).

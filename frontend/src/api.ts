@@ -56,9 +56,10 @@ function pcmBase64(pcm: Int16Array): string {
 /**
  * Alert card kinds (internal/scheduler Kind*): "" a normal alert, "nudge" an owed reply, "sweep" the end-of-day sweep,
  * "brief" the morning brief, "mail" the client email summary ("5 client emails are waiting on you", internal/app/mail.go),
- * "meeting-ask" / "meeting-live" a meeting card (internal/app/meeting.go).
+ * "meeting-ask" / "meeting-live" a meeting card (internal/app/meeting.go), "chase" an awaiting item's one chase card
+ * (a reply a client owes, "Waiting on them").
  */
-export type AlertKind = "" | "nudge" | "sweep" | "brief" | "mail" | "heads-up" | "meeting-ask" | "meeting-live" | "meeting-done";
+export type AlertKind = "" | "nudge" | "sweep" | "brief" | "mail" | "heads-up" | "chase" | "meeting-ask" | "meeting-live" | "meeting-done";
 
 /** Settings › Calendar (internal/settings Calendar); headsUp in nanoseconds, 0 = off. */
 export type CalendarSettings = Omit<GenCalendarSettings, "headsUp"> & { headsUp: number };
@@ -126,9 +127,10 @@ export type Meeting = Omit<GenMeeting, "attendees" | "agenda"> & { attendees?: A
 export type CalendarState = "ok" | "outlookClosed" | "off" | "notConnected";
 
 /** The My day view (internal/myday Day); slices never null. */
-export type MyDay = Omit<GenDay, "due" | "waiting" | "meetings" | "gaps" | "calendar" | "planned" | "plannable"> & {
+export type MyDay = Omit<GenDay, "due" | "waiting" | "awaiting" | "meetings" | "gaps" | "calendar" | "planned" | "plannable"> & {
   due: Item[];
   waiting: PersonGroup[];
+  awaiting: PersonGroup[];
   meetings: Meeting[];
   gaps: Gap[];
   calendar: CalendarState;
@@ -141,6 +143,7 @@ function myDay(d: GenDay): MyDay {
     ...d,
     due: d.due ?? [],
     waiting: (d.waiting ?? []).map((g) => ({ person: g.person, items: g.items ?? [] })),
+    awaiting: (d.awaiting ?? []).map((g) => ({ person: g.person, items: g.items ?? [] })),
     meetings: d.meetings ?? [],
     gaps: (d.gaps ?? []).map((g) => ({ ...g, fits: g.fits ?? [] })),
     calendar: d.calendar as string as CalendarState,
@@ -279,6 +282,8 @@ export const api = {
   /** Opens the list window on My day (the morning brief's button). */
   openMyDay: (): Promise<void> => Service.OpenMyDay(),
   done: (id: string): Promise<void> => Service.Done(id),
+  /** Moves an awaiting item's chase to tomorrow's default time. */
+  chaseTomorrow: (id: string): Promise<void> => Service.ChaseTomorrow(id),
   reopen: (id: string): Promise<void> => Service.Reopen(id),
   snooze: (id: string, preset: SnoozePreset): Promise<void> => Service.Snooze(id, preset),
   deleteItem: (id: string): Promise<void> => Service.Delete(id),

@@ -82,7 +82,7 @@ function reply(id: string, owedTo: string, source: string, ageMin: number, extra
 }
 
 function view(v: Partial<View>): View {
-  return { upcoming: [], tags: [], done: [], waiting: [], pending: [], ...v };
+  return { upcoming: [], tags: [], done: [], waiting: [], awaiting: [], pending: [], ...v };
 }
 
 const tick = () => new Promise((r) => window.setTimeout(r, 0));

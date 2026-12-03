@@ -400,8 +400,12 @@ func (ss *Session) Sent(since time.Time) (map[string]time.Time, error) {
 	return out, err
 }
 
-// sentCols are the Sent Items table columns SentMail reads.
-var sentCols = []string{"EntryID", "MessageClass", "Subject", "SentOn", propMessageID, propConversation}
+// sentCols are the Sent Items table columns SentMail reads. The
+// conversation stays the 6th column (binaryString counts from 1).
+var sentCols = []string{"EntryID", "MessageClass", "Subject", "SentOn", propMessageID, propConversation, propFlagStatus}
+
+// olFlagMarked is a follow-up flag still set (FlagStatus 2).
+const olFlagMarked = 2
 
 // SentMail reads Sent Items' mail sent since (14 days for promises, longer
 // than the 7-day filter macro): the whole folder's table sorted newest
@@ -421,7 +425,7 @@ func (ss *Session) SentMail(since time.Time) ([]mailwatch.SentMail, error) {
 			return true
 		}
 		out = append(out, mailwatch.SentMail{EntryID: asString(at(v, 0)), Subject: asString(at(v, 2)), SentOn: on,
-			MessageID: asString(at(v, 4)), ConversationID: binaryString(row, 6)})
+			MessageID: asString(at(v, 4)), ConversationID: binaryString(row, 6), Flagged: asInt(at(v, 6)) == olFlagMarked})
 		return true
 	})
 	return out, err

@@ -113,6 +113,12 @@ export interface View {
     "waiting": PersonGroup[] | null;
 
     /**
+     * Awaiting lists the open replies awaited from clients (MailKind
+     * awaiting) by person, in chase-time order; never null.
+     */
+    "awaiting": PersonGroup[] | null;
+
+    /**
      * Pending lists the items with local changes not yet synced; never null.
      */
     "pending": string[] | null;

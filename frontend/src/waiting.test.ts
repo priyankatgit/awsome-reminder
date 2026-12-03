@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageLabel, isStale } from "./waiting";
+import { ageLabel, chaseLabel, isStale, noReplyLabel } from "./waiting";
 
 const at = (iso: string) => new Date(iso); // local time
 const MIN = 60_000;
@@ -41,5 +41,38 @@ describe("isStale", () => {
     ["3 days", ago(72 * HOUR), true],
   ])("%s → %s", (_name, created, want) => {
     expect(isStale(created, now)).toBe(want);
+  });
+});
+
+describe("noReplyLabel", () => {
+  const now = new Date(2026, 11, 3, 10, 0);
+  it("is 'no reply yet' under 24 hours", () => {
+    expect(noReplyLabel(new Date(2026, 11, 3, 9, 59), now)).toBe("no reply yet");
+    expect(noReplyLabel(new Date(2026, 11, 2, 10, 1), now)).toBe("no reply yet");
+  });
+  it("counts calendar days from a day on", () => {
+    expect(noReplyLabel(new Date(2026, 11, 2, 9, 0), now)).toBe("no reply in 1 day");
+    expect(noReplyLabel(new Date(2026, 11, 1, 9, 0), now)).toBe("no reply in 2 days");
+    expect(noReplyLabel(new Date(2026, 10, 26, 18, 0), now)).toBe("no reply in 7 days");
+  });
+});
+
+describe("chaseLabel", () => {
+  // Thursday 3 Dec 2026, 10:00 local.
+  const now = new Date(2026, 11, 3, 10, 0);
+
+  it("before the chase time reads the day: today, tomorrow, a weekday, then a date", () => {
+    expect(chaseLabel(new Date(2026, 11, 3, 17, 0), now)).toEqual({ text: "chase today", now: false });
+    expect(chaseLabel(new Date(2026, 11, 4, 9, 0), now)).toEqual({ text: "chase tomorrow", now: false });
+    expect(chaseLabel(new Date(2026, 11, 7, 9, 0), now)).toEqual({ text: "chase Mon", now: false });
+    expect(chaseLabel(new Date(2026, 11, 9, 9, 0), now)).toEqual({ text: "chase Wed", now: false });
+    expect(chaseLabel(new Date(2026, 11, 10, 9, 0), now)).toEqual({ text: "chase 10 Dec", now: false });
+    expect(chaseLabel(new Date(2027, 0, 2, 9, 0), now)).toEqual({ text: "chase 2 Jan", now: false });
+  });
+
+  it("at and after the chase time reads chase now", () => {
+    expect(chaseLabel(new Date(2026, 11, 3, 10, 0), now)).toEqual({ text: "chase now", now: true });
+    expect(chaseLabel(new Date(2026, 11, 3, 9, 59), now)).toEqual({ text: "chase now", now: true });
+    expect(chaseLabel(new Date(2026, 10, 30, 9, 0), now)).toEqual({ text: "chase now", now: true });
   });
 });

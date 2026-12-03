@@ -342,8 +342,8 @@ func (c *Core) doneThrough(it *model.Item, now, through time.Time) error {
 		return nil
 	}
 	it.Status = model.StatusDone
-	if it.Reply {
-		it.ReplyOutcome = model.ReplyReplied
+	if it.Reply || it.MailKind == model.MailKindAwaiting {
+		it.ReplyOutcome = model.ReplyReplied // an awaiting item's Got it
 	}
 	return nil
 }

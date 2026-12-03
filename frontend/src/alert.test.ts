@@ -24,6 +24,8 @@ const api = vi.hoisted(() => ({
   resizeAlerts: vi.fn(async () => {}),
   getSettings: async () => ({}),
   openURL: vi.fn(async (_url: string) => {}),
+  chaseTomorrow: vi.fn(async (_id: string) => {}),
+  mail: { openInOutlook: vi.fn(async (_id: string) => {}) },
   calendar: { openMeeting: vi.fn(async (_id: string) => {}) },
   meeting: {
     answer: vi.fn(async (_session: string, _answer: string) => {}),
@@ -42,6 +44,7 @@ vi.mock("./api", () => ({
 }));
 
 import { mountAlert, peopleLine, whenLabel, wrapLines } from "./alert";
+import { icons } from "./icons";
 
 const HOUR = 3_600_000;
 
@@ -543,5 +546,66 @@ describe("meeting card phases", () => {
   it("after the call reads Transcribing with its progress", () => {
     const done = card({ key: "meeting-done:S1", itemId: "", kind: "meeting-done", meeting: "S1", text: "Teams call", progress: 40 });
     expect(whenLabel(done, new Date()).text).toBe("transcribing… 40%");
+  });
+});
+
+describe("chase card", () => {
+  beforeEach(() => vi.clearAllMocks());
+  const chase = (extra: Partial<AlertCard> = {}) =>
+    card({
+      key: "c|1|0", itemId: "w1", kind: "chase", text: "Chase Priya: the signed contract",
+      waitingSince: new Date(Date.now() - 2 * 24 * HOUR).toISOString(), ...extra,
+    });
+
+  it("says what is missing and how long it has been", async () => {
+    const root = await mount([chase()]);
+    expect(root.querySelector(".alert-text")!.textContent).toBe("Chase Priya: the signed contract");
+    expect(root.querySelector(".alert-when")!.textContent).toBe("no reply in 2 days");
+    expect(buttons(root.querySelector(".alert-card")!).map((b) => b.textContent)).toEqual(["Open in Outlook", "Got it", "Tomorrow"]);
+    expect(root.querySelector(".alert-snooze")).toBeNull();
+  });
+
+  it("Open in Outlook shows the email and dismisses the card", async () => {
+    const root = await mount([chase()]);
+    buttons(root.querySelector(".alert-card")!).find((b) => b.textContent === "Open in Outlook")!.click();
+    await tick();
+    expect(api.mail.openInOutlook).toHaveBeenCalledWith("w1");
+    expect(api.dismissAlert).toHaveBeenCalledWith("c|1|0");
+  });
+
+  it("Got it completes the item", async () => {
+    const root = await mount([chase()]);
+    buttons(root.querySelector(".alert-card")!).find((b) => b.textContent === "Got it")!.click();
+    await tick();
+    expect(api.done).toHaveBeenCalledWith("w1");
+  });
+
+  it("Tomorrow moves the chase to tomorrow", async () => {
+    const root = await mount([chase()]);
+    buttons(root.querySelector(".alert-card")!).find((b) => b.textContent === "Tomorrow")!.click();
+    await tick();
+    expect(api.chaseTomorrow).toHaveBeenCalledWith("w1");
+  });
+
+  it("the close button only dismisses it", async () => {
+    const root = await mount([chase()]);
+    root.querySelector<HTMLButtonElement>(".alert-close")!.click();
+    await tick();
+    expect(api.dismissAlert).toHaveBeenCalledWith("c|1|0");
+    expect(api.done).not.toHaveBeenCalled();
+  });
+});
+
+describe("chase card icons", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("Open in Outlook carries the external icon, like Join", async () => {
+    const root = await mount([
+      card({ key: "c|2|0", itemId: "w2", kind: "chase", text: "Chase Priya: the signed contract", waitingSince: new Date().toISOString() }),
+    ]);
+    const open = buttons(root.querySelector(".alert-card")!).find((b) => b.textContent === "Open in Outlook")!;
+    const icon = open.querySelector("svg");
+    expect(icon).not.toBeNull();
+    expect(icon!.outerHTML).toBe(new DOMParser().parseFromString(icons.external, "text/html").body.querySelector("svg")!.outerHTML);
   });
 });

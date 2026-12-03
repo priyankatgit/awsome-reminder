@@ -186,37 +186,53 @@ func (w *Watcher) clearQueue() error {
 }
 
 // finish stores the decision on one email: the promise item when there is
-// one, then the email marked read, then the job removed, in that order, so a
-// crash at worst repeats a creation that CreatePromise de-duplicates.
-// queueMu must be held.
-func (w *Watcher) finish(j PromiseJob, cp PromiseCapture, ok, quiet bool, now time.Time) (it model.Item, created bool, err error) {
+// one, the awaiting item when there is one (aok), then the email marked
+// read, then the job removed, in that order, so a crash at worst repeats a
+// creation that CreatePromise and CreateAwaiting de-duplicate. asked reports
+// a new awaiting item. queueMu must be held.
+func (w *Watcher) finish(j PromiseJob, cp PromiseCapture, ok bool, ac AwaitingCapture, aok, quiet bool, now time.Time) (it model.Item, created, asked bool, err error) {
 	if ok {
 		if it, created, err = w.d.Items.CreatePromise(cp, quiet); err != nil {
-			return it, false, err
+			return it, false, false, err
+		}
+	}
+	if aok {
+		if _, asked, err = w.d.Items.CreateAwaiting(ac); err != nil {
+			return it, created, false, err
 		}
 	}
 	if err := w.d.Items.MarkSentSeen(j.Mail.Key(), now); err != nil {
-		return it, created, err
+		return it, created, asked, err
 	}
 	q, err := w.loadQueue()
 	if err != nil {
-		return it, created, err
+		return it, created, asked, err
 	}
-	return it, created, w.saveQueue(withoutJob(q, j.Mail.Key()))
+	return it, created, asked, w.saveQueue(withoutJob(q, j.Mail.Key()))
+}
+
+// awaitingOf is the job's awaiting item when chasing is on (asks: the
+// model's; none when the rules decided, so the flag alone counts).
+func (j PromiseJob) awaitingOf(st settings.Settings, asks []promise.Ask, hours WorkHours, now time.Time) (AwaitingCapture, bool) {
+	if !st.Mail.ChaseOn {
+		return AwaitingCapture{}, false
+	}
+	return j.awaiting(asks, hours, st.Mail.ChaseDays, now)
 }
 
 // enqueue adds this poll's jobs (an email already queued is not added
-// again). Over maxQueue, the oldest are decided by the rules alone now. It
-// returns the promises created that way.
-func (w *Watcher) enqueue(jobs []PromiseJob, st settings.Settings, now time.Time) (created int, err error) {
+// again). Over maxQueue, the oldest are decided by the rules alone now (an
+// ask from the flag only). It returns the promises and the awaiting items
+// created that way.
+func (w *Watcher) enqueue(jobs []PromiseJob, st settings.Settings, now time.Time) (created, asks int, err error) {
 	if len(jobs) == 0 {
-		return 0, nil
+		return 0, 0, nil
 	}
 	w.queueMu.Lock()
 	defer w.queueMu.Unlock()
 	q, err := w.loadQueue()
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	for _, j := range jobs {
 		if !queued(q, j.Mail.Key()) {
@@ -224,7 +240,7 @@ func (w *Watcher) enqueue(jobs []PromiseJob, st settings.Settings, now time.Time
 		}
 	}
 	if err := w.saveQueue(q); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	opts := promiseOptions(st, w.d.Loc)
 	hours := WorkHoursFrom(st, w.d.Loc)
@@ -232,22 +248,26 @@ func (w *Watcher) enqueue(jobs []PromiseJob, st settings.Settings, now time.Time
 		j := q[0]
 		cands, _ := promise.Detect(context.Background(), nil, j.Mail.Subject, j.Text, j.Mail.SentOn, opts)
 		cp, ok := j.capture(cands, hours, now)
-		it, made, err := w.finish(j, cp, ok, j.CatchUp, now)
+		ac, aok := j.awaitingOf(st, nil, hours, now)
+		it, made, asked, err := w.finish(j, cp, ok, ac, aok, j.CatchUp, now)
 		if err != nil {
-			return created, err
+			return created, asks, err
+		}
+		if asked {
+			asks++
 		}
 		if made {
 			created++
 			// Inside the poll: no delivery check, the note only.
 			if err := w.noteLater(context.Background(), it, j, q[1:], false); err != nil {
-				return created, err
+				return created, asks, err
 			}
 		}
 		if q, err = w.loadQueue(); err != nil {
-			return created, err
+			return created, asks, err
 		}
 	}
-	return created, nil
+	return created, asks, nil
 }
 
 // noteQueued notes on each queued job the latest email a poll read to the
@@ -402,7 +422,7 @@ func (w *Watcher) runPromiseQueue(ctx context.Context) {
 	}
 	defer w.queueRun.Unlock()
 	start := time.Now()
-	decided, created, quiet := 0, 0, 0
+	decided, created, quiet, asksMade := 0, 0, 0, 0
 	failed := false
 	burst := false
 	var done []PromiseJob // decided in this run
@@ -432,10 +452,11 @@ func (w *Watcher) runPromiseQueue(ctx context.Context) {
 		opts := promiseOptions(st, w.d.Loc)
 		hours := WorkHoursFrom(st, w.d.Loc)
 		var cands []promise.Candidate
+		var asks []promise.Ask // the model's; the rules give none (the flag alone counts)
 		if w.aiUsable() {
 			w.onModel(func() {
 				mctx, cancel := context.WithTimeout(ctx, promiseModelTimeout)
-				cands, err = promise.DetectAll(mctx, w.d.AI, j.Mail.Subject, j.Text, j.Mail.SentOn, opts)
+				cands, asks, err = promise.DetectAllAsks(mctx, w.d.AI, j.Mail.Subject, j.Text, j.Mail.SentOn, opts)
 				cancel()
 			})
 			if err != nil {
@@ -462,18 +483,20 @@ func (w *Watcher) runPromiseQueue(ctx context.Context) {
 				// The rules decide: too many failures, an old email, or AI
 				// switched off or removed during the check.
 				cands, _ = promise.Detect(ctx, nil, j.Mail.Subject, j.Text, j.Mail.SentOn, opts)
+				asks = nil
 			}
 		} else {
 			cands, _ = promise.Detect(ctx, nil, j.Mail.Subject, j.Text, j.Mail.SentOn, opts)
 		}
 		cp, ok := j.capture(cands, hours, w.d.Now())
+		ac, aok := j.awaitingOf(st, asks, hours, w.d.Now())
 		w.queueMu.Lock()
 		cur, err := w.loadQueue()
 		var it model.Item
-		var made, did bool
+		var made, asked, did bool
 		if i := slices.IndexFunc(cur, func(o PromiseJob) bool { return o.Mail.Key() == j.Mail.Key() }); err == nil && i >= 0 {
 			j = cur[i] // with the notes polls made meanwhile; not cleared or followed up
-			it, made, err = w.finish(j, cp, ok, j.CatchUp || burst, w.d.Now())
+			it, made, asked, err = w.finish(j, cp, ok, ac, aok, j.CatchUp || burst, w.d.Now())
 			did = err == nil
 		}
 		w.queueMu.Unlock()
@@ -485,6 +508,9 @@ func (w *Watcher) runPromiseQueue(ctx context.Context) {
 			continue
 		}
 		decided++
+		if asked {
+			asksMade++ // no card: the chase alert is its only one
+		}
 		if made {
 			created++
 			if j.CatchUp || burst {
@@ -506,7 +532,8 @@ func (w *Watcher) runPromiseQueue(ctx context.Context) {
 	if failed {
 		log.Printf("mailwatch: promise queue: model check failed (%d left)", len(q))
 	}
-	log.Printf("mailwatch: promise queue: decided %d, created %d, left %d, %dms", decided, created, len(q), time.Since(start).Milliseconds())
+	// "asks" follows "left" so the line's start stays as it was.
+	log.Printf("mailwatch: promise queue: decided %d, created %d, left %d, asks %d, %dms", decided, created, len(q), asksMade, time.Since(start).Milliseconds())
 	if quiet > 0 && w.d.OnPromises != nil {
 		w.d.OnPromises(quiet)
 	}

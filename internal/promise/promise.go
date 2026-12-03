@@ -159,6 +159,8 @@ func Pick(cands []Candidate) (Candidate, bool) {
 // Verdict is the model's answer for one candidate sentence.
 type Verdict struct {
 	IsPromise bool
+	// Ask marks a question or request to the recipient (IsPromise is false).
+	Ask bool
 	// What replaces the rule pass's What when not empty (at most 12 words,
 	// imperative).
 	What string

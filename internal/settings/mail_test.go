@@ -198,3 +198,57 @@ func TestCalendarSettings(t *testing.T) {
 		t.Fatal("2 minutes is not an option")
 	}
 }
+
+func TestMailChaseDefaults(t *testing.T) {
+	if m := DefaultMail(); !m.ChaseOn || m.ChaseDays != 2 {
+		t.Fatalf("defaults: on %v days %d", m.ChaseOn, m.ChaseDays)
+	}
+	var s Settings
+	if err := json.Unmarshal([]byte(`{"mail":{"outsideOn":true,"promiseDays":3}}`), &s); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Mail.ChaseOn || s.Mail.ChaseDays != 2 {
+		t.Fatalf("missing chase fields: on %v days %d", s.Mail.ChaseOn, s.Mail.ChaseDays)
+	}
+	if n := (Mail{Category: "x", Grace: 4 * time.Hour, PromiseDays: 2}).Normalized(); n.ChaseDays != 2 {
+		t.Fatalf("0 days normalized to %d", n.ChaseDays)
+	}
+}
+
+func TestMailChaseValidate(t *testing.T) {
+	for _, d := range []int{-1, 11} {
+		m := DefaultMail()
+		m.ChaseDays = d
+		if m.Normalized().Validate() == nil {
+			t.Errorf("chase days %d: want an error", d)
+		}
+	}
+	for _, d := range []int{1, 10} {
+		m := DefaultMail()
+		m.ChaseDays = d
+		if err := m.Normalized().Validate(); err != nil {
+			t.Errorf("chase days %d: %v", d, err)
+		}
+	}
+}
+
+func TestMailChaseRoundTrip(t *testing.T) {
+	s := Defaults("windows")
+	s.Mail.ChaseOn, s.Mail.ChaseDays = false, 5
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got Settings
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Mail.ChaseOn || got.Mail.ChaseDays != 5 {
+		t.Fatalf("round trip: on %v days %d", got.Mail.ChaseOn, got.Mail.ChaseDays)
+	}
+	// Per device: not part of the synced settings.
+	a := Defaults("windows")
+	if !a.Mail.Shared().Equal(s.Mail.Shared()) {
+		t.Fatal("chase settings must not be shared")
+	}
+}

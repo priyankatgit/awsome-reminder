@@ -78,6 +78,9 @@ func validRemoteItem(it model.Item) error {
 	} else if (it.Kind == model.KindReminder) != (it.DueAt != nil) {
 		return errors.New("due time does not match kind")
 	}
+	if it.MailKind == model.MailKindAwaiting && (it.DueAt == nil || it.Reply) {
+		return errors.New("awaiting item without a chase time, or owed")
+	}
 	if it.TZ != "" {
 		if _, err := time.LoadLocation(it.TZ); err != nil {
 			return fmt.Errorf("bad tz %q", it.TZ)

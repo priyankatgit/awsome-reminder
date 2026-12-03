@@ -59,13 +59,16 @@ func (c *Core) SetOwedTo(id, person string) (model.Item, error) {
 // "dropped". The rule is kept, so Reopen brings a recurring reply back
 // recurring. Only
 // an open reply can be dropped: one another device deleted or closed is left
-// as it is (ErrReplyClosed), so it is not brought back as done.
+// as it is (ErrReplyClosed), so it is not brought back as done. A reply
+// awaited from a client (an awaiting item's "No reply needed") is dropped
+// the same way.
 func (c *Core) DropReply(id string) (model.Item, error) {
 	return c.mutate(id, func(it *model.Item, now time.Time) error {
-		if !it.Reply {
+		awaiting := it.MailKind == model.MailKindAwaiting
+		if !it.Reply && !awaiting {
 			return ErrNotReply
 		}
-		if !openReply(*it) {
+		if (awaiting && !openAwaiting(*it)) || (!awaiting && !openReply(*it)) {
 			return ErrReplyClosed
 		}
 		done := now
@@ -194,8 +197,15 @@ func (c *Core) SetTags(id string, tags []string) (model.Item, error) {
 	})
 }
 
-// PendingCount is the number of open items.
+// PendingCount is the number of open items, not counting replies awaited
+// from clients (those never show in the tray badge).
 func (c *Core) PendingCount() (int, error) {
 	open, err := c.st.ListOpen()
-	return len(open), err
+	n := 0
+	for _, it := range open {
+		if it.MailKind != model.MailKindAwaiting {
+			n++
+		}
+	}
+	return n, err
 }

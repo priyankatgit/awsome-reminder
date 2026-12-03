@@ -157,6 +157,10 @@ func candidateSentences(text string) []string {
 	return out
 }
 
+// Ask is a question or request the user wrote to the recipient: a reply the
+// user now waits for.
+type Ask struct{ Sentence, What string }
+
 // DetectAll returns the promises in one sent email, judged by the model:
 // every sentence OwnSentences gives goes to the Confirmer and those it
 // confirms are kept. A sentence the rule pass also found keeps the rule's
@@ -166,19 +170,29 @@ func candidateSentences(text string) []string {
 // itself (at most 12 words). On a Confirmer error it returns the error and no
 // candidates: the caller retries later. Without a Confirmer it is Detect.
 func DetectAll(ctx context.Context, conf Confirmer, subject, body string, sentOn time.Time, opt Options) ([]Candidate, error) {
+	out, _, err := DetectAllAsks(ctx, conf, subject, body, sentOn, opt)
+	return out, err
+}
+
+// DetectAllAsks is DetectAll that also returns the email's ask: the first
+// sentence, in OwnSentences order, the model calls a question or request and
+// that is not filler ("let me know"). At most one. Without a Confirmer there
+// are no asks.
+func DetectAllAsks(ctx context.Context, conf Confirmer, subject, body string, sentOn time.Time, opt Options) ([]Candidate, []Ask, error) {
 	if conf == nil {
-		return Detect(ctx, nil, subject, body, sentOn, opt)
+		out, err := Detect(ctx, nil, subject, body, sentOn, opt)
+		return out, nil, err
 	}
 	sentences := OwnSentences(body)
 	if len(sentences) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	verdicts, err := conf.Confirm(ctx, subject, sentences)
 	if err == nil && len(verdicts) != len(sentences) {
 		err = fmt.Errorf("promise: confirmer gave %d verdicts for %d sentences", len(verdicts), len(sentences))
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	opt = opt.withDefaults(sentOn)
 	rules := map[string]Candidate{}
@@ -186,7 +200,15 @@ func DetectAll(ctx context.Context, conf Confirmer, subject, body string, sentOn
 		rules[c.Sentence] = c
 	}
 	var out []Candidate
+	var asks []Ask
 	for i, v := range verdicts {
+		if v.Ask && len(asks) == 0 && !fillerAsk(v.What, sentences[i]) {
+			what := strings.TrimSpace(v.What)
+			if what == "" {
+				what = clipWords(sentences[i], maxWhatWords)
+			}
+			asks = append(asks, Ask{Sentence: sentences[i], What: what})
+		}
 		if !v.IsPromise {
 			continue
 		}
@@ -196,7 +218,7 @@ func DetectAll(ctx context.Context, conf Confirmer, subject, body string, sentOn
 		}
 		out = append(out, confirmed(c, v, sentOn, opt))
 	}
-	return out, nil
+	return out, asks, nil
 }
 
 // confirmed applies the model's verdict to a candidate: its what, and its
