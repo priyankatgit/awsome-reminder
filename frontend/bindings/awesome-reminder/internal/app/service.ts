@@ -159,6 +159,15 @@ export function ItemDetail(id: string): $CancellablePromise<core$0.Detail> {
 }
 
 /**
+ * MoveToTomorrow moves leftover tasks to the next working day (the wrap's
+ * button) and returns their previous times for Undo. The moved items' cards
+ * go; the wrap card stays, to show its own Undo.
+ */
+export function MoveToTomorrow(ids: string[] | null): $CancellablePromise<core$0.Times[] | null> {
+    return $Call.ByID(977657367, ids);
+}
+
+/**
  * MyDay returns today's view: due and overdue work, the replies owed,
  * today's meetings with the free gaps between them, and the header counts.
  * A calendar that fails to read reports CalendarOutlookClosed with no
@@ -217,6 +226,15 @@ export function OpenURL(url: string): $CancellablePromise<void> {
  */
 export function PendingAlerts(): $CancellablePromise<$models.AlertCard[] | null> {
     return $Call.ByID(2728130696);
+}
+
+/**
+ * PlanAt plans a task at a time today (My day's Plan, P and drag) and drops
+ * its alert cards, which were for its old time. It returns the item's
+ * previous times for Undo (RestoreTimes).
+ */
+export function PlanAt(id: string, at: string): $CancellablePromise<core$0.Times> {
+    return $Call.ByID(639926858, id, at);
 }
 
 /**
@@ -297,6 +315,14 @@ export function ResizeCapture(height: number): $CancellablePromise<void> {
  */
 export function RestoreListWidth(): $CancellablePromise<void> {
     return $Call.ByID(4257031998);
+}
+
+/**
+ * RestoreTimes puts items back to the times PlanAt or MoveToTomorrow
+ * returned (Undo) and drops their alert cards.
+ */
+export function RestoreTimes(ts: core$0.Times[] | null): $CancellablePromise<void> {
+    return $Call.ByID(1243950388, ts);
 }
 
 /**

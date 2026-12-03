@@ -9,7 +9,7 @@
 // changes, and elements are moved only when out of place. Focus, scroll
 // position and an open inline edit therefore survive an items:changed
 // refresh.
-import { api, errorText, events, on, type Item, type Meeting, type MyDay, type NoteGroup, type SnoozePreset, type View } from "./api";
+import { api, errorText, events, on, type Gap, type Item, type Meeting, type MyDay, type NoteGroup, type SnoozePreset, type View } from "./api";
 import { el, keycaps, motionMs } from "./dom";
 import { icons } from "./icons";
 import { applyMarker, createRow, editRow, effectiveDue, fillRow, isDone, isNote, isOpenReply, isReminder, rowSignature, type RowModel } from "./item-row";
@@ -18,7 +18,9 @@ import { copyText } from "./note";
 import { createNoteRow, fillNoteRow, noteSignature } from "./note-row";
 import { dayBrief } from "./day-brief";
 import { closeMenu, isMenuOpen, openMenu, type MenuItem } from "./menu";
-import { MY_DAY_FOCUS, dayLabel, headerLine, joinable, nextMeeting, renderTimeline, shouldOpenMyDay, type ListMode } from "./my-day";
+import { DRAG_ITEM_TYPE, MY_DAY_FOCUS, clockRange, dayLabel, headerLine, joinable, nextMeeting, nextPlanGap, planStart, renderTimeline, shouldOpenMyDay, type ListMode } from "./my-day";
+import { plannable, planTask } from "./plan";
+import { isPlanPopoverOpen, openPlanPopover } from "./plan-popover";
 import { canAnimate, celebrate, easing, enter, ghost, glide, measure, reducedMotion, stopGlide, tokenNumber } from "./motion";
 import { personLabel } from "./reply-mode";
 import { mountSyncPill } from "./sync-pill";
@@ -499,6 +501,7 @@ export function mountList(root: HTMLElement): void {
         rowEl.dataset.key = r.key;
         rowEls.set(r.key, rowEl);
       }
+      if (r.key.startsWith("myday-due|")) rowEl.draggable = plannable(r.item); // drag onto a free gap
       if (edit?.key !== r.key) {
         const sig = note ? noteSignature(r.item) : rowSignature(r, now);
         if (rowSigs.get(r.key) !== sig) {
@@ -579,18 +582,82 @@ export function mountList(root: HTMLElement): void {
     brief.update(day);
     const counts = headerLine(day.counts);
     if (dayCounts.textContent !== counts) dayCounts.textContent = counts;
-    const sig = JSON.stringify([day.meetings, day.gaps, day.calendar, day.dayStart, day.dayEnd, Math.floor(now.getTime() / 60_000)]);
+    // Not under the plan popover: a redraw would drop the Plan button it hangs from.
+    if (isPlanPopoverOpen()) return;
+    const sig = JSON.stringify([day.meetings, day.gaps, day.planned, day.plannable, day.calendar, day.dayStart, day.dayEnd, Math.floor(now.getTime() / 60_000)]);
     if (sig === timelineSig) return;
     timelineSig = sig;
-    // A focused Join button is replaced: give focus to the same meeting's.
-    const focusedKey = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(".myday-meeting")?.dataset.key;
+    // A focused Join or Plan button is replaced: give focus to the same
+    // meeting's or gap's; any other focused control to the timeline.
+    const active = document.activeElement as HTMLElement | null;
+    const focusedKey = active?.closest<HTMLElement>(".myday-meeting")?.dataset.key;
+    const focusedGap = active?.classList.contains("myday-gap-plan") ? active.closest<HTMLElement>(".myday-gap")?.dataset.start : undefined;
+    const hadFocus = active !== null && active !== timeline && timeline.contains(active);
     renderTimeline(timeline, day, now, {
       join: (m) => join(m),
       settings: () => void api.openSettings().catch(() => {}),
+      plan: openPlan,
+      open: openId,
+      drop: (id, at) => {
+        const it = day?.plannable.find((x) => x.id === id) ?? day?.due.find((x) => x.id === id);
+        if (it) planItem(it, at);
+      },
     });
     if (focusedKey) {
       const again = Array.from(timeline.querySelectorAll<HTMLElement>(".myday-meeting")).find((li) => li.dataset.key === focusedKey);
       (again?.querySelector<HTMLElement>(".myday-join") ?? timeline).focus({ preventScroll: true });
+    } else if (hadFocus && !timeline.contains(document.activeElement)) {
+      const plan = Array.from(timeline.querySelectorAll<HTMLElement>(".myday-gap"))
+        .find((g) => focusedGap !== undefined && g.dataset.start === focusedGap)
+        ?.querySelector<HTMLElement>(".myday-gap-plan");
+      (plan ?? timeline).focus({ preventScroll: true });
+    }
+  }
+
+  /** Plans it at at (popover, drag, P); a reply or note is refused. */
+  function planItem(it: Item, at: Date): void {
+    if (!plannable(it)) return showToast("Replies can't be planned");
+    void planTask(it, at, new Date(), { toast: showToast, fail });
+  }
+
+  /** P: the selected row into the next free gap. */
+  function planSelected(row: HTMLElement): void {
+    const it = modelOf(row)?.item;
+    if (!it || !day) return;
+    if (!plannable(it)) return showToast("Replies can't be planned");
+    const next = nextPlanGap(day.gaps, new Date());
+    if (!next) return showToast("No free time left today");
+    planItem(it, next.at);
+  }
+
+  /** A gap's Plan button: its suggestions, or any task by search. The timeline catches up once it closes. */
+  function openPlan(gap: Gap, anchor: HTMLElement): void {
+    if (!day) return;
+    const byId = new Map(day.plannable.map((it) => [it.id, it]));
+    openPlanPopover(anchor, {
+      suggestions: gap.fits.map((id) => byId.get(id)).filter((it): it is Item => it !== undefined),
+      all: day.plannable,
+      label: `Plan a task into ${clockRange(new Date(gap.start), new Date(gap.end))}`,
+      pick: (it) => {
+        // The gap may have passed while the popover was open: the next one then.
+        const now = new Date();
+        const at = planStart(gap, now) ?? (day ? nextPlanGap(day.gaps, now)?.at : null);
+        if (at) planItem(it, at);
+        else showToast("No free time left today");
+      },
+      returnFocus: anchor,
+      onClose: () => render(), // the timeline held still while it was open
+    });
+  }
+
+  /** A planned block: its item in the panel, as a click on its row would. */
+  function openId(id: string): void {
+    const row = visibleRows().find((r) => r.dataset.id === id);
+    if (row) {
+      select(row, false);
+      void openDetails(row);
+    } else {
+      void loadPanel().then((mod) => mod.openPanel(id)).catch(fail);
     }
   }
 
@@ -1435,6 +1502,14 @@ export function mountList(root: HTMLElement): void {
     }
   });
 
+  sectionsBox.addEventListener("dragstart", (e) => {
+    const row = (e.target as HTMLElement).closest<HTMLElement>(".row");
+    if (!row?.draggable || !row.dataset.id || !e.dataTransfer) return;
+    if (row.classList.contains("is-editing")) return e.preventDefault();
+    e.dataTransfer.setData(DRAG_ITEM_TYPE, row.dataset.id);
+    e.dataTransfer.effectAllowed = "move";
+  });
+
   sectionsBox.addEventListener("contextmenu", (e) => {
     const row = (e.target as HTMLElement).closest<HTMLElement>(".row");
     if (!row || row.classList.contains("is-editing")) return;
@@ -1457,7 +1532,7 @@ export function mountList(root: HTMLElement): void {
   root.querySelector<HTMLButtonElement>("#notes-new")!.addEventListener("click", () => void newNote());
 
   document.addEventListener("keydown", (e) => {
-    if (e.isComposing || isMenuOpen()) return;
+    if (e.isComposing || isMenuOpen() || isPlanPopoverOpen()) return;
     const t = e.target;
     if (t instanceof Element && t.closest(".panel")) return; // the panel has its own keys
 
@@ -1575,6 +1650,12 @@ export function mountList(root: HTMLElement): void {
       case "F2":
         e.preventDefault();
         void startEdit(row);
+        return;
+      case "p":
+      case "P":
+        if (mode !== "myday") return;
+        e.preventDefault();
+        planSelected(row);
         return;
       case "s":
       case "S":

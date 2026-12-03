@@ -264,6 +264,17 @@ The design is in [my-day-design](superpowers/specs/2026-11-29-my-day-design.md);
 | MD4 | Morning | On a working day before 12:00, open the list from the tray: it opens on My day. After 12:00, or from an alert's **Open**, it opens on the list. | |
 | MD5 | Morning brief | With something due or waiting, at the default time (09:00) on a working day a card "Your day: 3 due, 2 waiting" shows with **Open My day**, which opens the list on My day. Start the app later the same morning: the card comes then (once). Nothing due or waiting: no card. | |
 
+## Planning into free time and the wrap
+
+The design is in [plan-gaps-and-wrap-design](superpowers/specs/2026-12-03-plan-gaps-and-wrap-design.md).
+
+| # | Check | How | Windows 11 |
+|---|---|---|---|
+| PG1 | Plan from the popover | On a working day, open My day with an open task due today. Hover a free gap: `Free 11:00–12:30` shows a **Plan** button. Click it: a popover with a "Search tasks" box and suggestions. Type to filter; Enter (or a click) places the task. A toast `Planned 11:00 · Undo` shows, the task draws as a 30-minute block at the gap's start and the gap shrinks. Undo puts it back. Esc closes the popover. | |
+| PG2 | Drag onto a gap | Drag a Due row onto a gap: it lands at the gap's start; on a gap over an hour it lands at the 15-minute mark under the pointer. A task due later on another day keeps its date: "Due Fri 17:00 — kept". | |
+| PG3 | `P` on a quiet day | With no meetings, the rest of the day is one free gap starting at now rounded up to 15 min (past time dimmed, no Plan button). Select a task and press `P`: it is planned into the next gap. Repeat until the day is full: the toast says "No free time left today". | |
+| PG4 | The wrap card | At end of day (set End of day a few minutes ahead) with tasks left open: the card "Wrap up the day" shows `Done today: N`, the leftovers, `Still waiting on you: ...` and the tomorrow line. Click a leftover: it opens the item. **Move to tomorrow** moves them and the card reads "Moved 4 to tomorrow" with **Undo**, which dismisses itself after 6 s; Undo restores them. **Open My day** and **Open list** open those views. A clean day shows no card; Settings > General "End-of-day wrap" off shows none. | |
+
 ## Local AI
 
 The design is in [my-day-design](superpowers/specs/2026-11-29-my-day-design.md) ("Local AI model", "Summarize"); the plan with the measurements and the model ruling is [local-ai](superpowers/plans/2026-11-29-local-ai.md).

@@ -9,5 +9,8 @@ export type {
     PrepLine,
     Preview,
     TagGroup,
-    View
+    Times,
+    View,
+    Wrap,
+    WrapLine
 } from "./models.js";

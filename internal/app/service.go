@@ -177,6 +177,39 @@ func (s *Service) SnoozeReplies() error {
 	return nil
 }
 
+// PlanAt plans a task at a time today (My day's Plan, P and drag) and drops
+// its alert cards, which were for its old time. It returns the item's
+// previous times for Undo (RestoreTimes).
+func (s *Service) PlanAt(id string, at time.Time) (core.Times, error) {
+	t, err := s.d.Core.PlanAt(id, at)
+	if err != nil {
+		return t, err
+	}
+	s.dropItemAlerts(id)
+	return t, nil
+}
+
+// RestoreTimes puts items back to the times PlanAt or MoveToTomorrow
+// returned (Undo) and drops their alert cards.
+func (s *Service) RestoreTimes(ts []core.Times) error {
+	err := s.d.Core.RestoreTimes(ts)
+	for _, t := range ts {
+		s.dropItemAlerts(t.ID)
+	}
+	return err
+}
+
+// MoveToTomorrow moves leftover tasks to the next working day (the wrap's
+// button) and returns their previous times for Undo. The moved items' cards
+// go; the wrap card stays, to show its own Undo.
+func (s *Service) MoveToTomorrow(ids []string) ([]core.Times, error) {
+	ts, err := s.d.Core.MoveToTomorrow(ids)
+	for _, t := range ts {
+		s.dropItemAlerts(t.ID)
+	}
+	return ts, err
+}
+
 // EditText returns the editable one-line form of an item.
 func (s *Service) EditText(id string) (string, error) { return s.d.Core.EditText(id) }
 

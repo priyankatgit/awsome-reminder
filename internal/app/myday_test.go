@@ -168,7 +168,9 @@ func TestBriefUsesTheDaySummary(t *testing.T) {
 	// Under heavy load the 200 ms wait may pass first: the summary then
 	// replaces the counts, so either way the card ends with it.
 	waitCards(t, h, "the summary", func(c []AlertCard) bool { return len(c) == 1 && c[0].Text == "You have one task due at 16:00." })
-	if len(got) < 2 || got[0] != "now 10:00" || got[1] != "due 16:00: send the report" {
+	// Quiet days now have gaps too: the 16:00 task holds a slot between two.
+	want := []string{"now 10:00", "free: 10:00–16:00", "free: 16:30–17:30", "due 16:00: send the report"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] || got[3] != want[3] {
 		t.Fatalf("lines %q", got)
 	}
 }

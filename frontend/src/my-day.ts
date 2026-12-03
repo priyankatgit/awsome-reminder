@@ -1,13 +1,21 @@
 // My day (the list window's second view): the header line, the morning
-// rule and the meetings timeline. The due and waiting rows are list rows;
-// list.ts renders them with the row component, so they act like the list's.
-// Follows docs/superpowers/specs/2026-11-29-my-day-design.md.
-import type { CalendarState, Meeting, MyDay, MyDayCounts } from "./api";
+// rule and the timeline (meetings, free gaps to plan into, planned tasks).
+// The due and waiting rows are list rows; list.ts renders them with the row
+// component, so they act like the list's.
+// Follows docs/superpowers/specs/2026-11-29-my-day-design.md and
+// 2026-12-03-plan-gaps-and-wrap-design.md.
+import type { CalendarState, Gap, Meeting, MyDay, MyDayCounts, PlannedTask } from "./api";
 import { el } from "./dom";
 import { icons } from "./icons";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+
+/** A planned task holds a fixed 30-minute slot. */
+export const SLOT_MS = 30 * MINUTE;
+
+/** The drag data type carrying an item ID (My day's Due rows). */
+export const DRAG_ITEM_TYPE = "text/x-item-id";
 
 /** The view the list window shows. */
 export type ListMode = "list" | "myday" | "notes";
@@ -69,33 +77,54 @@ export function dayLabel(d: Date): string {
   return dateLabel.format(d).replace(",", "");
 }
 
-/** A meeting placed on the rail: top and height are fractions of it. */
-export interface Block {
-  meeting: Meeting;
+/** Where a block sits on the rail: top and height are fractions of it. */
+interface Placement {
   top: number;
   height: number;
-  /** Side-by-side position among the meetings it overlaps. */
+  /** Side-by-side position among the blocks it overlaps. */
   lane: number;
   lanes: number;
 }
 
+/** A meeting placed on the rail. */
+export interface Block extends Placement {
+  meeting: Meeting;
+}
+
+/** A planned task placed on the rail, in lanes shared with the meetings. */
+export interface PlannedBlock extends Placement {
+  task: PlannedTask;
+}
+
 const ms = (iso: string) => new Date(iso).getTime();
 
+interface Entry {
+  meeting?: Meeting;
+  task?: PlannedTask;
+  start: number;
+  end: number;
+}
+
 /**
- * Places the timed meetings on a rail from start to end, clipped to it.
- * Meetings that overlap (directly or through a chain) share a cluster and
- * sit side by side: each takes the first lane free at its start, and every
- * meeting of a cluster is as wide as the cluster's lane count allows.
+ * Places the timed meetings and the planned tasks (30-minute blocks) on a
+ * rail from start to end, clipped to it. Blocks that overlap (directly or
+ * through a chain) share a cluster and sit side by side: each takes the
+ * first lane free at its start, and every block of a cluster is as wide as
+ * the cluster's lane count allows. At the same start a meeting comes first.
  */
-export function layoutMeetings(meetings: Meeting[], start: Date, end: Date): Block[] {
+export function layoutTimeline(meetings: Meeting[], planned: PlannedTask[], start: Date, end: Date): { meetings: Block[]; planned: PlannedBlock[] } {
+  const out = { meetings: [] as Block[], planned: [] as PlannedBlock[] };
   const s = start.getTime();
-  const span = end.getTime() - s;
-  if (span <= 0) return [];
-  const timed = meetings
-    .filter((m) => !m.allDay && ms(m.end) > s && ms(m.start) < end.getTime())
-    .sort((a, b) => ms(a.start) - ms(b.start) || ms(a.end) - ms(b.end));
-  const out: Block[] = [];
-  let cluster: Block[] = [];
+  const e = end.getTime();
+  const span = e - s;
+  if (span <= 0) return out;
+  const entries: Entry[] = [
+    ...meetings.filter((m) => !m.allDay).map((m): Entry => ({ meeting: m, start: ms(m.start), end: ms(m.end) })),
+    ...planned.map((p): Entry => ({ task: p, start: ms(p.start), end: ms(p.start) + SLOT_MS })),
+  ]
+    .filter((x) => x.end > s && x.start < e)
+    .sort((a, b) => a.start - b.start || Number(!a.meeting) - Number(!b.meeting) || a.end - b.end);
+  let cluster: Placement[] = [];
   let laneEnds: number[] = [];
   let clusterEnd = -Infinity;
   const close = () => {
@@ -103,11 +132,11 @@ export function layoutMeetings(meetings: Meeting[], start: Date, end: Date): Blo
     cluster = [];
     laneEnds = [];
   };
-  for (const m of timed) {
-    const a = Math.max(ms(m.start), s);
-    const b = Math.min(ms(m.end), end.getTime());
+  for (const x of entries) {
+    const a = Math.max(x.start, s);
+    const b = Math.min(x.end, e);
     if (a >= clusterEnd) close();
-    let lane = laneEnds.findIndex((e) => e <= a);
+    let lane = laneEnds.findIndex((t) => t <= a);
     if (lane < 0) {
       lane = laneEnds.length;
       laneEnds.push(b);
@@ -115,12 +144,24 @@ export function layoutMeetings(meetings: Meeting[], start: Date, end: Date): Blo
       laneEnds[lane] = b;
     }
     clusterEnd = Math.max(clusterEnd, b);
-    const block: Block = { meeting: m, top: (a - s) / span, height: (b - a) / span, lane, lanes: 1 };
-    cluster.push(block);
-    out.push(block);
+    const place: Placement = { top: (a - s) / span, height: (b - a) / span, lane, lanes: 1 };
+    if (x.meeting) {
+      const block: Block = Object.assign(place, { meeting: x.meeting });
+      out.meetings.push(block);
+      cluster.push(block);
+    } else {
+      const block: PlannedBlock = Object.assign(place, { task: x.task! });
+      out.planned.push(block);
+      cluster.push(block);
+    }
   }
   close();
   return out;
+}
+
+/** Places the timed meetings alone on a rail (see layoutTimeline). */
+export function layoutMeetings(meetings: Meeting[], start: Date, end: Date): Block[] {
+  return layoutTimeline(meetings, [], start, end).meetings;
 }
 
 /** Where now sits on the rail (0..1), or null outside it. */
@@ -170,16 +211,74 @@ export function joinable(m: Meeting, now: Date): boolean {
   return /^https?:\/\//i.test(m.joinUrl ?? "") && ms(m.end) > now.getTime();
 }
 
+/** d rounded up to the next quarter hour of the clock (10:12 → 10:15, 10:15 stays). */
+export function roundUp15(d: Date): Date {
+  const r = new Date(d.getTime());
+  r.setSeconds(0, 0);
+  if (r.getTime() < d.getTime()) r.setMinutes(r.getMinutes() + 1);
+  const m = r.getMinutes() % 15;
+  if (m) r.setMinutes(r.getMinutes() + 15 - m);
+  return r;
+}
+
+function floor15(d: Date): Date {
+  const r = new Date(d.getTime());
+  r.setSeconds(0, 0);
+  r.setMinutes(r.getMinutes() - (r.getMinutes() % 15));
+  return r;
+}
+
+/**
+ * Where a task planned into gap starts: the gap's start, or now rounded up
+ * once the gap has begun. Null when the gap is past or that leaves under a slot.
+ */
+export function planStart(gap: Gap, now: Date): Date | null {
+  if (gap.past) return null;
+  const s = Math.max(ms(gap.start), roundUp15(now).getTime());
+  return ms(gap.end) - s >= SLOT_MS ? new Date(s) : null;
+}
+
+/** The first gap that can still take a task, with the time it would start (P). */
+export function nextPlanGap(gaps: Gap[], now: Date): { gap: Gap; at: Date } | null {
+  for (const gap of gaps) {
+    const at = planStart(gap, now);
+    if (at) return { gap, at };
+  }
+  return null;
+}
+
+/**
+ * Where a task dropped on gap starts (ruling 17): its plan start, or, over a
+ * gap longer than an hour, the quarter hour under the pointer (pointerFrac,
+ * 0..1 down the gap), kept so the slot fits and never before now.
+ */
+export function dropTime(gap: Gap, pointerFrac: number, now: Date): Date | null {
+  const first = planStart(gap, now);
+  if (!first) return null;
+  const a = ms(gap.start);
+  const b = ms(gap.end);
+  if (b - a <= HOUR) return first;
+  const frac = Math.min(Math.max(Number.isFinite(pointerFrac) ? pointerFrac : 0, 0), 1);
+  const t = floor15(new Date(a + frac * (b - a))).getTime();
+  return new Date(Math.min(Math.max(t, first.getTime()), b - SLOT_MS));
+}
+
 export interface TimelineActions {
   join: (m: Meeting) => void;
   settings: () => void;
+  /** A gap's Plan button: open the plan popover at anchor. */
+  plan: (gap: Gap, anchor: HTMLElement) => void;
+  /** A planned block: open the item in the panel. */
+  open: (id: string) => void;
+  /** A task dragged onto a gap, at the time it lands. */
+  drop: (id: string, at: Date) => void;
 }
 
 function setVar(node: HTMLElement, name: string, value: number): void {
   node.style.setProperty(name, String(value));
 }
 
-/** Draws the timeline column: the calendar note, all-day events and the rail with meetings, free gaps and the now-line. */
+/** Draws the timeline column: the calendar note, all-day events and the rail with meetings, free gaps, planned tasks and the now-line. */
 export function renderTimeline(box: HTMLElement, day: MyDay, now: Date, act: TimelineActions): void {
   const parts: HTMLElement[] = [el("h2", "myday-col-head", "Today")];
   const timed = day.meetings.filter((m) => !m.allDay);
@@ -207,7 +306,7 @@ export function renderTimeline(box: HTMLElement, day: MyDay, now: Date, act: Tim
     a.append(el("span", "myday-allday-label", "All day"), el("span", "myday-allday-text", m.subject));
     parts.push(a);
   }
-  if (timed.length) parts.push(rail(day, timed, now, act));
+  if (timed.length || day.gaps.length || day.planned.length) parts.push(rail(day, timed, now, act));
   box.replaceChildren(...parts);
 }
 
@@ -229,16 +328,13 @@ function rail(day: MyDay, timed: Meeting[], now: Date, act: TimelineActions): HT
     const a = Math.max(ms(g.start), start.getTime());
     const b = Math.min(ms(g.end), end.getTime());
     if (b <= a) continue;
-    const gap = el("div", "myday-gap", `Free ${clockRange(new Date(ms(g.start)), new Date(ms(g.end)))}`);
-    gap.classList.toggle("is-past", ms(g.end) <= now.getTime());
-    setVar(gap, "--top", frac(a));
-    setVar(gap, "--height", (b - a) / span);
-    r.append(gap);
+    r.append(gapBlock(g, now, act, frac(a), (b - a) / span));
   }
   const next = nextMeeting(timed, now);
   const list = el("ul", "myday-meetings");
   list.setAttribute("aria-label", "Meetings");
-  for (const b of layoutMeetings(timed, start, end)) {
+  const laid = layoutTimeline(timed, day.planned, start, end);
+  for (const b of laid.meetings) {
     const m = b.meeting;
     const s = new Date(m.start);
     const e = new Date(m.end);
@@ -270,6 +366,7 @@ function rail(day: MyDay, timed: Meeting[], now: Date, act: TimelineActions): HT
     list.append(li);
   }
   r.append(list);
+  if (laid.planned.length) r.append(plannedList(laid.planned, act));
   const at = nowFraction(now, start, end);
   if (at !== null) {
     const line = el("div", "myday-now");
@@ -278,4 +375,80 @@ function rail(day: MyDay, timed: Meeting[], now: Date, act: TimelineActions): HT
     r.append(line);
   }
   return r;
+}
+
+/** A free gap: its label, and while it can still take a task a Plan button and a drop target. */
+function gapBlock(g: Gap, now: Date, act: TimelineActions, top: number, height: number): HTMLElement {
+  const range = clockRange(new Date(g.start), new Date(g.end));
+  const gap = el("div", "myday-gap");
+  gap.dataset.start = g.start; // the list finds the same gap's Plan button after a redraw
+  gap.append(el("span", "myday-gap-label", `Free ${range}`));
+  setVar(gap, "--top", top);
+  setVar(gap, "--height", height);
+  const open = planStart(g, now) !== null;
+  gap.classList.toggle("is-past", !open);
+  if (!open) return gap;
+
+  const plan = el("button", "btn btn-ghost myday-gap-plan", "Plan");
+  plan.type = "button";
+  plan.setAttribute("aria-label", `Plan a task into ${range}`);
+  plan.addEventListener("click", () => act.plan(g, plan));
+  gap.append(plan);
+
+  const carries = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes(DRAG_ITEM_TYPE);
+  gap.addEventListener("dragover", (e) => {
+    if (!carries(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    gap.classList.add("is-drop");
+  });
+  gap.addEventListener("dragleave", (e) => {
+    if (!gap.contains(e.relatedTarget as Node | null)) gap.classList.remove("is-drop");
+  });
+  gap.addEventListener("drop", (e) => {
+    gap.classList.remove("is-drop");
+    const id = e.dataTransfer?.getData(DRAG_ITEM_TYPE) ?? "";
+    if (!id) return;
+    e.preventDefault();
+    const box = gap.getBoundingClientRect();
+    const at = dropTime(g, box.height > 0 ? (e.clientY - box.top) / box.height : 0, now);
+    if (at) act.drop(id, at);
+  });
+  return gap;
+}
+
+/** Planned tasks as 30-minute blocks, in lanes with the meetings; done ones struck through. */
+function plannedList(blocks: PlannedBlock[], act: TimelineActions): HTMLElement {
+  const list = el("ul", "myday-planned-list");
+  list.setAttribute("aria-label", "Planned");
+  for (const b of blocks) {
+    const p = b.task;
+    const it = p.item;
+    const done = it.status === "done";
+    const li = el("li", "myday-planned");
+    li.dataset.id = it.id;
+    li.classList.toggle("is-done", done);
+    li.classList.toggle("is-split", b.lanes > 1);
+    setVar(li, "--top", b.top);
+    setVar(li, "--height", b.height);
+    setVar(li, "--lane", b.lane);
+    setVar(li, "--lanes", b.lanes);
+    const btn = el("button", "myday-planned-btn");
+    btn.type = "button";
+    btn.title = it.text;
+    const icon = el("span", "myday-planned-icon");
+    icon.innerHTML = icons.check;
+    icon.setAttribute("aria-hidden", "true");
+    btn.append(el("span", "sr-only", `${clock(new Date(p.start))} `), icon, el("span", "myday-planned-text", it.text));
+    if (done) btn.append(el("span", "sr-only", " (done)"));
+    btn.addEventListener("click", () => act.open(it.id));
+    btn.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.isComposing) return;
+      e.preventDefault(); // no click as well
+      act.open(it.id);
+    });
+    li.append(btn);
+    list.append(li);
+  }
+  return list;
 }

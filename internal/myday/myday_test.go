@@ -99,7 +99,7 @@ func TestBuildSnooze(t *testing.T) {
 
 func TestBuildEmptyIsNeverNil(t *testing.T) {
 	d := build(nil, Calendar{})
-	if d.Due == nil || d.Waiting == nil || d.Meetings == nil || d.Gaps == nil {
+	if d.Due == nil || d.Waiting == nil || d.Meetings == nil || d.Gaps == nil || d.Planned == nil || d.Plannable == nil {
 		t.Fatalf("nil slice in %+v", d)
 	}
 	if d.Calendar != CalendarNotConnected {
@@ -133,6 +133,9 @@ func TestGaps(t *testing.T) {
 	}}
 	d := build(nil, cal)
 	eq(t, "gaps", gapStrings(d.Gaps), []string{"09:00-10:00", "12:00-13:00", "16:00-17:30"})
+	if len(d.Gaps) != 3 || !d.Gaps[0].Past || d.Gaps[1].Past || d.Gaps[2].Past {
+		t.Fatalf("past flags %+v", d.Gaps)
+	}
 	if d.Counts.Meetings != 4 || len(d.Meetings) != 5 || d.Meetings[0].Key != "holiday" {
 		t.Fatalf("meetings %d %v", d.Counts.Meetings, d.Meetings)
 	}
@@ -142,8 +145,135 @@ func TestGaps(t *testing.T) {
 // the day leaves no gap after it.
 func TestGapsEdges(t *testing.T) {
 	cal := Calendar{State: CalendarOK, Meetings: []Meeting{meeting("early", 8, 0, 9, 45), meeting("late", 17, 0, 19, 0)}}
-	eq(t, "gaps", gapStrings(build(nil, cal).Gaps), []string{"09:45-17:00"})
-	eq(t, "no meetings", gapStrings(build(nil, Calendar{State: CalendarOK}).Gaps), []string{})
+	eq(t, "gaps", gapStrings(build(nil, cal).Gaps), []string{"10:15-17:00"})
+	eq(t, "no meetings: rest of the day", gapStrings(build(nil, Calendar{State: CalendarOK}).Gaps), []string{"10:15-17:30"})
+}
+
+func TestGapsNoMeetingsNonWorkDay(t *testing.T) {
+	sat := time.Date(2026, 11, 28, 10, 12, 0, 0, time.UTC)
+	d := Build(Input{Settings: settings.Defaults("windows"), Now: sat, Loc: time.UTC})
+	if len(d.Gaps) != 0 {
+		t.Fatalf("gaps %v", gapStrings(d.Gaps))
+	}
+}
+
+func TestGapStraddlingNowTooShortIsPast(t *testing.T) {
+	late := time.Date(2026, 11, 30, 17, 10, 0, 0, time.UTC)
+	d := Build(Input{Settings: settings.Defaults("windows"), Now: late, Loc: time.UTC})
+	eq(t, "gaps", gapStrings(d.Gaps), []string{"09:00-17:30"})
+	if !d.Gaps[0].Past {
+		t.Fatalf("not past: %+v", d.Gaps[0])
+	}
+}
+
+func plannedStarts(d Day) []string {
+	out := []string{}
+	for _, p := range d.Planned {
+		out = append(out, p.Item.ID+"@"+p.Start.Format("15:04"))
+	}
+	return out
+}
+
+func TestPlannedTasksShrinkGaps(t *testing.T) {
+	d := build([]model.Item{task("a", ptr(at(14, 0)))}, Calendar{})
+	eq(t, "gaps", gapStrings(d.Gaps), []string{"10:15-14:00", "14:30-17:30"})
+	eq(t, "planned", plannedStarts(d), []string{"a@14:00"})
+}
+
+func TestPromisesDoNotBlockTime(t *testing.T) {
+	p := task("p", ptr(at(15, 0)))
+	p.MailKind = model.MailKindPromise
+	d := build([]model.Item{reply("r", "Sam", ptr(at(14, 0)), now.Add(-time.Hour)), p}, Calendar{})
+	eq(t, "gaps", gapStrings(d.Gaps), []string{"10:15-17:30"})
+	if len(d.Planned) != 0 {
+		t.Fatalf("planned %v", plannedStarts(d))
+	}
+}
+
+func TestPlannedDoneTodayIsDrawnNotBusy(t *testing.T) {
+	done := task("d", ptr(at(11, 0)))
+	done.Status = model.StatusDone
+	d := Build(Input{Done: []model.Item{done}, Settings: settings.Defaults("windows"), Now: now, Loc: time.UTC})
+	eq(t, "gaps", gapStrings(d.Gaps), []string{"10:15-17:30"})
+	eq(t, "planned", plannedStarts(d), []string{"d@11:00"})
+	if d.Planned[0].Item.Status != model.StatusDone {
+		t.Fatal("not done")
+	}
+}
+
+func TestPlannedUsesSnoozeToday(t *testing.T) {
+	it := task("s", ptr(at(16, 0)))
+	it.SnoozeUntil = ptr(at(11, 0))
+	d := build([]model.Item{it}, Calendar{})
+	eq(t, "planned", plannedStarts(d), []string{"s@11:00"})
+	eq(t, "gaps", gapStrings(d.Gaps), []string{"10:15-11:00", "11:30-17:30"})
+}
+
+func TestPlannedSnoozedToLaterDayHoldsNoBlock(t *testing.T) {
+	it := task("s", ptr(at(14, 0)))
+	it.SnoozeUntil = ptr(at(11, 0).AddDate(0, 0, 1))
+	d := build([]model.Item{it}, Calendar{})
+	eq(t, "planned", plannedStarts(d), []string{})
+	eq(t, "gaps", gapStrings(d.Gaps), []string{"10:15-17:30"})
+}
+
+func suggestFixture() []model.Item {
+	mk := func(id string, due *time.Time, prio string, age time.Duration) model.Item {
+		it := task(id, due)
+		it.Priority = prio
+		it.CreatedAt = now.Add(-age)
+		return it
+	}
+	note := mk("note", nil, "", time.Hour)
+	note.Kind = model.KindNote
+	return []model.Item{
+		mk("new", nil, "", time.Hour),
+		mk("old", nil, "", 72*time.Hour),
+		mk("low", nil, model.PriorityLow, time.Hour),
+		mk("high", nil, model.PriorityHigh, time.Hour),
+		mk("slot", ptr(at(15, 0)), "", time.Hour),
+		mk("tonight", ptr(at(20, 0)), "", time.Hour),
+		mk("o2", ptr(at(9, 30)), "", time.Hour),
+		mk("o1", ptr(at(8, 0)), "", time.Hour),
+		note,
+		reply("rep", "Sam", ptr(at(8, 0)), now.Add(-time.Hour)),
+	}
+}
+
+func TestSuggestOrderAndCap(t *testing.T) {
+	want := []string{"o1", "o2", "tonight", "high", "low"}
+	d := build(suggestFixture(), Calendar{})
+	for _, g := range d.Gaps {
+		eq(t, "fits", g.Fits, want)
+	}
+	if len(d.Gaps) == 0 {
+		t.Fatal("no gaps")
+	}
+	eq(t, "suggest", ids(Suggest(suggestFixture(), now, at(9, 0), at(17, 30))), want)
+}
+
+func TestSuggestSkipsSnoozedAhead(t *testing.T) {
+	it := task("o", ptr(at(8, 0)))
+	it.SnoozeUntil = ptr(at(11, 0))
+	eq(t, "suggest", ids(Suggest([]model.Item{it}, now, at(9, 0), at(17, 30))), []string{})
+}
+
+func TestPlannableExcludesMailKinds(t *testing.T) {
+	it := task("w", ptr(at(14, 0)))
+	it.MailKind = "awaiting"
+	d := build([]model.Item{it}, Calendar{})
+	if len(d.Planned) != 0 || len(d.Plannable) != 0 || len(d.Gaps) != 1 || len(d.Gaps[0].Fits) != 0 {
+		t.Fatalf("%+v", d)
+	}
+}
+
+func TestPlannableOrder(t *testing.T) {
+	items := suggestFixture()
+	fri := task("fri", ptr(at(24*4+10, 0)))
+	fri.CreatedAt = now.Add(-100 * time.Hour)
+	items = append(items, fri)
+	d := build(items, Calendar{})
+	eq(t, "plannable", ids(d.Plannable), []string{"o1", "o2", "tonight", "high", "low", "fri", "old", "new", "slot"})
 }
 
 func TestBounds(t *testing.T) {

@@ -4,7 +4,7 @@
 // load and gets the whole queue again with every alerts:show event. Besides
 // reminders it shows reply nudges (kind "nudge": Replied instead of Done)
 // and the end-of-day sweep (kind "sweep": Open list and Tomorrow).
-import { api, errorText, events, on, type AlertCard, type Prep, type PrepKind, type PrepLine, type SnoozePreset } from "./api";
+import { api, errorText, events, on, type AlertCard, type Prep, type PrepKind, type PrepLine, type SnoozePreset, type Wrap } from "./api";
 import { el, motionMs, tagChip } from "./dom";
 import { icons } from "./icons";
 import { agoLabel, timeLabel } from "./item-row";
@@ -47,6 +47,19 @@ export function sweepText(people: string[]): string {
   return `${n} ${n === 1 ? "person is" : "people are"} still waiting on you — ${people.join(", ")}`;
 }
 
+/** How long the wrap card stays, with Undo, after Move to tomorrow. */
+const WRAP_UNDO_MS = 6000;
+
+/** The wrap card's lines: done count, leftovers, "+N more", who waits, tomorrow. */
+export function wrapLines(w: Wrap): string[] {
+  const lines = [`Done today: ${w.done}`, ...(w.left ?? []).map((l) => l.text)];
+  if (w.leftMore > 0) lines.push(`+${w.leftMore} more`);
+  const people = w.people ?? [];
+  if (people.length) lines.push(`Still waiting on you: ${people.join(", ")}`);
+  if (w.tomorrow) lines.push(w.tomorrow);
+  return lines;
+}
+
 /**
  * A meeting card's line, saying what really happens: "Transcribe this meeting? · Teams call",
  * "Recording · Teams call", "Live transcript · Teams call" or, after the call, "Transcribing · Teams call".
@@ -65,7 +78,8 @@ export function isMeetingCard(c: AlertCard): boolean {
 /** What the card says: the item's text, or for the sweep, who is waiting. */
 function cardText(c: AlertCard): string {
   if (isMeetingCard(c)) return meetingText(c);
-  return c.kind === "sweep" ? sweepText(c.people) : c.text;
+  if (c.kind === "sweep") return c.wrap ? "Wrap up the day" : sweepText(c.people);
+  return c.text;
 }
 
 /**
@@ -351,22 +365,88 @@ export function mountAlert(root: HTMLElement): void {
       if (prep) text.after(prep);
     }
     if (card.kind === "sweep") {
-      // Not about one item: Open list shows the Waiting section, Tomorrow
-      // snoozes every reply (Go then drops this card and the nudges).
-      const openList = el("button", "btn btn-primary alert-btn");
-      openList.type = "button";
-      openList.append(el("span", undefined, "Open list"));
-      const tomorrow = el("button", "btn btn-ghost alert-btn");
-      tomorrow.type = "button";
-      tomorrow.innerHTML = icons.snooze;
-      tomorrow.append(el("span", undefined, "Tomorrow"));
-      actions.replaceChildren(openList, tomorrow);
-      snoozeRow.remove();
+      // The end-of-day wrap: not about one item. Move to tomorrow keeps the
+      // card (Go drops only the moved items' cards) and offers Undo.
+      const wrap = card.wrap;
+      const btn = (label: string, primary: boolean, icon = "") => {
+        const b = el("button", `btn ${primary ? "btn-primary" : "btn-ghost"} alert-btn`);
+        b.type = "button";
+        if (icon) b.innerHTML = icon;
+        b.append(el("span", undefined, label));
+        return b;
+      };
+      const openList = btn("Open list", !wrap);
       openList.addEventListener("click", () => {
         void api.openList("").catch(() => undefined);
         void act(v, () => api.dismissAlert(card.key), false);
       });
-      tomorrow.addEventListener("click", () => void act(v, () => api.snoozeReplies(), false));
+      snoozeRow.remove();
+      if (!wrap) {
+        actions.replaceChildren(openList);
+      } else {
+        const left = wrap.left ?? [];
+        const lines = wrapLines(wrap);
+        const list = el("ul", "alert-wrap");
+        lines.forEach((line, i) => {
+          const li = el("li");
+          const l = left[i - 1];
+          if (l) {
+            const item = el("button", "alert-wrap-item", line);
+            item.type = "button";
+            item.title = line;
+            item.addEventListener("click", () => {
+              void api.openList(l.id).catch(() => undefined);
+              void act(v, () => api.dismissAlert(card.key), false);
+            });
+            li.append(item);
+          } else {
+            li.textContent = line;
+          }
+          list.append(li);
+        });
+        text.after(list);
+        const move = btn("Move to tomorrow", true, icons.snooze);
+        const openDay = btn("Open My day", !left.length);
+        openDay.addEventListener("click", () => {
+          void api.openMyDay().catch(() => undefined);
+          void act(v, () => api.dismissAlert(card.key), false);
+        });
+        actions.replaceChildren(...(left.length ? [move, openDay, openList] : [openDay, openList]));
+        let timer = 0;
+        close.addEventListener("click", () => window.clearTimeout(timer));
+        move.addEventListener("click", async () => {
+          move.disabled = true;
+          try {
+            const moved = await api.moveToTomorrow(wrap.leftIds?.length ? wrap.leftIds : left.map((l) => l.id));
+            v.error.hidden = true;
+            const msg = moved.length ? `Moved ${moved.length} to tomorrow` : "Nothing left to move";
+            text.textContent = msg;
+            text.title = msg;
+            list.hidden = true;
+            if (moved.length) {
+              const undo = btn("Undo", true);
+              actions.replaceChildren(undo);
+              undo.addEventListener("click", () => {
+                window.clearTimeout(timer);
+                void act(v, async () => {
+                  await api.restoreTimes(moved);
+                  await api.dismissAlert(card.key);
+                }, false);
+              });
+            } else {
+              actions.replaceChildren();
+            }
+            timer = window.setTimeout(() => {
+              // Even when the card sits in the "+N more" overflow; skip only if it already left.
+              if (queue.some((c) => c.key === card.key)) void act(v, () => api.dismissAlert(card.key), false);
+            }, WRAP_UNDO_MS);
+          } catch (err) {
+            move.disabled = false;
+            v.error.textContent = errorText(err);
+            v.error.hidden = false;
+          }
+        });
+      }
     }
     if (card.kind === "brief") {
       // The morning brief: the local AI's summary of the day, or today's

@@ -321,3 +321,14 @@ func TestPushConfigOffSkipsKeychain(t *testing.T) {
 		t.Fatalf("on: token %q, on %v, reads %d", cfg.Token, on, tok.gets)
 	}
 }
+
+// A wrap card (a sweep with no replies) has no phone push to cancel.
+func TestPushSeqWrapCardHasNone(t *testing.T) {
+	due := time.Date(2026, 12, 1, 17, 0, 0, 0, time.UTC)
+	if seq, ok := pushSeq(AlertCard{Kind: scheduler.KindSweep, DueAt: due}); ok || seq != "" {
+		t.Errorf("wrap card: %q %v, want none", seq, ok)
+	}
+	if _, ok := pushSeq(AlertCard{Kind: scheduler.KindSweep, DueAt: due, People: []string{"Sam"}}); !ok {
+		t.Error("a sweep with replies keeps its push seq")
+	}
+}

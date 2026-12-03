@@ -27,6 +27,8 @@ const api = vi.hoisted(() => ({
     counts: { meetings: 0, due: 0, waiting: 0, promises: 0 },
     dayStart: new Date().toISOString(),
     dayEnd: new Date().toISOString(),
+    planned: [],
+    plannable: [],
   }),
   captureNote: vi.fn(async (_input: string, _body: string) => ({ id: "new1" })),
   deleteItem: vi.fn(async (_id: string) => {}),

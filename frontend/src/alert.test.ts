@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AlertCard, Prep } from "./api";
+import type { AlertCard, Prep, Wrap } from "./api";
 
 const h = vi.hoisted(() => {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
@@ -15,6 +15,8 @@ const api = vi.hoisted(() => ({
   done: vi.fn(async (_id: string) => {}),
   snooze: vi.fn(async (_id: string, _preset: string) => {}),
   snoozeReplies: vi.fn(async () => {}),
+  moveToTomorrow: vi.fn(async (ids: string[]) => ids.map((id) => ({ id }))),
+  restoreTimes: vi.fn(async (_ts: unknown[]) => {}),
   openList: vi.fn(async (_id: string) => {}),
   openMyDay: vi.fn(async () => {}),
   dismissAlert: vi.fn(async (_key: string) => {}),
@@ -39,7 +41,7 @@ vi.mock("./api", () => ({
   },
 }));
 
-import { mountAlert, peopleLine, whenLabel } from "./alert";
+import { mountAlert, peopleLine, whenLabel, wrapLines } from "./alert";
 
 const HOUR = 3_600_000;
 
@@ -48,6 +50,7 @@ function card(p: Partial<AlertCard>): AlertCard {
     joinUrl: "",
     location: "",
     entryId: "",
+    wrap: null,
     key: "k",
     itemId: "i",
     text: "a card",
@@ -147,18 +150,7 @@ describe("sweep card", () => {
     expect(root.querySelector(".alert-text")!.textContent).toBe("3 people are still waiting on you — Priya, Sam, Ops channel");
     const one = await mount([sweep(["Priya"])]);
     expect(one.querySelector(".alert-text")!.textContent).toBe("1 person is still waiting on you — Priya");
-    expect(buttons(one.querySelector(".alert-card")!).map((b) => b.textContent)).toEqual(["Open list", "Tomorrow"]);
-  });
-
-  it("Tomorrow snoozes every reply, then the card closes", async () => {
-    const root = await mount([sweep(["Priya", "Someone"])]);
-    const tomorrow = buttons(root.querySelector(".alert-card")!).find((b) => b.textContent === "Tomorrow")!;
-    tomorrow.click();
-    await tick();
-    await tick();
-    expect(api.snoozeReplies).toHaveBeenCalledTimes(1);
-    expect(api.done).not.toHaveBeenCalled();
-    expect(root.querySelector(".alert-card")).toBeNull();
+    expect(buttons(one.querySelector(".alert-card")!).map((b) => b.textContent)).toEqual(["Open list"]);
   });
 
   it("Open list opens the list unfocused and dismisses the card", async () => {
@@ -170,6 +162,153 @@ describe("sweep card", () => {
     expect(api.openList).toHaveBeenCalledWith("");
     expect(api.dismissAlert).toHaveBeenCalledWith("sweep|2026-12-02");
     expect(root.querySelector(".alert-card")).toBeNull();
+  });
+});
+
+describe("wrap card", () => {
+  beforeEach(() => vi.clearAllMocks());
+  const wrap = (p: Partial<Wrap> = {}): Wrap => ({
+    done: 6,
+    left: [
+      { id: "a", text: "Send invoice" },
+      { id: "b", text: "Book flights" },
+    ],
+    leftMore: 0,
+    people: null,
+    tomorrow: "",
+    nextDay: "0001-01-01T00:00:00Z",
+    nextDue: 0,
+    leftIds: ["a", "b"],
+    ...p,
+  });
+  const wrapCard = (w: Wrap) => card({ key: "sweep|2026-12-03", itemId: "", text: "", kind: "sweep", wrap: w });
+
+  it("wrapLines lists done, leftovers, more, people and tomorrow", () => {
+    expect(wrapLines(wrap({ leftMore: 2, people: ["Priya", "Sam"], tomorrow: "Tomorrow: 3 tasks due" }))).toEqual([
+      "Done today: 6",
+      "Send invoice",
+      "Book flights",
+      "+2 more",
+      "Still waiting on you: Priya, Sam",
+      "Tomorrow: 3 tasks due",
+    ]);
+    expect(wrapLines(wrap({ left: null }))).toEqual(["Done today: 6"]);
+  });
+
+  it("renders the title, when-line, lines and buttons", async () => {
+    const root = await mount([wrapCard(wrap({ people: ["Priya"] }))]);
+    const node = root.querySelector<HTMLElement>(".alert-card")!;
+    expect(node.querySelector(".alert-text")!.textContent).toBe("Wrap up the day");
+    expect(node.querySelector(".alert-when")!.textContent).toBe("end of day");
+    expect(Array.from(node.querySelectorAll(".alert-wrap li")).map((li) => li.textContent)).toEqual([
+      "Done today: 6",
+      "Send invoice",
+      "Book flights",
+      "Still waiting on you: Priya",
+    ]);
+    expect(buttons(node).map((b) => b.textContent)).toEqual(["Move to tomorrow", "Open My day", "Open list"]);
+  });
+
+  it("has no Move button without leftovers; Open My day is primary", async () => {
+    const root = await mount([wrapCard(wrap({ left: [], people: ["Priya"] }))]);
+    const bs = buttons(root.querySelector(".alert-card")!);
+    expect(bs.map((b) => b.textContent)).toEqual(["Open My day", "Open list"]);
+    expect(bs[0].classList.contains("btn-primary")).toBe(true);
+  });
+
+  it("clicking a leftover opens it and dismisses the card", async () => {
+    const root = await mount([wrapCard(wrap())]);
+    root.querySelector<HTMLButtonElement>(".alert-wrap-item")!.click();
+    await tick();
+    expect(api.openList).toHaveBeenCalledWith("a");
+    expect(api.dismissAlert).toHaveBeenCalledWith("sweep|2026-12-03");
+  });
+
+  it("Move to tomorrow sends every leftover, not just the listed ones", async () => {
+    const ids = ["a", "b", "c", "d", "e", "f", "g"];
+    const left = ids.slice(0, 5).map((id) => ({ id, text: id }));
+    const root = await mount([wrapCard(wrap({ left, leftMore: 2, leftIds: ids }))]);
+    const node = root.querySelector<HTMLElement>(".alert-card")!;
+    buttons(node).find((b) => b.textContent === "Move to tomorrow")!.click();
+    await tick();
+    expect(api.moveToTomorrow).toHaveBeenCalledWith(ids);
+  });
+
+  it("Move to tomorrow moves the leftovers and offers Undo", async () => {
+    const root = await mount([wrapCard(wrap())]);
+    const node = root.querySelector<HTMLElement>(".alert-card")!;
+    buttons(node).find((b) => b.textContent === "Move to tomorrow")!.click();
+    await tick();
+    expect(api.moveToTomorrow).toHaveBeenCalledWith(["a", "b"]);
+    expect(node.querySelector(".alert-text")!.textContent).toBe("Moved 2 to tomorrow");
+    expect(buttons(node).map((b) => b.textContent)).toEqual(["Undo"]);
+    buttons(node)[0].click();
+    await tick();
+    await tick();
+    expect(api.restoreTimes).toHaveBeenCalledWith([{ id: "a" }, { id: "b" }]);
+    expect(api.dismissAlert).toHaveBeenCalledWith("sweep|2026-12-03");
+  });
+
+  it("dismisses itself 6 s after Move, unless Undo came first", async () => {
+    const root = await mount([wrapCard(wrap())]);
+    const node = root.querySelector<HTMLElement>(".alert-card")!;
+    vi.useFakeTimers();
+    try {
+      buttons(node).find((b) => b.textContent === "Move to tomorrow")!.click();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(api.dismissAlert).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(api.dismissAlert).toHaveBeenCalledWith("sweep|2026-12-03");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a retried Move that succeeds hides the old error", async () => {
+    api.moveToTomorrow.mockRejectedValueOnce(new Error("boom"));
+    const root = await mount([wrapCard(wrap())]);
+    const node = root.querySelector<HTMLElement>(".alert-card")!;
+    const move = () => buttons(node).find((b) => b.textContent === "Move to tomorrow")!;
+    move().click();
+    await tick();
+    expect(node.querySelector<HTMLElement>(".alert-error")!.hidden).toBe(false);
+    move().click();
+    await tick();
+    expect(node.querySelector<HTMLElement>(".alert-error")!.hidden).toBe(true);
+    expect(node.querySelector(".alert-text")!.textContent).toBe("Moved 2 to tomorrow");
+  });
+
+  it("says so, with no Undo, when nothing was moved, then dismisses", async () => {
+    api.moveToTomorrow.mockResolvedValueOnce([]);
+    const root = await mount([wrapCard(wrap())]);
+    const node = root.querySelector<HTMLElement>(".alert-card")!;
+    vi.useFakeTimers();
+    try {
+      buttons(node).find((b) => b.textContent === "Move to tomorrow")!.click();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(node.querySelector(".alert-text")!.textContent).toBe("Nothing left to move");
+      expect(buttons(node)).toEqual([]);
+      await vi.advanceTimersByTimeAsync(6500);
+      expect(api.dismissAlert).toHaveBeenCalledWith("sweep|2026-12-03");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("auto-dismisses even when the card sits in the overflow", async () => {
+    const more = (n: number) => card({ key: `x${n}`, itemId: `x${n}` });
+    const root = await mount([wrapCard(wrap())]);
+    const node = root.querySelector<HTMLElement>(".alert-card")!;
+    vi.useFakeTimers();
+    try {
+      buttons(node).find((b) => b.textContent === "Move to tomorrow")!.click();
+      await vi.advanceTimersByTimeAsync(10);
+      h.show([wrapCard(wrap()), more(1), more(2), more(3)]); // newer cards push the wrap into "+N more"
+      await vi.advanceTimersByTimeAsync(7000);
+      expect(api.dismissAlert).toHaveBeenCalledWith("sweep|2026-12-03");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

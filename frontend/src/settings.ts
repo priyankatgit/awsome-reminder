@@ -409,7 +409,7 @@ const TEMPLATE = `
             <input class="input input-time" id="end-of-day" type="time" step="60" required
                    aria-describedby="end-of-day-help end-of-day-error" />
           </div>
-          <p class="field-help" id="end-of-day-help">Where your working day ends: the end-of-day sweep runs then, and working hours stop counting.</p>
+          <p class="field-help" id="end-of-day-help">Where your working day ends: the end-of-day wrap runs then, and working hours stop counting.</p>
           <p class="field-error" id="end-of-day-error" role="alert" hidden></p>
         </div>
       </section>
@@ -436,10 +436,10 @@ const TEMPLATE = `
         </div>
         <div class="field">
           <div class="field-row field-switch">
-            <label class="field-label" for="eod-sweep">End-of-day sweep</label>
+            <label class="field-label" for="eod-sweep">End-of-day wrap</label>
             <input class="switch" id="eod-sweep" type="checkbox" role="switch" aria-describedby="eod-sweep-help" />
           </div>
-          <p class="field-help" id="eod-sweep-help">At the end of day, asks what to do with the replies still open.</p>
+          <p class="field-help" id="eod-sweep-help">At the end of day, sums up what got done and what is left, and offers to move the rest to tomorrow.</p>
         </div>
       </section>
       <section class="settings-panel" data-tab="email">
