@@ -20,10 +20,12 @@ import { mountEditor } from "./editor";
 import { mailActions } from "./mail-actions";
 import { dueField, isEditing, personField, priorityField, repeatField, sourceField, tagsField, titleField } from "./fields";
 import { emailSummary } from "./summary";
+import { compactSummary } from "./compact";
 import { mountTranscript, transcriptOf } from "./transcript";
 
 const WIDEN_TO = 1100; // px: the list window grows to this when narrower (capped to the screen)
 const REFRESH_DEBOUNCE_MS = 50;
+const EXPANDED_KEY = "awesome-reminder.panel.expanded";
 
 export interface PanelHooks {
   /** Deletes the item through the list, which shows its Undo toast. */
@@ -106,7 +108,12 @@ closeBtn.type = "button";
 closeBtn.setAttribute("aria-label", "Close details");
 closeBtn.title = "Close (Esc)";
 closeBtn.innerHTML = icons.close;
-head.append(heading, closeBtn);
+/** Expand: the panel takes the whole window and the description all its height. */
+const expandBtn = el("button", "icon-btn");
+expandBtn.type = "button";
+const headBtns = el("div", "panel-head-btns");
+headBtns.append(expandBtn, closeBtn);
+head.append(heading, headBtns);
 
 const title = titleField((text) => shown && titleSaver.change(shown.id, text));
 const priority = priorityField((p) => {
@@ -158,7 +165,46 @@ const mail = mailActions({ closed: (id) => void (openId === id && closePanel()) 
 /** A #meeting task's transcript (meeting notes), below the description. */
 const transcript = mountTranscript();
 descriptionHost.addEventListener("transcript:open", (e) => transcript.open((e as CustomEvent<string>).detail));
-body.append(title.root, priority.root, due.root, repeat.root, tags.root, owedTo.root, source.root, mail.root, summary.root, desc, transcript.root);
+/** Expanded only: the fields folded into one line; a click unfolds them. */
+const compact = el("button", "panel-compact");
+compact.type = "button";
+compact.title = "Show all fields";
+// Folded away while expanded, so the description gets the height.
+for (const f of [priority.root, due.root, repeat.root, tags.root, owedTo.root, source.root, mail.root, summary.root]) f.classList.add("panel-prop");
+body.append(title.root, compact, priority.root, due.root, repeat.root, tags.root, owedTo.root, source.root, mail.root, summary.root, desc, transcript.root);
+
+function loadExpanded(): boolean {
+  try {
+    return localStorage.getItem(EXPANDED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+let expanded = false;
+function setExpanded(on: boolean): void {
+  expanded = on;
+  root.classList.toggle("is-expanded", on);
+  root.classList.remove("show-props");
+  expandBtn.innerHTML = on ? icons.collapse : icons.expand;
+  const label = on ? "Restore details panel" : "Expand description";
+  expandBtn.setAttribute("aria-label", label);
+  expandBtn.setAttribute("aria-pressed", String(on));
+  expandBtn.title = `${label} (Ctrl+Shift+E)`;
+  try {
+    localStorage.setItem(EXPANDED_KEY, on ? "1" : "0");
+  } catch {
+    // per-viewer convenience only
+  }
+}
+setExpanded(loadExpanded());
+expandBtn.addEventListener("click", () => setExpanded(!expanded));
+compact.addEventListener("click", () => {
+  const show = !root.classList.contains("show-props");
+  root.classList.toggle("show-props", show);
+  compact.setAttribute("aria-expanded", String(show));
+  compact.title = show ? "Hide the fields" : "Show all fields";
+});
 
 const foot = el("footer", "panel-foot");
 const meta = el("p", "panel-meta");
@@ -289,6 +335,8 @@ function fill(force: boolean, own?: Field): void {
   source.fill(it);
   mail.fill(it);
   summary.show(it);
+  const tagLine = (it.tags ?? []).filter((t) => t !== "inbox").map((t) => `#${t}`).join(" ");
+  compact.textContent = note ? tagLine || "No tags" : compactSummary(it, new Date());
   if (force || (!isEditing(descriptionHost) && descriptionSaver.status() !== "saving")) editor.fill(it.description ?? "", force, note);
 
   const now = new Date();
@@ -429,6 +477,11 @@ root.addEventListener("keydown", (e) => {
 
 /** Ctrl+S saves now, wherever focus is in the window. */
 function onDocKey(e: KeyboardEvent): void {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "e") {
+    e.preventDefault();
+    setExpanded(!expanded);
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") {
     e.preventDefault();
     void flushAll();

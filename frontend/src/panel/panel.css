@@ -102,6 +102,12 @@ html[data-vt] .panel {
   border-bottom: var(--hairline) solid var(--border);
 }
 
+.panel-head-btns {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 .panel-heading {
   margin: 0;
   color: var(--fg-muted);
@@ -333,17 +339,79 @@ html[data-vt] .panel {
 
 /* ---------- Description: Markdown editor (editor.ts) ---------- */
 
+/* The description takes whatever height the fields leave. */
 .panel-desc-field {
   display: flex;
+  flex: 1 0 auto;
   flex-direction: column;
   gap: var(--space-2);
 }
 
 .md-editor {
   display: flex;
+  flex: 1 0 auto;
   flex-direction: column;
   gap: var(--space-2);
   border-radius: var(--radius-chip);
+}
+
+.panel-desc-field .md-text,
+.panel-desc-field .md-preview {
+  flex: 1 0 auto;
+}
+
+/* ---------- Expanded: the whole window, the description all of its height ---------- */
+
+.panel.is-expanded {
+  width: 100%;
+}
+
+.panel-compact {
+  display: none;
+  align-self: flex-start;
+  max-width: 100%;
+  height: var(--control-height);
+  padding: 0 var(--space-3);
+  overflow: hidden;
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-hover), color var(--dur-hover);
+}
+
+.panel-compact:hover {
+  background: var(--muted);
+  color: var(--fg);
+}
+
+.panel.is-expanded .panel-compact {
+  display: block;
+  flex: none;
+}
+
+.panel.is-expanded:not(.show-props) .panel-prop {
+  display: none;
+}
+
+/* The editor fills the body and scrolls inside, so the toolbar stays in view. */
+.panel.is-expanded:not(.show-props) .panel-desc-field,
+.panel.is-expanded:not(.show-props) .md-editor {
+  flex: 1 1 0;
+  min-height: var(--panel-desc-min);
+}
+
+.panel.is-expanded:not(.show-props) .md-text,
+.panel.is-expanded:not(.show-props) .md-preview {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  resize: none;
 }
 
 /* A file dragged over the editor: a dashed accent outline (no layout shift). */
