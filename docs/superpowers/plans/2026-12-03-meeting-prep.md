@@ -36,6 +36,9 @@
 - **R10** The alert window's `alertMaxHeight` goes from 420 to 560 DIPs: a full heads-up card (about 360) plus one plain card fit without scrolling; more still scrolls as today.
 - **R11** Agenda: greeting lines are lines of at most 40 characters that start with "hi", "hello", "hey", "dear" or "good morning/afternoon/evening" as a word. URL-only lines: the trimmed line, with any `<>` removed, starts with `http://`, `https://` or `www.` and has no spaces. Whitespace inside a line is collapsed. Over-long lines are cut to 120 runes with a trailing "…" counted inside the 120.
 - **R12** Clicking an open row calls `api.openList(id)` (the list window's panel opens on that item) and dismisses the heads-up, like the reminder card's Open.
+- **R13** (during build) `myday` imports `core`, so `core.MeetingPrep` takes `core.PrepMeeting{Subject, Solo, Agenda, People []PrepPerson}`; `internal/app` converts `myday.Meeting` to it.
+- **R14** (during build) `api.ts` marks `Meeting.attendees`/`agenda` optional, so My day fixtures in other sessions' files need no change.
+- **R15** (final review) A meeting with no subject shows no "task" rows (it would match every untitled Teams call), overriding Review Focus 4; "Priya Shah, PhD" gives "Priya" (the "Last, First" form needs one word before the comma).
 
 ## Review Focus
 

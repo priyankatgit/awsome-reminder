@@ -138,8 +138,8 @@ func TestPrepTaskPrefix(t *testing.T) {
 		t.Fatal("other subject matched")
 	}
 	empty := PrepMeeting{People: clientMeeting.People}
-	if p := buildPrep(empty, []model.Item{meetingTask("1", "Meeting: Teams call (Mon 1 Dec, 11:00)", "meeting")}); len(p.Open) != 1 {
-		t.Fatal("default subject did not match")
+	if p := buildPrep(empty, []model.Item{meetingTask("1", "Meeting: Teams call (Mon 1 Dec, 11:00)", "meeting")}); len(p.Open) != 0 {
+		t.Fatal("a meeting with no subject matched an untitled call's task")
 	}
 }
 
@@ -152,6 +152,9 @@ func TestPrepPeople(t *testing.T) {
 		{Name: "Bo", Addr: "b@x.com"},
 		{Name: "Cy", Addr: "c@x.com"},
 	}}
+	if got := firstName("Priya Shah, PhD", ""); got != "Priya" {
+		t.Fatalf("suffix after a comma: %q", got)
+	}
 	p := buildPrep(m, nil)
 	if want := []string{"Priya", "Sam", "Ana", "Bo"}; !reflect.DeepEqual(p.People, want) || p.More != 1 {
 		t.Fatalf("people %v more %d", p.People, p.More)

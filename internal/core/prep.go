@@ -111,19 +111,23 @@ func buildPrep(m PrepMeeting, open []model.Item) Prep {
 		return it.Reply && it.ReplyOutcome == "" && it.MailKind == "" && addrs[strings.ToLower(strings.TrimSpace(it.MailFrom))]
 	})
 	add("waiting", func(it model.Item) bool { return it.MailKind == "awaiting" && toAttendee(it) })
-	add("task", func(it model.Item) bool {
-		return slices.Contains(it.Tags, meeting.Tag) && strings.HasPrefix(it.Text, prefix)
-	})
+	// A meeting with no subject would match every untitled Teams call's task.
+	if strings.TrimSpace(m.Subject) != "" {
+		add("task", func(it model.Item) bool {
+			return slices.Contains(it.Tags, meeting.Tag) && strings.HasPrefix(it.Text, prefix)
+		})
+	}
 	return p
 }
 
-// firstName is the name to show for an invitee: "Last, First" gives First,
-// else the first word; with no usable name, the address's local part up to
+// firstName is the name to show for an invitee: "Last, First" (one word
+// before the comma) gives First, else the first word ("Priya Shah, PhD"
+// gives Priya); with no usable name, the address's local part up to
 // the first '.', '_' or '-', capitalised.
 func firstName(name, addr string) string {
 	name = strings.Join(strings.Fields(name), " ")
 	if name != "" && !strings.Contains(name, "@") {
-		if last, first, ok := strings.Cut(name, ","); ok && strings.TrimSpace(last) != "" {
+		if last, first, ok := strings.Cut(name, ","); ok && len(strings.Fields(last)) == 1 {
 			if f := strings.Fields(first); len(f) > 0 {
 				return f[0]
 			}
