@@ -20,6 +20,7 @@ import { dayBrief } from "./day-brief";
 import { closeMenu, isMenuOpen, openMenu, type MenuItem } from "./menu";
 import { DRAG_ITEM_TYPE, MY_DAY_FOCUS, clockRange, dayLabel, headerLine, joinable, nextMeeting, nextPlanGap, planStart, renderTimeline, shouldOpenMyDay, type ListMode } from "./my-day";
 import { plannable, planTask } from "./plan";
+import { dropIndex, orderAfterDrop } from "./tag-drag";
 import { isPlanPopoverOpen, openPlanPopover } from "./plan-popover";
 import { canAnimate, celebrate, easing, enter, ghost, glide, measure, reducedMotion, stopGlide, tokenNumber } from "./motion";
 import { personLabel } from "./reply-mode";
@@ -514,6 +515,7 @@ export function mountList(root: HTMLElement): void {
         rowEls.set(r.key, rowEl);
       }
       if (r.key.startsWith("myday-due|")) rowEl.draggable = plannable(r.item); // drag onto a free gap
+      else if (r.key.startsWith("tag:")) rowEl.draggable = query === ""; // reorder, or move to another tag (not mid-search: the order would miss hidden rows)
       if (edit?.key !== r.key) {
         const sig = note ? noteSignature(r.item) : rowSignature(r, now);
         if (rowSigs.get(r.key) !== sig) {
@@ -1532,7 +1534,90 @@ export function mountList(root: HTMLElement): void {
     if (row.classList.contains("is-editing")) return e.preventDefault();
     e.dataTransfer.setData(DRAG_ITEM_TYPE, row.dataset.id);
     e.dataTransfer.effectAllowed = "move";
+    const fromTag = row.dataset.key ? rowModels.get(row.dataset.key)?.sectionTag : undefined;
+    if (row.dataset.key?.startsWith("tag:") && fromTag) {
+      tagDrag = { id: row.dataset.id, fromTag, row };
+      holds++; // no refresh re-renders the list under the pointer
+      row.classList.add("is-dragging");
+    }
   });
+
+  // ---------- drag in tag sections: reorder, or drop on another tag ----------
+
+  let tagDrag: { id: string; fromTag: string; row: HTMLElement } | null = null;
+  let dropAt: { tag: string; index: number; visible: string[] } | null = null;
+
+  function clearDropMark(): void {
+    sectionsBox.querySelectorAll(".drop-before, .drop-after, .is-drop-target").forEach((n) => n.classList.remove("drop-before", "drop-after", "is-drop-target"));
+    dropAt = null;
+  }
+
+  /** Ends a tag drag once (drop and dragend both call it; dragend never reaches a row the drop re-rendered away). */
+  function endTagDrag(): void {
+    if (!tagDrag) return;
+    tagDrag.row.classList.remove("is-dragging");
+    tagDrag = null;
+    clearDropMark();
+    holds--;
+    applyIfIdle();
+  }
+
+  /** The drop shown at once: the item leaves fromTag's group and the target group takes order. */
+  function moveLocally(id: string, fromTag: string, toTag: string, order: string[]): void {
+    const tags = view?.tags;
+    if (!tags) return;
+    const item = tags.flatMap((g) => g.items ?? []).find((it) => it.id === id);
+    const dst = tags.find((g) => g.tag === toTag);
+    if (!item || !dst) return;
+    if (fromTag !== toTag) {
+      const src = tags.find((g) => g.tag === fromTag);
+      if (src) src.items = (src.items ?? []).filter((it) => it.id !== id);
+    }
+    const byId = new Map([...(dst.items ?? []), item].map((it) => [it.id, it] as const));
+    dst.items = order.map((oid) => byId.get(oid)).filter((it): it is Item => !!it);
+  }
+
+  sectionsBox.addEventListener("dragover", (e) => {
+    if (!tagDrag) return;
+    const sec = (e.target as HTMLElement).closest<HTMLElement>(".sec");
+    const key = sec?.dataset.key ?? "";
+    if (!sec || !key.startsWith("tag:")) return clearDropMark();
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    const dragged = tagDrag.row;
+    const rows = Array.from(sec.querySelectorAll<HTMLElement>(":scope > .sec-rows > .row")).filter((r) => r !== dragged);
+    const index = dropIndex(rows.map((r) => r.getBoundingClientRect()), e.clientY);
+    clearDropMark();
+    sec.classList.add("is-drop-target");
+    if (index < rows.length) rows[index].classList.add("drop-before");
+    else rows[rows.length - 1]?.classList.add("drop-after");
+    dropAt = { tag: key.slice("tag:".length), index, visible: rows.map((r) => r.dataset.id ?? "") };
+  });
+
+  sectionsBox.addEventListener("dragleave", (e) => {
+    if (tagDrag && !sectionsBox.contains(e.relatedTarget as Node | null)) clearDropMark();
+  });
+
+  sectionsBox.addEventListener("drop", (e) => {
+    if (!tagDrag) return;
+    e.preventDefault();
+    const { id, fromTag } = tagDrag;
+    const at = dropAt;
+    endTagDrag();
+    if (!at || !view) return;
+    const all = ((view.tags ?? []).find((g) => g.tag === at.tag)?.items ?? []).map((it) => it.id);
+    const order = orderAfterDrop(all, at.visible, id, at.index);
+    if (at.tag === fromTag && order.join() === all.join()) return; // dropped where it was
+    moveLocally(id, fromTag, at.tag, order);
+    selectIdAfterRefresh = id;
+    render(true);
+    api
+      .moveInTag(id, fromTag, at.tag, order)
+      .catch((err) => showToast(errorText(err)))
+      .finally(scheduleRefresh);
+  });
+
+  sectionsBox.addEventListener("dragend", endTagDrag);
 
   sectionsBox.addEventListener("contextmenu", (e) => {
     const row = (e.target as HTMLElement).closest<HTMLElement>(".row");

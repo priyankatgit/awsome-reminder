@@ -144,6 +144,13 @@ export interface Item {
      * another conversation after the promise (nil: not since).
      */
     "mailWroteSince": string | null;
+
+    /**
+     * SortKey is the item's place set by dragging it in a tag section
+     * (ascending); 0 means never placed: such items follow the placed ones,
+     * by priority then age.
+     */
+    "sortKey": number;
 }
 
 /**

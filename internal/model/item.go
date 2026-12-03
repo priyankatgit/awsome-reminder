@@ -80,6 +80,10 @@ type Item struct {
 	// MailWroteSince is when the user last wrote to a MailTo address in
 	// another conversation after the promise (nil: not since).
 	MailWroteSince *time.Time `json:"mailWroteSince"`
+	// SortKey is the item's place set by dragging it in a tag section
+	// (ascending); 0 means never placed: such items follow the placed ones,
+	// by priority then age.
+	SortKey int `json:"sortKey"`
 }
 
 // MailKindPromise marks a promise item (found in the user's sent email).

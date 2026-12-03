@@ -170,6 +170,14 @@ export function ItemDetail(id: string): $CancellablePromise<core$0.Detail> {
 }
 
 /**
+ * MoveInTag moves an item dragged from the fromTag section to the toTag
+ * section and stores the target section's order (item IDs top to bottom).
+ */
+export function MoveInTag(id: string, fromTag: string, toTag: string, order: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(1799516706, id, fromTag, toTag, order);
+}
+
+/**
  * MoveToTomorrow moves leftover tasks to the next working day (the wrap's
  * button) and returns their previous times for Undo. The moved items' cards
  * go; the wrap card stays, to show its own Undo.

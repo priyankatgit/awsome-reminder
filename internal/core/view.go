@@ -79,6 +79,19 @@ func priorityRank(it model.Item) int {
 	return 3
 }
 
+// tagLess orders a tag section: items placed by dragging (SortKey > 0)
+// first, by SortKey; then the rest by priority, keeping their age order.
+func tagLess(a, b model.Item) bool {
+	pa, pb := a.SortKey > 0, b.SortKey > 0
+	switch {
+	case pa != pb:
+		return pa
+	case pa && a.SortKey != b.SortKey:
+		return a.SortKey < b.SortKey
+	}
+	return priorityRank(a) < priorityRank(b)
+}
+
 // buildView groups open items. Upcoming holds open reminders whose effective
 // time is before now+7d, sorted ascending (overdue items therefore come
 // first). An item snoozed to before its due time sorts by its snooze time
@@ -128,7 +141,7 @@ func buildView(open, done []model.Item, now time.Time) View {
 	})
 	for _, t := range names {
 		items := groups[t] // open is already ordered by created asc
-		sort.SliceStable(items, func(i, j int) bool { return priorityRank(items[i]) < priorityRank(items[j]) })
+		sort.SliceStable(items, func(i, j int) bool { return tagLess(items[i], items[j]) })
 		v.Tags = append(v.Tags, TagGroup{Tag: t, Items: items})
 	}
 	v.Waiting = groupReplies(replies)

@@ -209,3 +209,56 @@ func (c *Core) PendingCount() (int, error) {
 	}
 	return n, err
 }
+
+// MoveInTag is a drag in the list: the item leaves the section of fromTag
+// for that of toTag (the tag replaced in place, so its other tags stay) and
+// order, the target section's item IDs top to bottom after the drop, sets
+// each listed item's SortKey to its place. Only changed keys are written, so
+// a drop that changes nothing syncs nothing. IDs no longer stored are
+// skipped.
+func (c *Core) MoveInTag(id, fromTag, toTag string, order []string) error {
+	norm := func(t string) string { return strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(t), "#"))) }
+	fromTag, toTag = norm(fromTag), norm(toTag)
+	if !tagRe.MatchString(toTag) {
+		return ErrBadTag
+	}
+	if fromTag != toTag {
+		if _, err := c.mutate(id, func(it *model.Item, _ time.Time) error {
+			if it.Status == model.StatusDeleted {
+				return ErrDeleted
+			}
+			out := []string{}
+			placed := false
+			for _, t := range it.Tags {
+				switch {
+				case t == fromTag && !placed, t == toTag && !placed:
+					out, placed = append(out, toTag), true
+				case t == fromTag, t == toTag:
+				default:
+					out = append(out, t)
+				}
+			}
+			if !placed {
+				out = append(out, toTag)
+			}
+			it.Tags = withInbox(out)
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	for i, oid := range order {
+		key := i + 1
+		cur, err := c.st.Get(oid)
+		if err != nil || cur.SortKey == key {
+			continue
+		}
+		if _, err := c.mutate(oid, func(it *model.Item, _ time.Time) error {
+			it.SortKey = key
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}

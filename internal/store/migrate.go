@@ -72,6 +72,8 @@ var migrations = []string{
 	`ALTER TABLE items ADD COLUMN mail_kind TEXT NOT NULL DEFAULT '';
 	ALTER TABLE items ADD COLUMN mail_to TEXT NOT NULL DEFAULT '';
 	ALTER TABLE items ADD COLUMN mail_wrote_since INTEGER;`,
+	// v8: manual order within a tag section
+	`ALTER TABLE items ADD COLUMN sort_key INTEGER NOT NULL DEFAULT 0;`,
 }
 
 func migrate(db *sql.DB) error {

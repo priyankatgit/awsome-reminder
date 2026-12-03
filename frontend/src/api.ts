@@ -396,6 +396,8 @@ export const api = {
   setDue: (id: string, due: Date | null): Promise<Item> => Service.SetDue(id, due ? due.toISOString() : null),
   setRepeat: (id: string, repeat: string): Promise<Item> => Service.SetRepeat(id, repeat),
   setTags: (id: string, tags: string[]): Promise<Item> => Service.SetTags(id, tags),
+  /** A drag in the list: the item leaves fromTag's section for toTag's; order is that section's IDs top to bottom after the drop. */
+  moveInTag: (id: string, fromTag: string, toTag: string, order: string[]): Promise<void> => Service.MoveInTag(id, fromTag, toTag, order),
   /** Who a reply is owed to; "" is nobody. */
   setOwedTo: (id: string, person: string): Promise<Item> => Service.SetOwedTo(id, person),
   setDescription: (id: string, md: string): Promise<Item> => Service.SetDescription(id, md),

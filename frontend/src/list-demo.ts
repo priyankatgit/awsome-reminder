@@ -185,8 +185,11 @@ export function installDemo(): void {
     const groups = new Map<string, Item[]>();
     for (const i of open) for (const t of tagOf(i)) groups.set(t, [...(groups.get(t) ?? []), i]);
     const names = [...groups.keys()].sort((a, b) => (a === "inbox" ? -1 : b === "inbox" ? 1 : a.localeCompare(b)));
-    // Like Go's View: tag groups sort by priority (stable), Upcoming keeps time order.
-    const tags = names.map((tag) => ({ tag, items: [...groups.get(tag)!].sort(byPriority) }));
+    // Like Go's View: tag groups put dragged items first (by sortKey), the rest by priority (stable); Upcoming keeps time order.
+    const placed = (i: Item) => (i.sortKey ?? 0) > 0;
+    const bySortKey = (a: Item, b: Item) =>
+      placed(a) !== placed(b) ? (placed(a) ? -1 : 1) : placed(a) ? (a.sortKey ?? 0) - (b.sortKey ?? 0) : byPriority(a, b);
+    const tags = names.map((tag) => ({ tag, items: [...groups.get(tag)!].sort(bySortKey) }));
     return { upcoming, tags, done: items.filter((i) => i.status === "done"), waiting: waiting(all), awaiting: [], pending: [...pendingIds] };
   };
   // My day: meetings placed around now, a free gap, Go's due/waiting split.
@@ -501,6 +504,14 @@ function installPanelDemo(all: () => Item[], patch: (id: string, p: Partial<Item
       const out = [...new Set(tags.map((t) => t.trim().replace(/^#/, "").toLowerCase()).filter(Boolean))];
       if (out.some((t) => !/^[a-z][a-z0-9_-]*$/.test(t))) throw new Error("tags start with a letter and use a-z, 0-9, - or _");
       return set(id, { tags: out.length ? out : ["inbox"] });
+    },
+    moveInTag: async (id: string, fromTag: string, toTag: string, order: string[]) => {
+      const it = get(id);
+      if (fromTag !== toTag) {
+        const out = [...new Set((it.tags ?? []).map((t) => (t === fromTag ? toTag : t)))];
+        set(id, { tags: out.includes(toTag) ? out : [...out, toTag] });
+      }
+      order.forEach((oid, i) => void set(oid, { sortKey: i + 1 }));
     },
     addAttachment: async (itemId: string, webp: Blob) => {
       get(itemId);

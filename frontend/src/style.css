@@ -618,6 +618,40 @@ html[data-view="list"] body {
   background: var(--bg);
 }
 
+/* Drag in a tag section: reorder, or drop on another tag's section.
+   A 2px accent line shows where the task lands. */
+.sec[data-key^="tag:"] .row[draggable="true"] {
+  cursor: grab;
+}
+
+.row.is-dragging {
+  opacity: 0.4;
+}
+
+.row.drop-before::after,
+.row.drop-after::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.row.drop-before::after {
+  top: -1px;
+}
+
+.row.drop-after::after {
+  bottom: -1px;
+}
+
+.sec.is-drop-target > .sec-head {
+  color: var(--accent);
+}
+
 @keyframes row-highlight {
   from {
     opacity: 1;

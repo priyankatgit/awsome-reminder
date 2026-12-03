@@ -471,6 +471,12 @@ func (s *Service) SetRepeat(id, repeat string) (model.Item, error) {
 	return s.dropIfMoved(id, func() (model.Item, error) { return s.d.Core.SetRepeat(id, repeat) })
 }
 
+// MoveInTag moves an item dragged from the fromTag section to the toTag
+// section and stores the target section's order (item IDs top to bottom).
+func (s *Service) MoveInTag(id, fromTag, toTag string, order []string) error {
+	return s.d.Core.MoveInTag(id, fromTag, toTag, order)
+}
+
 // SetTags replaces an item's tags.
 func (s *Service) SetTags(id string, tags []string) (model.Item, error) {
 	return s.d.Core.SetTags(id, tags)

@@ -233,6 +233,7 @@ func (s *Syncer) PushItem(ctx context.Context, it model.Item) error {
 		"mail_key": it.MailKey, "mail_entry_id": it.MailEntryID, "mail_conversation": it.MailConversation,
 		"mail_from": it.MailFrom, "mail_by_category": it.MailByCategory, "mail_found_by": it.MailFoundBy,
 		"mail_kind": it.MailKind, "mail_to": slices.Clone(it.MailTo), "mail_wrote_since": msPtr(it.MailWroteSince),
+		"sort_key": it.SortKey,
 	})
 	return nil
 }
@@ -400,6 +401,7 @@ func decodeItem(d doc) model.Item {
 		MailKey: str(d, "mail_key"), MailEntryID: str(d, "mail_entry_id"), MailConversation: str(d, "mail_conversation"),
 		MailFrom: str(d, "mail_from"), MailByCategory: boolean(d, "mail_by_category"), MailFoundBy: str(d, "mail_found_by"),
 		MailKind: str(d, "mail_kind"), MailTo: strsNil(d, "mail_to"), MailWroteSince: tmPtr(d, "mail_wrote_since"),
+		SortKey: num(d, "sort_key"),
 	}
 }
 
