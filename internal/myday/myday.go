@@ -18,10 +18,27 @@ import (
 // minGap is the shortest free stretch worth showing.
 const minGap = 30 * time.Minute
 
-// Gap is a free stretch of the working day between meetings.
+// Slot is the fixed length of a planned task's block.
+const Slot = 30 * time.Minute
+
+// maxSuggest caps the suggestions offered for a gap.
+const maxSuggest = 5
+
+// Gap is a free stretch of the working day between meetings and planned
+// tasks. Past gaps are over (or too short to plan into) and are drawn dim.
 type Gap struct {
 	Start time.Time `json:"start"`
 	End   time.Time `json:"end"`
+	Past  bool      `json:"past"`
+	// Fits lists the IDs of the suggested tasks, the same for every gap;
+	// never nil.
+	Fits []string `json:"fits"`
+}
+
+// PlannedTask is an open (or done today) task holding a 30-minute block.
+type PlannedTask struct {
+	Item  model.Item `json:"item"`
+	Start time.Time  `json:"start"`
 }
 
 // Counts are the header line's numbers.
@@ -49,9 +66,17 @@ type Day struct {
 	Counts Counts `json:"counts"`
 	// DayStart and DayEnd bound the timeline: whole hours covering the
 	// working day and from an hour before the first timed meeting to an hour
-	// after the last, within today; 09:00 to 18:00 without meetings.
+	// after the last, within today; the working hours rounded out to whole
+	// hours (09:00 to 18:00 by default) without meetings.
 	DayStart time.Time `json:"dayStart"`
 	DayEnd   time.Time `json:"dayEnd"`
+	// Planned are the tasks holding a block today (plan time inside the
+	// working hours), by start; tasks done today are included, struck
+	// through, and do not block time.
+	Planned []PlannedTask `json:"planned"`
+	// Plannable holds every open plannable task: the suggestions first in
+	// order, then the rest oldest first.
+	Plannable []model.Item `json:"plannable"`
 }
 
 // Input is what Build needs.
@@ -61,6 +86,7 @@ type Input struct {
 	Settings settings.Settings
 	Now      time.Time
 	Loc      *time.Location // nil = time.Local
+	Done     []model.Item   // items done today (drawn as planned blocks); may be nil
 }
 
 // Build computes the day.
@@ -74,13 +100,15 @@ func Build(in Input) Day {
 	tomorrow := midnight.AddDate(0, 0, 1)
 
 	d := Day{
-		Date:     midnight.Format(time.DateOnly),
-		WorkDay:  in.Settings.IsWorkDay(now.Weekday()),
-		Due:      []model.Item{},
-		Waiting:  []core.PersonGroup{},
-		Meetings: []Meeting{},
-		Calendar: in.Calendar.State,
-		Gaps:     []Gap{},
+		Date:      midnight.Format(time.DateOnly),
+		WorkDay:   in.Settings.IsWorkDay(now.Weekday()),
+		Due:       []model.Item{},
+		Waiting:   []core.PersonGroup{},
+		Meetings:  []Meeting{},
+		Calendar:  in.Calendar.State,
+		Gaps:      []Gap{},
+		Planned:   []PlannedTask{},
+		Plannable: []model.Item{},
 	}
 	if d.Calendar == "" {
 		d.Calendar = CalendarNotConnected
@@ -131,16 +159,175 @@ func Build(in Input) Day {
 	workStart := clockOn(midnight, in.Settings.DefaultTime, 9, 0)
 	workEnd := clockOn(midnight, in.Settings.EndOfDay, 17, 30)
 	d.DayStart, d.DayEnd = bounds(timed, workStart, workEnd, midnight, tomorrow)
-	if len(timed) > 0 {
-		d.Gaps = gaps(timed, workStart, workEnd)
+
+	var open []model.Item
+	for _, it := range in.Open {
+		if Plannable(it) {
+			open = append(open, it)
+			if pt, ok := PlanTime(it, midnight, tomorrow); ok && inHours(pt, workStart, workEnd) {
+				d.Planned = append(d.Planned, PlannedTask{Item: it, Start: pt})
+			}
+		}
+	}
+	busy := make([]span, 0, len(timed)+len(d.Planned))
+	for _, m := range timed {
+		busy = append(busy, span{m.Start, m.End})
+	}
+	for _, p := range d.Planned {
+		busy = append(busy, span{p.Start, p.Start.Add(Slot)})
+	}
+	for _, it := range in.Done {
+		if it.Status != model.StatusDone || it.Kind == model.KindNote || it.Reply || it.MailKind != "" || it.DueAt == nil {
+			continue
+		}
+		if due := it.DueAt.In(loc); inHours(due, workStart, workEnd) && !due.Before(midnight) && due.Before(tomorrow) {
+			d.Planned = append(d.Planned, PlannedTask{Item: it, Start: due})
+		}
+	}
+	sort.SliceStable(d.Planned, func(i, j int) bool { return d.Planned[i].Start.Before(d.Planned[j].Start) })
+	sort.SliceStable(busy, func(i, j int) bool { return busy[i].start.Before(busy[j].start) })
+
+	suggested := Suggest(open, now, workStart, workEnd)
+	fits := make([]string, 0, len(suggested))
+	inSuggested := map[string]bool{}
+	for _, it := range suggested {
+		fits = append(fits, it.ID)
+		inSuggested[it.ID] = true
+		d.Plannable = append(d.Plannable, it)
+	}
+	var rest []model.Item
+	for _, it := range open {
+		if !inSuggested[it.ID] {
+			rest = append(rest, it)
+		}
+	}
+	sort.SliceStable(rest, func(i, j int) bool { return rest[i].CreatedAt.Before(rest[j].CreatedAt) })
+	d.Plannable = append(d.Plannable, rest...)
+
+	if d.WorkDay || len(timed) > 0 {
+		for _, g := range gaps(busy, workStart, workEnd, RoundUp15(now)) {
+			g.Fits = append([]string{}, fits...)
+			d.Gaps = append(d.Gaps, g)
+		}
 	}
 	return d
+}
+
+type span struct{ start, end time.Time }
+
+func inHours(t, workStart, workEnd time.Time) bool {
+	return !t.Before(workStart) && t.Before(workEnd)
+}
+
+// Plannable reports whether it can hold a planned block: open, not a note,
+// not a reply and not a mail item (promise, waiting on them).
+func Plannable(it model.Item) bool {
+	return it.Status == model.StatusOpen && it.Kind != model.KindNote && !it.Reply && it.MailKind == ""
+}
+
+// PlanTime is when it sits on today's plan: its snooze when that falls today,
+// else its due time when that falls today. False when neither does.
+func PlanTime(it model.Item, midnight, tomorrow time.Time) (time.Time, bool) {
+	today := func(t time.Time) bool { return !t.Before(midnight) && t.Before(tomorrow) }
+	if it.SnoozeUntil != nil && today(*it.SnoozeUntil) {
+		return it.SnoozeUntil.In(midnight.Location()), true
+	}
+	if it.DueAt != nil && today(*it.DueAt) {
+		return it.DueAt.In(midnight.Location()), true
+	}
+	return time.Time{}, false
+}
+
+// RoundUp15 rounds t up to the next quarter hour (t itself when it is on one).
+func RoundUp15(t time.Time) time.Time {
+	f := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute()/15*15, 0, 0, t.Location())
+	if f.Equal(t) {
+		return t
+	}
+	return f.Add(15 * time.Minute)
+}
+
+func priorityRank(p string) int {
+	switch p {
+	case model.PriorityHigh:
+		return 0
+	case model.PriorityMedium:
+		return 1
+	case model.PriorityLow:
+		return 2
+	}
+	return 3
+}
+
+// Suggest picks up to five open plannable tasks worth planning: overdue ones
+// (oldest first), then ones due later today that hold no slot (earliest
+// first), then undated todos by priority (high to low, oldest first), then
+// the other undated todos oldest first. Tasks snoozed ahead are already
+// planned and left out.
+func Suggest(open []model.Item, now time.Time, workStart, workEnd time.Time) []model.Item {
+	loc := now.Location()
+	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	tomorrow := midnight.AddDate(0, 0, 1)
+	var overdue, tonight, prio, plain []model.Item
+	for _, it := range open {
+		if !Plannable(it) {
+			continue
+		}
+		if it.SnoozeUntil != nil && it.SnoozeUntil.After(now) {
+			continue
+		}
+		if it.DueAt == nil {
+			if it.Kind != model.KindTodo {
+				continue
+			}
+			if it.Priority != model.PriorityNone {
+				prio = append(prio, it)
+			} else {
+				plain = append(plain, it)
+			}
+			continue
+		}
+		eff := core.EffectiveTime(it, now)
+		switch {
+		case eff.Before(now):
+			overdue = append(overdue, it)
+		case eff.Before(tomorrow):
+			if pt, ok := PlanTime(it, midnight, tomorrow); !ok || !inHours(pt, workStart, workEnd) {
+				tonight = append(tonight, it)
+			}
+		}
+	}
+	byEff := func(s []model.Item) {
+		sort.SliceStable(s, func(i, j int) bool {
+			return core.EffectiveTime(s[i], now).Before(core.EffectiveTime(s[j], now))
+		})
+	}
+	byAge := func(s []model.Item) {
+		sort.SliceStable(s, func(i, j int) bool { return s[i].CreatedAt.Before(s[j].CreatedAt) })
+	}
+	byEff(overdue)
+	byEff(tonight)
+	sort.SliceStable(prio, func(i, j int) bool {
+		if ri, rj := priorityRank(prio[i].Priority), priorityRank(prio[j].Priority); ri != rj {
+			return ri < rj
+		}
+		return prio[i].CreatedAt.Before(prio[j].CreatedAt)
+	})
+	byAge(plain)
+	out := []model.Item{}
+	for _, group := range [][]model.Item{overdue, tonight, prio, plain} {
+		out = append(out, group...)
+	}
+	if len(out) > maxSuggest {
+		out = out[:maxSuggest]
+	}
+	return out
 }
 
 // bounds is the timeline's span (see Day.DayStart). timed is sorted by start.
 func bounds(timed []Meeting, workStart, workEnd, midnight, tomorrow time.Time) (time.Time, time.Time) {
 	if len(timed) == 0 {
-		return clockOn(midnight, "", 9, 0), clockOn(midnight, "", 18, 0)
+		return floorHour(workStart), ceilHour(workEnd)
 	}
 	// Rounded in the user's zone, whatever zone the source's times carry
 	// (a half-hour offset would otherwise put the hours at :30).
@@ -180,8 +367,10 @@ func ceilHour(t time.Time) time.Time {
 }
 
 // gaps lists the free stretches of at least minGap in [start, end) that no
-// meeting covers. timed is sorted by start.
-func gaps(timed []Meeting, start, end time.Time) []Gap {
+// busy span (meeting or planned block) covers; busy is sorted by start. A gap
+// ending at or before nowR is Past; one straddling nowR starts there, or is
+// returned whole and Past when under minGap would be left.
+func gaps(busy []span, start, end, nowR time.Time) []Gap {
 	out := []Gap{}
 	if !end.After(start) {
 		return out
@@ -191,19 +380,31 @@ func gaps(timed []Meeting, start, end time.Time) []Gap {
 		if to.After(end) {
 			to = end
 		}
-		if to.Sub(cursor) >= minGap {
-			out = append(out, Gap{Start: cursor, End: to})
+		if to.Sub(cursor) < minGap {
+			return
 		}
+		g := Gap{Start: cursor, End: to}
+		switch {
+		case !to.After(nowR):
+			g.Past = true
+		case cursor.Before(nowR):
+			if to.Sub(nowR) >= minGap {
+				g.Start = nowR
+			} else {
+				g.Past = true
+			}
+		}
+		out = append(out, g)
 	}
-	for _, m := range timed {
-		if !m.Start.Before(end) {
+	for _, m := range busy {
+		if !m.start.Before(end) {
 			break
 		}
-		if m.Start.After(cursor) {
-			add(m.Start)
+		if m.start.After(cursor) {
+			add(m.start)
 		}
-		if m.End.After(cursor) {
-			cursor = m.End
+		if m.end.After(cursor) {
+			cursor = m.end
 		}
 		if !cursor.Before(end) {
 			return out
