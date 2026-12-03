@@ -37,7 +37,7 @@ const (
 	alertWidth         = 380
 	alertInitialHeight = 160
 	alertMinHeight     = 64
-	alertMaxHeight     = 420
+	alertMaxHeight     = 560
 	alertInset         = 16
 	alertWindowName    = "alert"
 	// alertReadyFallback shows the alert window even if its page never

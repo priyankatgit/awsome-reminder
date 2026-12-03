@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"log"
 	"runtime"
 	"slices"
 	"strings"
@@ -117,6 +118,12 @@ func (s *Service) showMeeting(h meetwatch.HeadsUp) {
 	if c.Text == "" {
 		c.Text = "(no subject)"
 	}
+	// The prep reads the store, so it is done before the queue lock.
+	if p, err := s.d.Core.MeetingPrep(prepMeeting(m)); err != nil {
+		log.Printf("heads-up: meeting prep: %v", err)
+	} else if !p.Empty() {
+		c.Prep = &p
+	}
 	q := &s.alerts
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -129,4 +136,13 @@ func (s *Service) showMeeting(h meetwatch.HeadsUp) {
 	q.cards = append(q.cards, c)
 	s.d.Windows.ShowAlerts()
 	s.emitAlertsLocked()
+}
+
+// prepMeeting is what the prep needs to know about a meeting.
+func prepMeeting(m myday.Meeting) core.PrepMeeting {
+	people := make([]core.PrepPerson, len(m.Attendees))
+	for i, a := range m.Attendees {
+		people[i] = core.PrepPerson{Name: a.Name, Addr: a.Addr}
+	}
+	return core.PrepMeeting{Subject: m.Subject, Solo: m.Solo, Agenda: m.Agenda, People: people}
 }

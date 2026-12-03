@@ -30,6 +30,32 @@ export interface PersonGroup {
 }
 
 /**
+ * Prep is what the heads-up card shows about a meeting.
+ */
+export interface Prep {
+    /**
+     * first names, at most 4
+     */
+    "people": string[] | null;
+    "more": number;
+    "agenda": string[] | null;
+    "open": PrepLine[] | null;
+}
+
+/**
+ * PrepLine is one open item shown on the heads-up card.
+ */
+export interface PrepLine {
+    "id": string;
+    "text": string;
+
+    /**
+     * promise, reply, waiting, task
+     */
+    "kind": string;
+}
+
+/**
  * Preview is the live feedback shown while the user types a capture line.
  */
 export interface Preview {
