@@ -500,6 +500,10 @@
   --myday-now-dot: 8px;
   --myday-lane-gap: 4px;
   --myday-next-bar: 3px;
+  /* Planning into free time: a planned task's block is --fg on --surface-2
+     (an alias of --muted: 12.77 / 15.88 dark / light). */
+  --surface-2: var(--muted);
+  --plan-popover-width: 320px;
 }
 
 /* ---- Quick notes: the list's Notes view ----

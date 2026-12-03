@@ -232,7 +232,7 @@ export function installDemo(): void {
       const f = new Date(t).setMinutes(0, 0, 0);
       return Math.min(end, f === t ? t : f + 3_600_000);
     };
-    const gaps = meetings.length ? [{ start: meetings[2].end, end: meetings[3].start }] : [];
+    const gaps = meetings.length ? [{ start: meetings[2].end, end: meetings[3].start, past: false, fits: [] }] : [];
     return {
       date: hour(0).toISOString().slice(0, 10),
       workDay: true,
@@ -249,6 +249,8 @@ export function installDemo(): void {
       },
       dayStart: new Date(meetings.length ? floorH(first) : hour(9).getTime()).toISOString(),
       dayEnd: new Date(meetings.length ? ceilH(last) : hour(18).getTime()).toISOString(),
+      planned: [],
+      plannable: [],
     };
   };
   const patch = (id: string, p: Partial<Item>) => {
@@ -595,6 +597,7 @@ function installAlertDemo(): void {
   const now = Date.now();
   const card = (key: string, text: string, tags: string[], dueInMin: number, extra: Partial<AlertCard> = {}): AlertCard => ({
     joinUrl: "",
+    wrap: null,
     location: "",
     entryId: "",
     key,

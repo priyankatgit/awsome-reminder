@@ -587,6 +587,9 @@ export function mountList(root: HTMLElement): void {
     renderTimeline(timeline, day, now, {
       join: (m) => join(m),
       settings: () => void api.openSettings().catch(() => {}),
+      plan: () => {}, // Task 6 wires plan, open and drop
+      open: () => {},
+      drop: () => {},
     });
     if (focusedKey) {
       const again = Array.from(timeline.querySelectorAll<HTMLElement>(".myday-meeting")).find((li) => li.dataset.key === focusedKey);

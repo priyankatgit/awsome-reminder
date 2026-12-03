@@ -49,8 +49,8 @@ function cssPx(token: string): number {
   return parseFloat(getComputedStyle(document.documentElement).getPropertyValue(token)) || 0;
 }
 
-/** Places the menu under anchor, right-aligned; above it when it won't fit. */
-function position(node: HTMLElement, anchor: DOMRect): void {
+/** Places a menu or popover under anchor, right-aligned; above it when it won't fit. */
+export function position(node: HTMLElement, anchor: DOMRect): void {
   const gap = cssPx("--space-1");
   const edge = cssPx("--space-2");
   const r = node.getBoundingClientRect();

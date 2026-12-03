@@ -11,14 +11,14 @@ import type { Status as AIStatus } from "../bindings/awesome-reminder/internal/a
 import type { Excluded as MailExcluded, Status as GenMailStatus } from "../bindings/awesome-reminder/internal/mailwatch/models.js";
 import type { Mail as GenMailSettings, MailProject, MailRule } from "../bindings/awesome-reminder/internal/settings/models.js";
 import type { ModelInfo as VoiceModel, Status as VoiceStatus, WakeStatus } from "../bindings/awesome-reminder/internal/voice/models.js";
-import type { Detail, NoteGroup as GenNoteGroup, PersonGroup, Preview, TagGroup, View } from "../bindings/awesome-reminder/internal/core/models.js";
+import type { Detail, NoteGroup as GenNoteGroup, PersonGroup, Preview, TagGroup, Times, View, Wrap, WrapLine } from "../bindings/awesome-reminder/internal/core/models.js";
 import type { Attachment, Item } from "../bindings/awesome-reminder/internal/model/models.js";
 import type { AlertCard as GenAlertCard, DataFolderInfo, FolderOption, PushInfo as GenPushInfo, ReplyPrefill, SetupDone, SetupInfo as GenSetupInfo, Status, SyncInfo } from "../bindings/awesome-reminder/internal/app/models.js";
 import type { Check as SetupCheck, Progress as SetupProgress } from "../bindings/awesome-reminder/internal/datamove/models.js";
 import type { Status as GenSyncStatus } from "../bindings/awesome-reminder/internal/cloudsync/models.js";
 import type { Status as GenPushStatus } from "../bindings/awesome-reminder/internal/push/models.js";
 import type { Meta as ReplyMeta } from "../bindings/awesome-reminder/internal/reply/models.js";
-import type { Counts as MyDayCounts, Day as GenDay, Gap, Meeting } from "../bindings/awesome-reminder/internal/myday/models.js";
+import type { Counts as MyDayCounts, Day as GenDay, Gap as GenGap, Meeting, PlannedTask } from "../bindings/awesome-reminder/internal/myday/models.js";
 
 export type { MeetingConfig };
 export type { AIStatus, Attachment, DataFolderInfo, Detail, FolderOption, PersonGroup, Preview, Item, ReplyMeta, ReplyPrefill, SetupCheck, SetupDone, SetupProgress, Status, SyncInfo, TagGroup, View, VoiceModel, VoiceStatus, WakeStatus };
@@ -114,18 +114,23 @@ export function mailStatus(s: GenMailStatus): MailStatus {
   return { ...s, state: s.state as MailState, excluded: s.excluded ?? [], ruleCounts: counts, unmapped: s.unmapped ?? [] };
 }
 
-export type { Gap, Meeting, MyDayCounts };
+export type { Meeting, MyDayCounts, PlannedTask, Times, Wrap, WrapLine };
+
+/** A free stretch of the working day (internal/myday Gap); fits never null. */
+export type Gap = Omit<GenGap, "fits"> & { fits: string[] };
 
 /** Whether today's meetings could be read (internal/myday CalendarState). */
 export type CalendarState = "ok" | "outlookClosed" | "off" | "notConnected";
 
 /** The My day view (internal/myday Day); slices never null. */
-export type MyDay = Omit<GenDay, "due" | "waiting" | "meetings" | "gaps" | "calendar"> & {
+export type MyDay = Omit<GenDay, "due" | "waiting" | "meetings" | "gaps" | "calendar" | "planned" | "plannable"> & {
   due: Item[];
   waiting: PersonGroup[];
   meetings: Meeting[];
   gaps: Gap[];
   calendar: CalendarState;
+  planned: PlannedTask[];
+  plannable: Item[];
 };
 
 function myDay(d: GenDay): MyDay {
@@ -134,8 +139,10 @@ function myDay(d: GenDay): MyDay {
     due: d.due ?? [],
     waiting: (d.waiting ?? []).map((g) => ({ person: g.person, items: g.items ?? [] })),
     meetings: d.meetings ?? [],
-    gaps: d.gaps ?? [],
+    gaps: (d.gaps ?? []).map((g) => ({ ...g, fits: g.fits ?? [] })),
     calendar: d.calendar as string as CalendarState,
+    planned: d.planned ?? [],
+    plannable: d.plannable ?? [],
   };
 }
 
@@ -249,6 +256,12 @@ export const api = {
   view: (): Promise<View> => Service.View(),
   /** Today: due and overdue work, replies owed, meetings, free gaps and counts. */
   myDay: async (): Promise<MyDay> => myDay(await Service.MyDay()),
+  /** Plans a task at a time today (Plan, P, drag); resolves to its previous times for Undo. */
+  planAt: (id: string, at: Date): Promise<Times> => Service.PlanAt(id, at.toISOString()),
+  /** Undo for planAt and moveToTomorrow: puts the items back to these times. */
+  restoreTimes: (ts: Times[]): Promise<void> => Service.RestoreTimes(ts),
+  /** The wrap's Move to tomorrow; resolves to the items' previous times for Undo. */
+  moveToTomorrow: async (ids: string[]): Promise<Times[]> => (await Service.MoveToTomorrow(ids)) ?? [],
   /** Opens the list window on My day (the morning brief's button). */
   openMyDay: (): Promise<void> => Service.OpenMyDay(),
   done: (id: string): Promise<void> => Service.Done(id),

@@ -100,6 +100,8 @@ function myDay(extra: Partial<MyDay> = {}): MyDay {
     counts: { meetings: 1, due: 1, waiting: 1, promises: 0 },
     dayStart: at(9).toISOString(),
     dayEnd: at(18).toISOString(),
+    planned: [],
+    plannable: [],
     ...extra,
   };
 }

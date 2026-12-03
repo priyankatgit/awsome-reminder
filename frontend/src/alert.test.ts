@@ -48,6 +48,7 @@ function card(p: Partial<AlertCard>): AlertCard {
     joinUrl: "",
     location: "",
     entryId: "",
+    wrap: null,
     key: "k",
     itemId: "i",
     text: "a card",
