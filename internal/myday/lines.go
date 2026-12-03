@@ -32,6 +32,9 @@ func Lines(d Day, now time.Time) []string {
 		}
 	}
 	for _, g := range d.Gaps {
+		if g.Past {
+			continue
+		}
 		lines = append(lines, "free: "+span(g.Start, g.End))
 	}
 	for _, it := range d.Due {

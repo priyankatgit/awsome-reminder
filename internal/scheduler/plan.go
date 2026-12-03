@@ -84,15 +84,24 @@ type candidate struct {
 // a snooze replaces the ones at or before its end, and its own alert at
 // SnoozeUntil is a nudge too (Kind, WaitingSince; the "|snooze|" key).
 //
-// With r.Sweep on and an open reply anywhere, the end-of-day sweep fires at
-// EndOfDay on each working day (see sweep). It belongs to no item.
+// With r.Sweep on, the end-of-day wrap (the sweep) fires at EndOfDay on each
+// working day, whether or not a reply is open, and shows when an open reply
+// was saved before then or an open task fell due today (see sweep). It
+// belongs to no item.
 //
 // With r.Brief on, the morning brief fires at DefaultTime on each working
 // day (see brief). It belongs to no item either; the app fills its text.
 func Plan(items []model.Item, r Rules, now time.Time, notified func(key string) bool) (fireNow []Alert, covered []string, next time.Time) {
 	var shown []candidate
-	var replies []model.Item // the open ones, for the sweep
+	var replies []model.Item // the open ones, for the wrap
+	leftovers := false       // some open task fell due today, for the wrap
+	loc := r.loc()
+	nowLoc := now.In(loc)
+	midnight := time.Date(nowLoc.Year(), nowLoc.Month(), nowLoc.Day(), 0, 0, 0, 0, loc)
 	for _, it := range items {
+		if !leftovers && leftoverDue(it, midnight, now) {
+			leftovers = true
+		}
 		owed := it.Reply && it.ReplyOutcome == ""
 		if owed && it.Status == model.StatusOpen {
 			replies = append(replies, it)
@@ -200,7 +209,7 @@ func Plan(items []model.Item, r Rules, now time.Time, notified func(key string) 
 			shown = append(shown, *latest)
 		}
 	}
-	c, silent, at := sweep(replies, r, now, notified)
+	c, silent, at := sweep(replies, leftovers, r, now, notified)
 	if c != nil {
 		covered = append(covered, c.alert.Key)
 		if !silent {
@@ -245,18 +254,18 @@ func waitingSince(it model.Item) time.Time {
 	return it.CreatedAt
 }
 
-// sweep plans the end-of-day sweep of the open replies. If today (in r.Loc)
-// is a working day, its sweep time EndOfDay has passed and its key is not
-// notified, it returns the sweep to show now (missed if more than 2 minutes
-// late). If every open reply was saved at or after the sweep time, the
-// sweep would only list replies saved since, so it is returned silent:
-// covered without showing, and so not shown later that day either (like the
-// lead alerts before an item's creation). It also returns the next sweep
-// time to wake for: today's if still ahead, else the next working day's. A sweep for an earlier day is never
-// returned: one slept through is dropped. Nothing at all without r.Sweep or
-// replies; a reply saved later re-plans anyway.
-func sweep(replies []model.Item, r Rules, now time.Time, notified func(string) bool) (c *candidate, silent bool, next time.Time) {
-	if !r.Sweep || len(replies) == 0 {
+// sweep plans the end-of-day wrap: the open replies plus today's leftover
+// tasks. If today (in r.Loc) is a working day, its time EndOfDay has passed
+// and its key is not notified, it returns the wrap to show now (missed if
+// more than 2 minutes late). If every open reply was saved at or after that
+// time and no task is left over (leftovers), it would say nothing, so it is
+// returned silent: covered without showing, and so not shown later that day
+// either (like the lead alerts before an item's creation). It also returns
+// the next wrap time to wake for: today's if still ahead, else the next
+// working day's, with or without replies. A wrap for an earlier day is never
+// returned: one slept through is dropped. Nothing at all without r.Sweep.
+func sweep(replies []model.Item, leftovers bool, r Rules, now time.Time, notified func(string) bool) (c *candidate, silent bool, next time.Time) {
+	if !r.Sweep {
 		return nil, false, time.Time{}
 	}
 	loc := r.loc()
@@ -270,9 +279,9 @@ func sweep(replies []model.Item, r Rules, now time.Time, notified func(string) b
 				return nil, false, at
 			}
 		case !notified(key):
-			silent := !sweepShows(replies, at)
+			silent := !sweepShows(replies, at) && !leftovers
 			return &candidate{
-				alert: Alert{Key: key, DueAt: at, Kind: KindSweep, People: people(replies),
+				alert: Alert{Key: key, DueAt: at, Kind: KindSweep, People: People(replies),
 					Missed: now.Sub(at) > missedAfter},
 				fire: at,
 			}, silent, r.nextWorkDay(now, r.EndOfDay, 17, 30)
@@ -318,10 +327,25 @@ func sweepShows(replies []model.Item, at time.Time) bool {
 	return slices.ContainsFunc(replies, func(it model.Item) bool { return it.CreatedAt.Before(at) })
 }
 
-// people lists who the replies are owed to, once each (matched trimmed and
+// leftoverDue reports whether it is a task the wrap counts as left over: open,
+// not a note, a reply or a mail item, with a due time whose effective time
+// (the snooze when it is after now and before the due time, else the due
+// time) falls in [midnight, now].
+func leftoverDue(it model.Item, midnight, now time.Time) bool {
+	if it.Status != model.StatusOpen || it.Kind == model.KindNote || it.Reply || it.MailKind != "" || it.DueAt == nil {
+		return false
+	}
+	eff := *it.DueAt
+	if it.SnoozeUntil != nil && it.SnoozeUntil.After(now) && it.SnoozeUntil.Before(eff) {
+		eff = *it.SnoozeUntil
+	}
+	return !eff.Before(midnight) && !eff.After(now)
+}
+
+// People lists who the replies are owed to, once each (matched trimmed and
 // case-insensitively, spelled as the oldest reply spells it), ordered by each
 // one's oldest reply; replies owed to no one show as "Someone".
-func people(replies []model.Item) []string {
+func People(replies []model.Item) []string {
 	sorted := append([]model.Item(nil), replies...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].CreatedAt.Before(sorted[j].CreatedAt) })
 	out := []string{}

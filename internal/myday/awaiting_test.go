@@ -53,7 +53,7 @@ func TestLinesAwaiting(t *testing.T) {
 		awaiting("c", "Ana", "approve the invoice", ptr(at(16, 0)), time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)),
 	}
 	d := build(items, Calendar{})
-	got := Lines(d, now)
+	got := withoutFree(Lines(d, now))
 	want := []string{
 		"now 10:12",
 		"waiting on David since Thu: confirm the go-live date",
@@ -73,9 +73,15 @@ func TestAwaitingUsesEffectiveTime(t *testing.T) {
 	if d.Counts.Awaiting != 1 {
 		t.Fatalf("counts %+v", d.Counts)
 	}
-	got := Lines(d, now)
+	got := withoutFree(Lines(d, now))
 	want := []string{"now 10:12", "waiting on David since Sat: confirm the go-live date"}
 	if !slices.Equal(got, want) {
 		t.Errorf("Lines:\n got %q\nwant %q", got, want)
 	}
+}
+
+// withoutFree drops the free-time lines (tested with the gaps), so these
+// tests look only at the awaiting lines.
+func withoutFree(lines []string) []string {
+	return slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, "free: ") })
 }

@@ -111,6 +111,11 @@ export interface AlertCard {
      */
     "phase": string;
     "progress": number;
+
+    /**
+     * Wrap is the end-of-day wrap (kind "sweep"); nil on every other card.
+     */
+    "wrap": core$0.Wrap | null;
 }
 
 /**

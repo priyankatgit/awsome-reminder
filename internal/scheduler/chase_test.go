@@ -46,7 +46,8 @@ func TestChaseOneAlert(t *testing.T) {
 	seen := func(k string) bool { return k == want }
 	for _, d := range []time.Duration{time.Hour, 24 * time.Hour, 5 * 24 * time.Hour} {
 		fire, cov, next = Plan([]model.Item{it}, r, now.Add(d), seen)
-		if len(fire) != 0 || len(cov) != 0 || !next.IsZero() {
+		// The only wake left is the daily end-of-day wrap (17:30), never the item.
+		if len(fire) != 0 || len(cov) != 0 || !(next.IsZero() || (next.Hour() == 17 && next.Minute() == 30)) {
 			t.Fatalf("after %v: fire=%+v cov=%v next=%v", d, fire, cov, next)
 		}
 	}

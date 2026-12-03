@@ -103,6 +103,8 @@ function myDay(extra: Partial<MyDay> = {}): MyDay {
     due: [],
     waiting: [{ person: "Ana Diaz", items: [owed] }],
     awaiting: [],
+    planned: [],
+    plannable: [],
     meetings: [],
     calendar: "ok",
     gaps: [],

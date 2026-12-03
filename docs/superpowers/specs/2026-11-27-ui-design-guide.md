@@ -171,6 +171,18 @@ Tokens live in `tokens.css` (the "Motion" blocks); JS reads them through `fronte
 - **Waiting on you** is the first section when a reply is open, titled `WAITING ON YOU (n)`. Its rows sit under one subheading per person (oldest group first, "Someone" last). Each reply row carries, in mono at the end of the row, the source and its age: `Teams · 2 h` in `--fg-muted` (source truncated at `--reply-source-max`), with the age in `--time-text` once the reply is older than 24 hours (the words carry it too: "yesterday", "3 days"; the title says "Waiting since ..."). The checkbox's label is "Mark replied". The `⋯` menu adds **No reply needed** and snoozes work without a due time. A closed-as-dropped reply shows "no reply needed" in Done. No new colours: these reuse existing pairs, with contrast figures in `tokens.css`. Open replies are not repeated under tags or Today/Upcoming.
 - Empty state: a centered `inbox` icon, "Nothing here. Press Ctrl+Shift+Space to capture." with the real hotkey shown as keycaps.
 
+### Planning into free time (My day)
+- On working days the rest of the day shows as free gaps even with no meetings. Gaps start at now rounded up to 15 min; past gaps are dimmed and have no Plan button.
+- Each open gap reads `Free 11:00–12:30` with a ghost **Plan** button (visible on hover or focus). Plan opens a popover: a "Search tasks" box and up to 5 suggestions (overdue, due later today without a slot, prioritised todos, other todos), up to 8 rows when searching. Enter or a click places the task at the gap's start; Esc closes.
+- Drag a Due row onto a gap (gaps over an hour take the 15-minute mark under the pointer). `P` plans the selected task into the next gap; with none left the toast says "No free time left today". The toast reads `Planned 11:00 · Undo`. A task due later on another day isn't moved: "Due Fri 17:00 — kept".
+- Planned tasks draw as 30-minute blocks: check icon, `--fg` on `--surface-2`, no accent. They share lanes side by side with meetings they overlap. Done ones are struck through; click or Enter opens the item.
+```
+10:00 ┃ ▌Standup                       │
+11:00 ┃  Free 11:00–12:30   [Plan]     │
+11:00 ┃ ☐ Send Acme the revised SOW    │
+11:30 ┃  Free 11:30–12:30              │
+```
+
 ## Notes view (Quick notes)
 ```
 ┌ [⌕ Search /]  [ List | My day | Notes ]                      [⚙] ┐
@@ -238,9 +250,9 @@ Tokens live in `tokens.css` (the "Motion" blocks); JS reads them through `fronte
 - Done is the primary button (`--accent-fill`, green: actions stay distinct from the alert red); Snooze and Open are ghost buttons (border `--remind-border` on the tint). Buttons are 32 px tall with a 40 px hit area. Never steal focus.
 - **Shipped deviation:** Snooze does not open a dropdown. The Snooze button toggles an inline row ("Snooze for" + preset buttons) inside the same card, so the small alert window never needs a popup layer of its own and the choices stay keyboard reachable (`aria-expanded` / `aria-controls`).
 
-### Reply nudge and end-of-day sweep cards
+### Reply nudge and end-of-day wrap cards
 - Same card, same `--remind` tint and bar, but the lead icon is the reply icon, not the bell. A **nudge** reads `waiting 2 h · Priya` on the time line (recomputed every tick), the reply text as the body, and **Replied** (primary), **Snooze** and **Open**; Snooze works for a reply with no due time. A snoozed reply comes back as this same nudge card (never "snoozed · was due …"), with or without a due time.
-- The **sweep** is one card for the day, not tied to an item: the time line reads `end of day`, the body `3 people are still waiting on you — Priya, Sam, Ops channel`, and the buttons are **Open list** (shows the Waiting section) and **Tomorrow** (snoozes every open reply to the next working day at the default time). A newer sweep replaces an older one; the card has no Snooze row.
+- The **wrap** replaces the old sweep: one card for the day, not tied to an item, at the same time. The title is "Wrap up the day", the time line reads `end of day`, and the body lines are `Done today: N`, up to 5 leftover tasks (each opens the item), `+N more`, `Still waiting on you: Priya, Sam`, and the tomorrow line (`Tomorrow starts 09:30 with Standup`, `Tomorrow: 3 tasks due`, or the weekday name when the next working day isn't tomorrow). Buttons: **Move to tomorrow** (primary, only with leftovers), **Open My day**, **Open list**. After a move the card reads "Moved 4 to tomorrow" with **Undo** and dismisses itself after 6 s. A clean day shows no card. A newer wrap replaces an older one; no Snooze row.
 
 ### Meeting prep
 The meeting heads-up card (kind `heads-up`) carries a prep block under the subject when Go sends one (`AlertCard.prep`; absent when there are no people, agenda or open rows, so a solo block or a bare invite keeps the plain card). Spec: [meeting prep](2026-12-03-meeting-prep-design.md).
@@ -268,7 +280,7 @@ The meeting heads-up card (kind `heads-up`) carries a prep block under the subje
 - Hotkey recorder: a pill showing keycaps; click → "Press keys…" → captures the combo; shows the registration error inline.
 - Lead-time chips with ✕ and an "+ add" input accepting `30m`, `2h`, `1d`.
 - Save button at the bottom-right (accent); unsaved changes enable it.
-- **Replies group** (a `fieldset` titled "Replies", after the capture hotkey): the reply hotkey recorder (same pill as the capture hotkey, with its own inline error; the same key as the capture hotkey is refused), **Working days** as seven day chips, **End of day** as a time field, and an **End-of-day sweep** switch.
+- **Replies group** (a `fieldset` titled "Replies", after the capture hotkey): the reply hotkey recorder (same pill as the capture hotkey, with its own inline error; the same key as the capture hotkey is refused), **Working days** as seven day chips, **End of day** as a time field, and an **End-of-day wrap** switch.
 - "Show pending count" switch (Phase 1.6) after "Start at login"; its help text names the tray icon plus the taskbar (Windows) or the Dock (macOS).
 - **Voice section** (Phase 3, `voice-settings.ts`, a `settings-sync`-style section after Sync; outside the form and its Save button, so it never dirties the form; says "Voice settings apply right away."): a **Listen for "Hey Awesome"** switch with the privacy help text (mic stays on, audio never stored or sent, about 70 MB), then a **Play a sound when it hears you** switch (disabled while the wake word is off), then a status line (`Listening for "Hey Awesome"`, `Starting…`, or the error in `--danger` with **Try again**). Turning the wake switch on with the files absent opens an inline consent box (the capture box's download panel look: `cap-voice-*` and `cap-progress` classes) with the total download (wake files plus dictation files when those are absent too), **Download** (primary, focused) and **Not now**; during the download the box shows a `role="progressbar"` bar with sizes and **Cancel** (dictation first, then the wake word). When dictation is unsupported the wake switch is disabled and the hint shows under it.
 

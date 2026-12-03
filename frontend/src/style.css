@@ -1293,6 +1293,43 @@ html[data-demo] .alert-app {
   line-height: var(--line-small);
 }
 
+/* The end-of-day wrap: what got done, what is left, who waits. */
+.alert-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+  line-height: var(--line-small);
+}
+
+.alert-wrap[hidden] {
+  display: none;
+}
+
+.alert-wrap-item {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.alert-wrap-item:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+
 .alert-card[data-when="meeting"] .alert-when {
   color: var(--fg-muted);
 }
@@ -4184,6 +4221,208 @@ html[data-backdrop="solid"] .alert-app {
 
 .myday-meeting.is-split .myday-join {
   padding: 0 var(--space-1);
+}
+
+/* Planning into free time (2026-12-03-plan-gaps-and-wrap-design.md): the
+   meetings and planned lists cover the rail, so only their blocks take the
+   pointer and the gaps under them stay hoverable and droppable. */
+.myday-meetings,
+.myday-planned-list {
+  pointer-events: none;
+}
+
+.myday-meeting,
+.myday-planned {
+  pointer-events: auto;
+}
+
+.myday-gap {
+  gap: var(--space-2);
+}
+
+.myday-gap.is-drop {
+  border-style: solid;
+  border-color: var(--accent);
+}
+
+/* A ghost Plan button that shows on hover or keyboard focus. */
+.myday-gap-plan {
+  height: var(--chip-height);
+  padding: 0 var(--space-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-small);
+  opacity: 0;
+  transition: opacity var(--dur-hover), background-color var(--dur-hover);
+}
+
+.myday-gap:hover .myday-gap-plan,
+.myday-gap:focus-within .myday-gap-plan,
+.myday-gap.is-drop .myday-gap-plan {
+  opacity: 1;
+}
+
+.myday-planned-list {
+  position: absolute;
+  inset: 0 0 0 var(--myday-hour-col);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A planned task: the meeting block's shape with the task style (check
+   icon, --fg on --surface-2, no accent). It shares lanes with the meetings
+   it overlaps (layoutTimeline), so neither hides the other. */
+.myday-planned {
+  --w: calc((100% - (var(--lanes) - 1) * var(--myday-lane-gap)) / var(--lanes));
+  position: absolute;
+  top: calc(var(--top) * 100%);
+  left: calc(var(--lane) * (var(--w) + var(--myday-lane-gap)));
+  width: var(--w);
+  height: max(calc(var(--height) * 100%), var(--myday-meeting-min));
+}
+
+.myday-planned.is-split .myday-planned-btn {
+  gap: var(--space-1);
+  padding: var(--space-1);
+}
+
+.myday-planned-btn {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: var(--space-1) var(--space-2);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-chip);
+  background: var(--surface-2);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-small);
+  line-height: var(--line-small);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-hover);
+}
+
+.myday-planned-btn:hover {
+  border-color: var(--fg-muted);
+}
+
+.myday-planned-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--fg-muted);
+}
+
+.myday-planned-icon .icon,
+.myday-planned-icon svg {
+  width: var(--icon-size-inline);
+  height: var(--icon-size-inline);
+}
+
+.myday-planned-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.myday-planned.is-done .myday-planned-text {
+  color: var(--fg-muted);
+  text-decoration: line-through;
+}
+
+/* The plan popover (plan-popover.ts): a .menu with a search box over a
+   listbox of tasks. */
+.plan-popover {
+  gap: var(--space-1);
+  width: var(--plan-popover-width);
+  max-width: calc(100vw - 2 * var(--space-2));
+}
+
+.plan-popover-search {
+  display: flex;
+  align-items: center;
+  height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-chip);
+  background: var(--bg);
+}
+
+.plan-popover-search:focus-within {
+  outline: var(--ring-width) solid var(--ring);
+  outline-offset: calc(-1 * var(--ring-width));
+}
+
+.plan-popover-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  caret-color: var(--accent);
+  font: inherit;
+  user-select: text;
+}
+
+.plan-popover-input::placeholder {
+  color: var(--fg-muted);
+}
+
+.plan-popover-input:focus-visible {
+  outline: none; /* the ring is drawn on .plan-popover-search */
+}
+
+.plan-popover-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.plan-popover-list[hidden],
+.plan-popover-empty:empty {
+  display: none;
+}
+
+.plan-option {
+  min-width: 0;
+}
+
+.plan-option[aria-selected="true"] {
+  background: var(--muted);
+}
+
+.plan-option-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-option .chip {
+  flex: none;
+}
+
+.plan-popover-empty {
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .myday-gap-plan,
+  .myday-planned-btn {
+    transition: none;
+  }
 }
 
 /* The now-line, a dot at the rail's edge and its label on the right. */
