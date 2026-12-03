@@ -19,7 +19,8 @@ import (
 var ErrNotAwaiting = errors.New("Not a reply you are waiting for")
 
 // awaitingText is "Waiting on <First name>: <what>", one line, the first
-// name as meeting prep reads it from name ("Roe, David" gives David).
+// name as meeting prep reads it: from the display name ("Roe, David" gives
+// David), else from the address ("sam.lee@…" gives Sam).
 func awaitingText(name, addr, what string) string {
 	what = strings.Join(strings.Fields(strings.ReplaceAll(what, `"`, "”")), " ")
 	if what == "" {
@@ -83,7 +84,7 @@ func (c *Core) CreateAwaiting(a mailwatch.AwaitingCapture) (model.Item, bool, er
 			}
 		}
 		it = model.Item{
-			ID: MailItemID(key), Kind: model.KindReminder, Text: awaitingText(name, addr, a.What), Tags: tags,
+			ID: MailItemID(key), Kind: model.KindReminder, Text: awaitingText(a.To.Name, addr, a.What), Tags: tags,
 			DueAt: &due, TZ: c.loc.String(), Status: model.StatusOpen, CreatedAt: sent, Description: desc,
 			OwedTo: name, Source: MailSource,
 			MailKey: key, MailEntryID: a.Mail.EntryID, MailConversation: a.Mail.ConversationID, MailFrom: addr,
