@@ -197,8 +197,15 @@ func (c *Core) SetTags(id string, tags []string) (model.Item, error) {
 	})
 }
 
-// PendingCount is the number of open items.
+// PendingCount is the number of open items, not counting replies awaited
+// from clients (those never show in the tray badge).
 func (c *Core) PendingCount() (int, error) {
 	open, err := c.st.ListOpen()
-	return len(open), err
+	n := 0
+	for _, it := range open {
+		if it.MailKind != model.MailKindAwaiting {
+			n++
+		}
+	}
+	return n, err
 }

@@ -38,6 +38,9 @@ func (c *Core) CreateAwaiting(a mailwatch.AwaitingCapture) (model.Item, bool, er
 	if a.Mail.Key() == "" {
 		return model.Item{}, false, errors.New("awaiting: no key")
 	}
+	if a.Due.IsZero() {
+		return model.Item{}, false, errors.New("awaiting: no chase time")
+	}
 	key := a.Key()
 	var it model.Item
 	created := false

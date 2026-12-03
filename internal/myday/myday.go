@@ -99,7 +99,7 @@ func Build(in Input) Day {
 		if it.MailKind == model.MailKindAwaiting {
 			if it.ReplyOutcome == "" {
 				awaiting = append(awaiting, it)
-				if it.DueAt != nil && it.DueAt.Before(tomorrow) {
+				if it.DueAt != nil && core.EffectiveTime(it, in.Now).Before(tomorrow) {
 					d.Counts.Awaiting++
 				}
 			}

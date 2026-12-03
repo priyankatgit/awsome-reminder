@@ -79,6 +79,16 @@ func Markdown(v core.View, loc *time.Location) []byte {
 			b.WriteString(openLine(it, loc) + "\n")
 		}
 	}
+	var awaiting []model.Item
+	for _, g := range v.Awaiting {
+		awaiting = append(awaiting, g.Items...)
+	}
+	if len(awaiting) > 0 {
+		b.WriteString("\n## Waiting on them\n")
+		for _, it := range awaiting {
+			b.WriteString(openLine(it, loc) + "\n")
+		}
+	}
 	for _, g := range v.Tags {
 		if len(g.Items) == 0 {
 			continue

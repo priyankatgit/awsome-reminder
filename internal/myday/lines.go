@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"awesome-reminder/internal/core"
 	"awesome-reminder/internal/model"
 )
 
@@ -62,7 +63,7 @@ func awaitingLine(it model.Item, now time.Time) (string, bool) {
 	loc := now.Location()
 	y, m, dd := now.Date()
 	tomorrow := time.Date(y, m, dd+1, 0, 0, 0, 0, loc)
-	if it.DueAt == nil || !it.DueAt.Before(tomorrow) {
+	if it.DueAt == nil || !core.EffectiveTime(it, now).Before(tomorrow) {
 		return "", false
 	}
 	who, what, ok := strings.Cut(strings.TrimPrefix(strings.TrimSpace(it.Text), "Waiting on "), ": ")

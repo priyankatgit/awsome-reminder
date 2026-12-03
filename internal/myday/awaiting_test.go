@@ -63,3 +63,19 @@ func TestLinesAwaiting(t *testing.T) {
 		t.Errorf("Lines:\n got %q\nwant %q", got, want)
 	}
 }
+
+// A snooze that brings the chase time into today counts, like other items.
+func TestAwaitingUsesEffectiveTime(t *testing.T) {
+	snoozed := awaiting("snoozed", "David Roe", "confirm the go-live date", ptr(at(24+12, 0)), now.Add(-48*time.Hour))
+	snoozed.SnoozeUntil = ptr(at(11, 0))
+	plain := awaiting("plain", "Sam", "send the logo", ptr(at(24+12, 0)), now.Add(-48*time.Hour))
+	d := build([]model.Item{snoozed, plain}, Calendar{})
+	if d.Counts.Awaiting != 1 {
+		t.Fatalf("counts %+v", d.Counts)
+	}
+	got := Lines(d, now)
+	want := []string{"now 10:12", "waiting on David since Sat: confirm the go-live date"}
+	if !slices.Equal(got, want) {
+		t.Errorf("Lines:\n got %q\nwant %q", got, want)
+	}
+}

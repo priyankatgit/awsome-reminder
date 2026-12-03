@@ -334,3 +334,26 @@ func TestRemoteAwaitingValidity(t *testing.T) {
 		t.Fatal("awaiting reply accepted")
 	}
 }
+
+func TestPendingCountSkipsAwaiting(t *testing.T) {
+	e := newEnv(t)
+	mustCapture(t, e, "a")
+	mustAwaiting(t, e, askCapture("k-badge", e.now.Add(-time.Hour), e.now.Add(time.Hour)))
+	if n, err := e.c.PendingCount(); err != nil || n != 1 {
+		t.Fatalf("n=%d %v, want 1 (awaiting items stay out of the badge)", n, err)
+	}
+}
+
+func TestCreateAwaitingNeedsDue(t *testing.T) {
+	e := newEnv(t)
+	_, created, err := e.c.CreateAwaiting(askCapture("k-nodue", e.now.Add(-time.Hour), time.Time{}))
+	if err == nil || created {
+		t.Fatalf("created=%v err=%v, want an error", created, err)
+	}
+	if n, _ := e.c.PendingCount(); n != 0 {
+		t.Fatalf("an item was stored: %d", n)
+	}
+	if known, _ := e.c.KnownMail("<k-nodue@mycompany.test>#awaiting"); known {
+		t.Fatal("mail key recorded")
+	}
+}
