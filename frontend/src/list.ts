@@ -587,10 +587,11 @@ export function mountList(root: HTMLElement): void {
     const sig = JSON.stringify([day.meetings, day.gaps, day.planned, day.plannable, day.calendar, day.dayStart, day.dayEnd, Math.floor(now.getTime() / 60_000)]);
     if (sig === timelineSig) return;
     timelineSig = sig;
-    // A focused Join button is replaced: give focus to the same meeting's;
-    // any other focused control (a Plan button, a planned block) to the timeline.
+    // A focused Join or Plan button is replaced: give focus to the same
+    // meeting's or gap's; any other focused control to the timeline.
     const active = document.activeElement as HTMLElement | null;
     const focusedKey = active?.closest<HTMLElement>(".myday-meeting")?.dataset.key;
+    const focusedGap = active?.classList.contains("myday-gap-plan") ? active.closest<HTMLElement>(".myday-gap")?.dataset.start : undefined;
     const hadFocus = active !== null && active !== timeline && timeline.contains(active);
     renderTimeline(timeline, day, now, {
       join: (m) => join(m),
@@ -606,7 +607,10 @@ export function mountList(root: HTMLElement): void {
       const again = Array.from(timeline.querySelectorAll<HTMLElement>(".myday-meeting")).find((li) => li.dataset.key === focusedKey);
       (again?.querySelector<HTMLElement>(".myday-join") ?? timeline).focus({ preventScroll: true });
     } else if (hadFocus && !timeline.contains(document.activeElement)) {
-      timeline.focus({ preventScroll: true });
+      const plan = Array.from(timeline.querySelectorAll<HTMLElement>(".myday-gap"))
+        .find((g) => focusedGap !== undefined && g.dataset.start === focusedGap)
+        ?.querySelector<HTMLElement>(".myday-gap-plan");
+      (plan ?? timeline).focus({ preventScroll: true });
     }
   }
 
@@ -626,8 +630,6 @@ export function mountList(root: HTMLElement): void {
     planItem(it, next.at);
   }
 
-  let popoverWatch: MutationObserver | null = null;
-
   /** A gap's Plan button: its suggestions, or any task by search. The timeline catches up once it closes. */
   function openPlan(gap: Gap, anchor: HTMLElement): void {
     if (!day) return;
@@ -637,20 +639,15 @@ export function mountList(root: HTMLElement): void {
       all: day.plannable,
       label: `Plan a task into ${clockRange(new Date(gap.start), new Date(gap.end))}`,
       pick: (it) => {
-        const at = planStart(gap, new Date());
+        // The gap may have passed while the popover was open: the next one then.
+        const now = new Date();
+        const at = planStart(gap, now) ?? (day ? nextPlanGap(day.gaps, now)?.at : null);
         if (at) planItem(it, at);
         else showToast("No free time left today");
       },
       returnFocus: anchor,
+      onClose: () => render(), // the timeline held still while it was open
     });
-    popoverWatch?.disconnect();
-    popoverWatch = new MutationObserver(() => {
-      if (isPlanPopoverOpen()) return;
-      popoverWatch?.disconnect();
-      popoverWatch = null;
-      render();
-    });
-    popoverWatch.observe(document.body, { childList: true });
   }
 
   /** A planned block: its item in the panel, as a click on its row would. */

@@ -125,6 +125,31 @@ describe("plan popover", () => {
     expect(pick).not.toHaveBeenCalled();
   });
 
+  it("calls onClose once when it closes: on Esc, on a pick, and before the next opens", () => {
+    const anchor = document.createElement("button");
+    document.body.append(anchor);
+    const onClose = vi.fn();
+    const pick = vi.fn();
+    const open = () => openPlanPopover(anchor, { suggestions: [sow], all, label: "Plan", pick, returnFocus: anchor, onClose });
+    const key = (k: string) =>
+      document.querySelector(".plan-popover input")!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+
+    open();
+    key("Escape");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    closePlanPopover(); // already closed: no second call
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    open();
+    document.querySelector<HTMLElement>('.plan-popover [role="option"]')!.click();
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(pick).toHaveBeenCalledWith(sow);
+
+    open();
+    open(); // replaces the first
+    expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
   it("says No tasks to plan when nothing matches", () => {
     const { pop, input, rows, type, key, pick } = setup([], all);
     expect(rows()).toEqual([]);

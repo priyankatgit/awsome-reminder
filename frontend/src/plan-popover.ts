@@ -5,7 +5,8 @@
 // given as returnFocus. One popover is open at a time. Styled as a .menu.
 // The list redraws the timeline every minute, which can detach the anchor
 // (the Plan button): the popover then keeps its place, and closing focuses
-// fallbackFocus, else the timeline section the anchor sat in.
+// fallbackFocus, else the timeline section the anchor sat in. onClose runs
+// once, after any close (so the list can redraw what it held still).
 import type { Item } from "./api";
 import { el, tagChip } from "./dom";
 import { timeLabel } from "./item-row";
@@ -22,6 +23,8 @@ export interface PlanPopoverOptions {
   returnFocus: HTMLElement;
   /** Focused on close when returnFocus is no longer in the document. */
   fallbackFocus?: () => HTMLElement | null;
+  /** Called once the popover has closed, however it closed (after focus moved). */
+  onClose?: () => void;
 }
 
 const MAX_ROWS = 8;
@@ -31,6 +34,7 @@ interface OpenPopover {
   /** Where focus goes on close; null when nothing fitting is left. */
   focusTarget: () => HTMLElement | null;
   cleanup: () => void;
+  onClose?: () => void;
 }
 
 let current: OpenPopover | null = null;
@@ -48,6 +52,7 @@ export function closePlanPopover(returnFocus = true): void {
   p.cleanup();
   p.node.remove();
   if (returnFocus) p.focusTarget()?.focus({ preventScroll: true });
+  p.onClose?.();
 }
 
 /** The rows for a query: the suggestions when empty, else matches in all; at most 8. */
@@ -180,6 +185,7 @@ export function openPlanPopover(anchor: HTMLElement, opts: PlanPopoverOptions): 
   position(node, anchor.getBoundingClientRect());
   current = {
     node,
+    onClose: opts.onClose,
     focusTarget: () => {
       if (opts.returnFocus.isConnected) return opts.returnFocus;
       const fallback = opts.fallbackFocus?.();

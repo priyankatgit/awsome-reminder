@@ -381,6 +381,7 @@ function rail(day: MyDay, timed: Meeting[], now: Date, act: TimelineActions): HT
 function gapBlock(g: Gap, now: Date, act: TimelineActions, top: number, height: number): HTMLElement {
   const range = clockRange(new Date(g.start), new Date(g.end));
   const gap = el("div", "myday-gap");
+  gap.dataset.start = g.start; // the list finds the same gap's Plan button after a redraw
   gap.append(el("span", "myday-gap-label", `Free ${range}`));
   setVar(gap, "--top", top);
   setVar(gap, "--height", height);

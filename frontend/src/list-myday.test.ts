@@ -291,6 +291,7 @@ describe("Planning from My day", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    api.planAt.mockReset();
     document.querySelectorAll(".plan-popover").forEach((n) => n.remove());
   });
 
@@ -338,7 +339,32 @@ describe("Planning from My day", () => {
     for (let i = 0; i < 2; i++) await tick();
     expect(document.querySelector(".plan-popover")).toBeNull();
     expect(root.querySelector(".myday-now-label")!.textContent).toBe("now 14:01");
-    expect(document.activeElement).toBe(root.querySelector("#myday-timeline")); // the Plan button was redrawn
+    // The Plan button was redrawn: focus goes to the same gap's new one.
+    const again = root.querySelector<HTMLButtonElement>(".myday-gap-plan")!;
+    expect(again).not.toBe(btn);
+    expect(document.activeElement).toBe(again);
+  });
+
+  it("a pick after the chosen gap has passed plans into the next gap", async () => {
+    const a = task("pf", "File expenses");
+    const root = await openDay(myDay({ gaps: [gap(at(14), at(14, 30), ["pf"]), gap(at(15), at(16), ["pf"])], plannable: [a] }));
+    root.querySelector<HTMLButtonElement>(".myday-gap-plan")!.click();
+    vi.setSystemTime(at(14, 10)); // 14:15–14:30 no longer holds a slot
+    document.querySelector<HTMLElement>(".plan-popover .plan-option")!.click();
+    for (let i = 0; i < 3; i++) await tick();
+    expect(api.planAt).toHaveBeenCalledWith("pf", at(15));
+    expect(toastText(root)).toBe("Planned 15:00");
+  });
+
+  it("a late pick with no gap left says so", async () => {
+    const a = task("pz", "File expenses");
+    const root = await openDay(myDay({ gaps: [gap(at(14), at(14, 30), ["pz"])], plannable: [a] }));
+    root.querySelector<HTMLButtonElement>(".myday-gap-plan")!.click();
+    vi.setSystemTime(at(14, 10));
+    document.querySelector<HTMLElement>(".plan-popover .plan-option")!.click();
+    for (let i = 0; i < 3; i++) await tick();
+    expect(api.planAt).not.toHaveBeenCalledWith("pz", expect.anything());
+    expect(toastText(root)).toBe("No free time left today");
   });
 
   it("P plans the selected Due row into the next gap, from now rounded up; Undo restores it", async () => {
@@ -354,7 +380,6 @@ describe("Planning from My day", () => {
     expect(toastText(root)).toBe("Planned 14:15");
     root.querySelector<HTMLButtonElement>("#list-toast-action")!.click();
     expect(api.restoreTimes).toHaveBeenCalledWith([before]);
-    api.planAt.mockReset();
   });
 
   it("P with no gap left says so and plans nothing", async () => {
