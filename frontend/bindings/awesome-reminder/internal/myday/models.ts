@@ -105,18 +105,40 @@ export interface Day {
     /**
      * DayStart and DayEnd bound the timeline: whole hours covering the
      * working day and from an hour before the first timed meeting to an hour
-     * after the last, within today; 09:00 to 18:00 without meetings.
+     * after the last, within today; the working hours rounded out to whole
+     * hours (09:00 to 18:00 by default) without meetings.
      */
     "dayStart": string;
     "dayEnd": string;
+
+    /**
+     * Planned are the tasks holding a block today (plan time inside the
+     * working hours), by start; tasks done today are included, struck
+     * through, and do not block time.
+     */
+    "planned": PlannedTask[] | null;
+
+    /**
+     * Plannable holds every open plannable task: the suggestions first in
+     * order, then the rest oldest first.
+     */
+    "plannable": model$0.Item[] | null;
 }
 
 /**
- * Gap is a free stretch of the working day between meetings.
+ * Gap is a free stretch of the working day between meetings and planned
+ * tasks. Past gaps are over (or too short to plan into) and are drawn dim.
  */
 export interface Gap {
     "start": string;
     "end": string;
+    "past": boolean;
+
+    /**
+     * Fits lists the IDs of the suggested tasks, the same for every gap;
+     * never nil.
+     */
+    "fits": string[] | null;
 }
 
 /**
@@ -150,4 +172,12 @@ export interface Meeting {
      * EntryID opens the appointment in Outlook.
      */
     "entryId": string;
+}
+
+/**
+ * PlannedTask is an open (or done today) task holding a 30-minute block.
+ */
+export interface PlannedTask {
+    "item": model$0.Item;
+    "start": string;
 }

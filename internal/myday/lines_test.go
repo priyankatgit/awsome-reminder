@@ -22,7 +22,7 @@ func TestLines(t *testing.T) {
 			{Subject: "Standup", Start: at("09:30").UTC(), End: at("09:45").UTC()},
 			{Subject: " ", AllDay: true},
 		},
-		Gaps: []Gap{{Start: at("13:30"), End: at("16:00")}},
+		Gaps: []Gap{{Start: at("09:00"), End: at("09:30"), Past: true}, {Start: at("13:30"), End: at("16:00")}},
 		Due: []model.Item{
 			{Text: "Fix the scroll bug", DueAt: ptr(at("09:00"))},
 			{Text: "Old report", DueAt: ptr(at("09:00").Add(-50 * time.Hour))},

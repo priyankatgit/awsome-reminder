@@ -7,5 +7,8 @@ export type {
     PersonGroup,
     Preview,
     TagGroup,
-    View
+    Times,
+    View,
+    Wrap,
+    WrapLine
 } from "./models.js";

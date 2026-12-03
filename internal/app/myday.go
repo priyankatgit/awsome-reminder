@@ -37,7 +37,11 @@ func (s *Service) day() (myday.Day, error) {
 	now, loc := s.d.Core.Now(), s.d.Core.Loc()
 	local := now.In(loc)
 	from := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
-	return myday.Build(myday.Input{Open: open, Calendar: s.meetings(from, from.AddDate(0, 0, 1)), Settings: st, Now: now, Loc: loc}), nil
+	done, err := s.d.Core.DoneSince(from)
+	if err != nil {
+		return myday.Day{}, err
+	}
+	return myday.Build(myday.Input{Open: open, Done: done, Calendar: s.meetings(from, from.AddDate(0, 0, 1)), Settings: st, Now: now, Loc: loc}), nil
 }
 
 // dayLines is My day as compact lines for the local AI's day summary.

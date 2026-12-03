@@ -65,6 +65,15 @@ export interface TagGroup {
 }
 
 /**
+ * Times are an item's times before a change, for its Undo (RestoreTimes).
+ */
+export interface Times {
+    "id": string;
+    "dueAt": string | null;
+    "snoozeUntil": string | null;
+}
+
+/**
  * View is the data behind the main window.
  */
 export interface View {
@@ -81,4 +90,52 @@ export interface View {
      * Pending lists the items with local changes not yet synced; never null.
      */
     "pending": string[] | null;
+}
+
+/**
+ * Wrap is the end-of-day wrap card's content.
+ */
+export interface Wrap {
+    /**
+     * items completed today, notes excluded
+     */
+    "done": number;
+
+    /**
+     * leftover tasks, oldest effective time first, at most 5
+     */
+    "left": WrapLine[] | null;
+
+    /**
+     * leftover tasks beyond Left
+     */
+    "leftMore": number;
+
+    /**
+     * who open replies are owed to
+     */
+    "people": string[] | null;
+
+    /**
+     * filled by the app (meetings or NextDue)
+     */
+    "tomorrow": string;
+
+    /**
+     * midnight (local) of the next working day; zero if none
+     */
+    "nextDay": string;
+
+    /**
+     * open plannable tasks due on NextDay
+     */
+    "nextDue": number;
+}
+
+/**
+ * WrapLine is one leftover task on the end-of-day wrap.
+ */
+export interface WrapLine {
+    "id": string;
+    "text": string;
 }

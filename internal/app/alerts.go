@@ -46,6 +46,9 @@ type AlertCard struct {
 	// transcription percent after the call.
 	Phase    string `json:"phase"`
 	Progress int    `json:"progress"`
+
+	// Wrap is the end-of-day wrap (kind "sweep"); nil on every other card.
+	Wrap *core.Wrap `json:"wrap"`
 }
 
 // alertQueue holds the cards the alert window shows, oldest first. Its mutex
@@ -69,6 +72,9 @@ func (s *Service) card(a scheduler.Alert) (c AlertCard, stale bool) {
 		Kind: a.Kind, WaitingSince: a.WaitingSince, People: append([]string{}, a.People...)}
 	if a.Kind == scheduler.KindBrief {
 		return s.briefCard(c)
+	}
+	if a.Kind == scheduler.KindSweep {
+		return s.wrapCard(c)
 	}
 	if s.d.Core == nil || a.ItemID == "" {
 		return c, false

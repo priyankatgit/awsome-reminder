@@ -3,6 +3,9 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as core$0 from "../core/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as meeting$0 from "../meeting/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -103,6 +106,11 @@ export interface AlertCard {
      */
     "phase": string;
     "progress": number;
+
+    /**
+     * Wrap is the end-of-day wrap (kind "sweep"); nil on every other card.
+     */
+    "wrap": core$0.Wrap | null;
 }
 
 /**

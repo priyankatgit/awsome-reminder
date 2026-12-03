@@ -209,6 +209,14 @@ func TestPlannedUsesSnoozeToday(t *testing.T) {
 	eq(t, "gaps", gapStrings(d.Gaps), []string{"10:15-11:00", "11:30-17:30"})
 }
 
+func TestPlannedSnoozedToLaterDayHoldsNoBlock(t *testing.T) {
+	it := task("s", ptr(at(14, 0)))
+	it.SnoozeUntil = ptr(at(11, 0).AddDate(0, 0, 1))
+	d := build([]model.Item{it}, Calendar{})
+	eq(t, "planned", plannedStarts(d), []string{})
+	eq(t, "gaps", gapStrings(d.Gaps), []string{"10:15-17:30"})
+}
+
 func suggestFixture() []model.Item {
 	mk := func(id string, due *time.Time, prio string, age time.Duration) model.Item {
 		it := task(id, due)

@@ -226,11 +226,15 @@ func Plannable(it model.Item) bool {
 }
 
 // PlanTime is when it sits on today's plan: its snooze when that falls today,
-// else its due time when that falls today. False when neither does.
+// else its due time when that falls today. False when neither does, and when
+// it is snoozed to a later day (it holds no block today).
 func PlanTime(it model.Item, midnight, tomorrow time.Time) (time.Time, bool) {
 	today := func(t time.Time) bool { return !t.Before(midnight) && t.Before(tomorrow) }
 	if it.SnoozeUntil != nil && today(*it.SnoozeUntil) {
 		return it.SnoozeUntil.In(midnight.Location()), true
+	}
+	if it.SnoozeUntil != nil && !it.SnoozeUntil.Before(tomorrow) {
+		return time.Time{}, false
 	}
 	if it.DueAt != nil && today(*it.DueAt) {
 		return it.DueAt.In(midnight.Location()), true

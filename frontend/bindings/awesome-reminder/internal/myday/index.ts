@@ -9,5 +9,6 @@ export type {
     Counts,
     Day,
     Gap,
-    Meeting
+    Meeting,
+    PlannedTask
 } from "./models.js";
