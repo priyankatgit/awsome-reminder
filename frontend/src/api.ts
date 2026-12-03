@@ -11,14 +11,14 @@ import type { Status as AIStatus } from "../bindings/awesome-reminder/internal/a
 import type { Excluded as MailExcluded, Status as GenMailStatus } from "../bindings/awesome-reminder/internal/mailwatch/models.js";
 import type { Mail as GenMailSettings, MailProject, MailRule } from "../bindings/awesome-reminder/internal/settings/models.js";
 import type { ModelInfo as VoiceModel, Status as VoiceStatus, WakeStatus } from "../bindings/awesome-reminder/internal/voice/models.js";
-import type { Detail, NoteGroup as GenNoteGroup, PersonGroup, Preview, TagGroup, View } from "../bindings/awesome-reminder/internal/core/models.js";
+import type { Detail, NoteGroup as GenNoteGroup, PersonGroup, Prep as GenPrep, PrepLine as GenPrepLine, Preview, TagGroup, View } from "../bindings/awesome-reminder/internal/core/models.js";
 import type { Attachment, Item } from "../bindings/awesome-reminder/internal/model/models.js";
 import type { AlertCard as GenAlertCard, DataFolderInfo, FolderOption, PushInfo as GenPushInfo, ReplyPrefill, SetupDone, SetupInfo as GenSetupInfo, Status, SyncInfo } from "../bindings/awesome-reminder/internal/app/models.js";
 import type { Check as SetupCheck, Progress as SetupProgress } from "../bindings/awesome-reminder/internal/datamove/models.js";
 import type { Status as GenSyncStatus } from "../bindings/awesome-reminder/internal/cloudsync/models.js";
 import type { Status as GenPushStatus } from "../bindings/awesome-reminder/internal/push/models.js";
 import type { Meta as ReplyMeta } from "../bindings/awesome-reminder/internal/reply/models.js";
-import type { Counts as MyDayCounts, Day as GenDay, Gap, Meeting } from "../bindings/awesome-reminder/internal/myday/models.js";
+import type { Attendee, Counts as MyDayCounts, Day as GenDay, Gap, Meeting as GenMeeting } from "../bindings/awesome-reminder/internal/myday/models.js";
 
 export type { MeetingConfig };
 export type { AIStatus, Attachment, DataFolderInfo, Detail, FolderOption, PersonGroup, Preview, Item, ReplyMeta, ReplyPrefill, SetupCheck, SetupDone, SetupProgress, Status, SyncInfo, TagGroup, View, VoiceModel, VoiceStatus, WakeStatus };
@@ -114,7 +114,10 @@ export function mailStatus(s: GenMailStatus): MailStatus {
   return { ...s, state: s.state as MailState, excluded: s.excluded ?? [], ruleCounts: counts, unmapped: s.unmapped ?? [] };
 }
 
-export type { Gap, Meeting, MyDayCounts };
+export type { Attendee, Gap, MyDayCounts };
+
+/** A meeting of today (internal/myday Meeting); attendees and agenda may be absent. */
+export type Meeting = Omit<GenMeeting, "attendees" | "agenda"> & { attendees?: Attendee[] | null; agenda?: string[] | null };
 
 /** Whether today's meetings could be read (internal/myday CalendarState). */
 export type CalendarState = "ok" | "outlookClosed" | "off" | "notConnected";
@@ -144,7 +147,7 @@ function myDay(d: GenDay): MyDay {
  * never null. A sweep card has itemId "" and lists the people replies are
  * owed to.
  */
-export type AlertCard = Omit<GenAlertCard, "tags" | "people" | "kind" | "meeting" | "phase" | "progress"> & {
+export type AlertCard = Omit<GenAlertCard, "tags" | "people" | "kind" | "meeting" | "phase" | "progress" | "prep"> & {
   tags: string[];
   people: string[];
   kind: AlertKind;
@@ -154,7 +157,18 @@ export type AlertCard = Omit<GenAlertCard, "tags" | "people" | "kind" | "meeting
   phase?: string;
   /** After the call: the transcription's percent. */
   progress?: number;
+  /** A meeting heads-up's prep; absent when there is nothing to show. */
+  prep?: Prep | null;
 };
+
+/** What a heads-up prep row is (internal/core PrepLine Kind). */
+export type PrepKind = "promise" | "reply" | "waiting" | "task";
+
+/** One open item on a heads-up card (internal/core PrepLine). */
+export type PrepLine = Omit<GenPrepLine, "kind"> & { kind: PrepKind };
+
+/** Who is coming and what is open with them (internal/core Prep). */
+export type Prep = Omit<GenPrep, "open"> & { open: PrepLine[] | null };
 
 /** Machine sync state (internal/cloudsync State). */
 export type SyncState = "off" | "syncing" | "synced" | "offline" | "error";

@@ -23,8 +23,10 @@ import {
   EyeOff,
   FileText,
   FolderOpen,
+  Hand,
   Handshake,
   Heading2,
+  Hourglass,
   ImagePlus,
   Inbox,
   Info,
@@ -47,6 +49,7 @@ import {
   Smartphone,
   Sparkles,
   Square,
+  SquareCheck,
   SquareCheckBig,
   Tag,
   Trash2,
@@ -144,6 +147,10 @@ export const icons = {
   // Quick notes
   notebookPen: render(NotebookPen as IconNode),
   fileText: render(FileText as IconNode),
+  // Meeting prep (heads-up card rows by kind; reply above)
+  hand: render(Hand as IconNode),
+  hourglass: render(Hourglass as IconNode),
+  checkSquare: render(SquareCheck as IconNode),
 } as const;
 
 export type IconName = keyof typeof icons;
