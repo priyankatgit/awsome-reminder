@@ -82,6 +82,7 @@ function myDay(extra: Partial<MyDay> = {}): MyDay {
     workDay: true,
     due: [due],
     waiting: [{ person: "Sam", items: [owed] }],
+    awaiting: [],
     meetings: [
       {
         key: "m1",
@@ -97,7 +98,7 @@ function myDay(extra: Partial<MyDay> = {}): MyDay {
     ],
     calendar: "ok",
     gaps: [],
-    counts: { meetings: 1, due: 1, waiting: 1, promises: 0 },
+    counts: { meetings: 1, due: 1, waiting: 1, promises: 0, awaiting: 0 },
     dayStart: at(9).toISOString(),
     dayEnd: at(18).toISOString(),
     ...extra,
@@ -105,7 +106,7 @@ function myDay(extra: Partial<MyDay> = {}): MyDay {
 }
 
 function view(v: Partial<View> = {}): View {
-  return { upcoming: [], tags: [{ tag: "inbox", items: [item("t1", "read the spec", { kind: "todo" as Item["kind"], dueAt: null })] }], done: [], waiting: [], pending: [], ...v };
+  return { upcoming: [], tags: [{ tag: "inbox", items: [item("t1", "read the spec", { kind: "todo" as Item["kind"], dueAt: null })] }], done: [], waiting: [], awaiting: [], pending: [], ...v };
 }
 
 const tick = () => new Promise((r) => window.setTimeout(r, 0));
@@ -203,7 +204,7 @@ describe("My day in the list window", () => {
   });
 
   it("says when the day is clear, and the calendar state", async () => {
-    h.day = myDay({ due: [], waiting: [], meetings: [], calendar: "notConnected", counts: { meetings: 0, due: 0, waiting: 0, promises: 0 } });
+    h.day = myDay({ due: [], waiting: [], meetings: [], calendar: "notConnected", counts: { meetings: 0, due: 0, waiting: 0, promises: 0, awaiting: 0 } });
     const root = await mount();
     ctrlD();
     for (let i = 0; i < 4; i++) await tick();

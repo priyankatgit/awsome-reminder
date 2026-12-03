@@ -43,6 +43,9 @@ type View struct {
 	Done     []model.Item `json:"done"`
 	// Waiting lists open replies by person; never null.
 	Waiting []PersonGroup `json:"waiting"`
+	// Awaiting lists the open replies awaited from clients (MailKind
+	// awaiting) by person, in chase-time order; never null.
+	Awaiting []PersonGroup `json:"awaiting"`
 	// Pending lists the items with local changes not yet synced; never null.
 	Pending []string `json:"pending"`
 }
@@ -79,16 +82,22 @@ func priorityRank(it model.Item) int {
 // buildView groups open items. Upcoming holds open reminders whose effective
 // time is before now+7d, sorted ascending (overdue items therefore come
 // first). An item snoozed to before its due time sorts by its snooze time
-// until the snooze ends.
+// until the snooze ends. Awaiting items show in Awaiting only.
 func buildView(open, done []model.Item, now time.Time) View {
-	v := View{Upcoming: []model.Item{}, Tags: []TagGroup{}, Waiting: []PersonGroup{}, Done: done}
+	v := View{Upcoming: []model.Item{}, Tags: []TagGroup{}, Waiting: []PersonGroup{}, Awaiting: []PersonGroup{}, Done: done}
 	if v.Done == nil {
 		v.Done = []model.Item{}
 	}
 	horizon := now.Add(upcomingWindow)
 	groups := map[string][]model.Item{}
-	var replies []model.Item
+	var replies, awaiting []model.Item
 	for _, it := range open {
+		if it.MailKind == model.MailKindAwaiting {
+			if openAwaiting(it) {
+				awaiting = append(awaiting, it)
+			}
+			continue // only in Awaiting: not Upcoming, the tags or Waiting
+		}
 		if it.Reply {
 			replies = append(replies, it)
 			continue
@@ -123,6 +132,7 @@ func buildView(open, done []model.Item, now time.Time) View {
 		v.Tags = append(v.Tags, TagGroup{Tag: t, Items: items})
 	}
 	v.Waiting = groupReplies(replies)
+	v.Awaiting = groupAwaiting(awaiting)
 	return v
 }
 

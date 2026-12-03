@@ -22,10 +22,11 @@ function day(extra: Partial<MyDay> = {}): MyDay {
     workDay: true,
     due: [],
     waiting: [],
+    awaiting: [],
     meetings: [],
     calendar: "ok",
     gaps: [],
-    counts: { meetings: 0, due: 0, waiting: 0, promises: 0 },
+    counts: { meetings: 0, due: 0, waiting: 0, promises: 0, awaiting: 0 },
     dayStart: at(9).toISOString(),
     dayEnd: at(18).toISOString(),
     ...extra,
@@ -34,9 +35,9 @@ function day(extra: Partial<MyDay> = {}): MyDay {
 
 describe("headerLine", () => {
   it("joins the non-zero counts", () => {
-    expect(headerLine({ meetings: 4, due: 3, waiting: 2, promises: 1 })).toBe("4 meetings · 3 due · 2 waiting · 1 promise");
-    expect(headerLine({ meetings: 1, due: 0, waiting: 0, promises: 2 })).toBe("1 meeting · 2 promises");
-    expect(headerLine({ meetings: 0, due: 0, waiting: 0, promises: 0 })).toBe("Nothing due today");
+    expect(headerLine({ meetings: 4, due: 3, waiting: 2, promises: 1, awaiting: 0 })).toBe("4 meetings · 3 due · 2 waiting · 1 promise");
+    expect(headerLine({ meetings: 1, due: 0, waiting: 0, promises: 2, awaiting: 0 })).toBe("1 meeting · 2 promises");
+    expect(headerLine({ meetings: 0, due: 0, waiting: 0, promises: 0, awaiting: 0 })).toBe("Nothing due today");
   });
 });
 
@@ -132,7 +133,7 @@ describe("renderTimeline", () => {
     const act = actions();
     renderTimeline(
       box,
-      day({ meetings: [past, next, noLink], gaps: [{ start: at(12, 30).toISOString(), end: at(16).toISOString() }], counts: { meetings: 3, due: 0, waiting: 0, promises: 0 } }),
+      day({ meetings: [past, next, noLink], gaps: [{ start: at(12, 30).toISOString(), end: at(16).toISOString() }], counts: { meetings: 3, due: 0, waiting: 0, promises: 0, awaiting: 0 } }),
       at(10, 12),
       act,
     );

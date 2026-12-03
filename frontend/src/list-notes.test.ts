@@ -121,7 +121,7 @@ function groups(): NoteGroup[] {
 }
 
 function view(): View {
-  return { upcoming: [], tags: [{ tag: "inbox", items: [item("t1", "read the spec")] }], done: [], waiting: [], pending: [] };
+  return { upcoming: [], tags: [{ tag: "inbox", items: [item("t1", "read the spec")] }], done: [], waiting: [], awaiting: [], pending: [] };
 }
 
 const tick = () => new Promise((r) => window.setTimeout(r, 0));

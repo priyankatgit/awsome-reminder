@@ -62,6 +62,11 @@ export interface Counts {
      * replies with a due time by tonight
      */
     "promises": number;
+
+    /**
+     * replies awaited with a chase time by tonight
+     */
+    "awaiting": number;
 }
 
 /**
@@ -88,6 +93,12 @@ export interface Day {
      * Waiting holds the open replies not in Due, by person like the list.
      */
     "waiting": core$0.PersonGroup[] | null;
+
+    /**
+     * Awaiting holds the open replies awaited from clients, by person like
+     * the list's Waiting on them; never in Due or Waiting.
+     */
+    "awaiting": core$0.PersonGroup[] | null;
 
     /**
      * today's, by start

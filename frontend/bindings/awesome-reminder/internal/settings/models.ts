@@ -46,6 +46,18 @@ export interface Mail {
      * PromisesOn tracks the promises in the user's own sent email (per device).
      */
     "promisesOn": boolean;
+
+    /**
+     * ChaseOn tracks the questions the user asked clients in sent email, to
+     * chase the replies they owe (per device; on by default).
+     */
+    "chaseOn": boolean;
+
+    /**
+     * ChaseDays is how many working days after the ask to chase (1–10; per
+     * device).
+     */
+    "chaseDays": number;
     "category": string;
 
     /**

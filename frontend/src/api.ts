@@ -120,9 +120,10 @@ export type { Gap, Meeting, MyDayCounts };
 export type CalendarState = "ok" | "outlookClosed" | "off" | "notConnected";
 
 /** The My day view (internal/myday Day); slices never null. */
-export type MyDay = Omit<GenDay, "due" | "waiting" | "meetings" | "gaps" | "calendar"> & {
+export type MyDay = Omit<GenDay, "due" | "waiting" | "awaiting" | "meetings" | "gaps" | "calendar"> & {
   due: Item[];
   waiting: PersonGroup[];
+  awaiting: PersonGroup[];
   meetings: Meeting[];
   gaps: Gap[];
   calendar: CalendarState;
@@ -133,6 +134,7 @@ function myDay(d: GenDay): MyDay {
     ...d,
     due: d.due ?? [],
     waiting: (d.waiting ?? []).map((g) => ({ person: g.person, items: g.items ?? [] })),
+    awaiting: (d.awaiting ?? []).map((g) => ({ person: g.person, items: g.items ?? [] })),
     meetings: d.meetings ?? [],
     gaps: d.gaps ?? [],
     calendar: d.calendar as string as CalendarState,

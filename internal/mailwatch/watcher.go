@@ -63,6 +63,8 @@ type Reader interface {
 }
 
 // Items is what the watcher needs from the item store (*core.Core).
+// OpenMail returns the open replies owed and the open replies awaited
+// (MailKind awaiting).
 type Items interface {
 	OpenMail() ([]model.Item, error)
 	KnownMail(key string) (bool, error)
@@ -70,6 +72,8 @@ type Items interface {
 	CloseMail(id, outcome string) (bool, error)
 	CreatePromise(p PromiseCapture, quiet bool) (model.Item, bool, error)
 	SetWroteSince(id string, at time.Time) error
+	CreateAwaiting(a AwaitingCapture) (model.Item, bool, error)
+	RestartAwaiting(id string, wrote, due time.Time) error
 	SentSeen(key string) (bool, error)
 	MarkSentSeen(key string, at time.Time) error
 }
@@ -427,6 +431,9 @@ func (w *Watcher) pass(ctx context.Context, c Conn, st settings.Settings) (pollR
 		if err := ctx.Err(); err != nil {
 			return r, err
 		}
+		if it.MailKind == model.MailKindAwaiting {
+			continue // a reply awaited, not owed: not closed here yet
+		}
 		outcome, err := w.closing(c, cfg, it, byKey, sentAfter)
 		if err != nil {
 			return r, err
@@ -568,6 +575,8 @@ func (w *Watcher) pass(ctx context.Context, c Conn, st settings.Settings) (pollR
 	if err != nil {
 		return r, err
 	}
+	// Status.Waiting and the unmapped projects count the replies owed only.
+	open = slices.DeleteFunc(open, func(it model.Item) bool { return it.MailKind == model.MailKindAwaiting })
 	r.open = len(open)
 	r.unmapped = []string{}
 	for _, it := range open {

@@ -51,13 +51,21 @@ func (c *Core) KnownMail(key string) (bool, error) {
 	return false, nil
 }
 
-// OpenMail lists the replies owed from Outlook that are still open.
+// OpenMail lists the items from Outlook that are still open: the replies
+// owed (MailKind "" or promise) and the replies awaited (MailKind
+// awaiting). Callers that only want replies owed check it.Reply.
 func (c *Core) OpenMail() ([]model.Item, error) {
 	items, err := c.st.ListOpenMail()
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(items, func(it model.Item) bool { return !openReply(it) }), nil
+	return slices.DeleteFunc(items, func(it model.Item) bool { return !openReply(it) && !openAwaiting(it) }), nil
+}
+
+// openAwaiting reports whether it is a reply awaited from a client that is
+// still open: no outcome yet.
+func openAwaiting(it model.Item) bool {
+	return it.MailKind == model.MailKindAwaiting && it.Status == model.StatusOpen && it.ReplyOutcome == ""
 }
 
 // mailText is "Reply to <Name>: <Subject>", one line, with " turned into ”
@@ -163,16 +171,16 @@ func cutRunes(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
-// CloseMail closes an open reply from Outlook with the outcome
-// (model.ReplyReplied or model.ReplyDropped). A reply that is already closed,
-// deleted or missing is left alone and reports false.
+// CloseMail closes an open reply from Outlook, owed or awaited, with the
+// outcome (model.ReplyReplied or model.ReplyDropped). A reply that is
+// already closed, deleted or missing is left alone and reports false.
 func (c *Core) CloseMail(id, outcome string) (bool, error) {
 	if outcome != model.ReplyReplied && outcome != model.ReplyDropped {
 		return false, fmt.Errorf("mail: bad outcome %q", outcome)
 	}
 	closed := false
 	_, err := c.mutate(id, func(it *model.Item, now time.Time) error {
-		if !openReply(*it) || it.MailKey == "" {
+		if (!openReply(*it) && !openAwaiting(*it)) || it.MailKey == "" {
 			return errUnchanged
 		}
 		done := now
@@ -203,7 +211,8 @@ func (c *Core) saveMailLocked(fn func(*settings.Mail)) (settings.Mail, error) {
 	}
 	switch {
 	case next.Mail.Shared().Equal(old.Mail.Shared()):
-		if next.Mail.CategoryOn == old.Mail.CategoryOn && next.Mail.OutsideOn == old.Mail.OutsideOn && next.Mail.PromisesOn == old.Mail.PromisesOn {
+		if next.Mail.CategoryOn == old.Mail.CategoryOn && next.Mail.OutsideOn == old.Mail.OutsideOn && next.Mail.PromisesOn == old.Mail.PromisesOn &&
+			next.Mail.ChaseOn == old.Mail.ChaseOn && next.Mail.ChaseDays == old.Mail.ChaseDays {
 			return next.Mail, errUnchanged
 		}
 		return next.Mail, c.st.SaveSettings(next)
@@ -269,7 +278,8 @@ func (c *Core) SaveMailSettings(fn func(*settings.Mail)) (settings.Mail, error) 
 }
 
 // SetMailProject maps a client domain (or an address at a public mail
-// domain) to a tag, and gives every open reply from that sender the tag.
+// domain) to a tag, and gives every open reply from that sender the tag
+// (replies owed and replies awaited alike: both carry the client's project).
 func (c *Core) SetMailProject(key, tag string) error {
 	key = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(key)), "@")
 	tag = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(tag)), "#")

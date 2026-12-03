@@ -59,6 +59,12 @@ type Mail struct {
 	OutsideOn  bool `json:"outsideOn"`
 	// PromisesOn tracks the promises in the user's own sent email (per device).
 	PromisesOn bool `json:"promisesOn"`
+	// ChaseOn tracks the questions the user asked clients in sent email, to
+	// chase the replies they owe (per device; on by default).
+	ChaseOn bool `json:"chaseOn"`
+	// ChaseDays is how many working days after the ask to chase (1–10; per
+	// device).
+	ChaseDays int `json:"chaseDays"`
 
 	Category       string        `json:"category"`
 	CompanyDomains []string      `json:"companyDomains"` // empty = the Outlook account's domain
@@ -103,7 +109,7 @@ func DefaultMailRules() []MailRule {
 // DefaultMail is the configuration before the user touched it: both sources off.
 func DefaultMail() Mail {
 	return Mail{Category: DefaultMailCategory, CompanyDomains: []string{}, Grace: 4 * time.Hour,
-		Rules: DefaultMailRules(), Projects: []MailProject{}, PromiseDays: 2}
+		Rules: DefaultMailRules(), Projects: []MailProject{}, PromiseDays: 2, ChaseOn: true, ChaseDays: 2}
 }
 
 // Shared returns the synced fields.
@@ -132,6 +138,9 @@ func (m Mail) normalize() Mail {
 	m.Category = strings.TrimSpace(m.Category)
 	if m.PromiseDays == 0 {
 		m.PromiseDays = 2 // a block from before promises
+	}
+	if m.ChaseDays == 0 {
+		m.ChaseDays = 2 // a block from before chasing
 	}
 	doms := []string{}
 	for _, d := range m.CompanyDomains {
@@ -179,6 +188,9 @@ func (m Mail) Validate() error {
 	}
 	if m.PromiseDays < 1 || m.PromiseDays > 3 {
 		return fmt.Errorf("mail.promiseDays: %d is not 1, 2 or 3 working days", m.PromiseDays)
+	}
+	if m.ChaseDays < 1 || m.ChaseDays > 10 {
+		return fmt.Errorf("mail.chaseDays: %d is not 1 to 10 working days", m.ChaseDays)
 	}
 	if !slices.Contains(MailGraceOptions, m.Grace) {
 		return fmt.Errorf("mail.grace: %v is not one of 1, 2, 4 or 8 hours", m.Grace)
@@ -267,12 +279,14 @@ type mailWire struct {
 	Rules          []MailRule    `json:"rules"` // nil = the defaults; [] = none
 	Projects       []MailProject `json:"projects"`
 	PromiseDays    *int          `json:"promiseDays"`
+	ChaseOn        *bool         `json:"chaseOn"` // nil = on
+	ChaseDays      int           `json:"chaseDays"`
 }
 
 func (m Mail) toWire() *mailWire {
 	g := int64(m.Grace)
 	w := &mailWire{m.CategoryOn, m.OutsideOn, m.PromisesOn, &m.Category, slices.Clone(m.CompanyDomains), &g,
-		slices.Clone(m.Rules), slices.Clone(m.Projects), &m.PromiseDays}
+		slices.Clone(m.Rules), slices.Clone(m.Projects), &m.PromiseDays, &m.ChaseOn, m.ChaseDays}
 	if w.CompanyDomains == nil {
 		w.CompanyDomains = []string{}
 	}
@@ -293,6 +307,12 @@ func (w *mailWire) toMail() Mail {
 	m.CategoryOn, m.OutsideOn, m.PromisesOn = w.CategoryOn, w.OutsideOn, w.PromisesOn
 	if w.PromiseDays != nil {
 		m.PromiseDays = *w.PromiseDays
+	}
+	if w.ChaseOn != nil {
+		m.ChaseOn = *w.ChaseOn
+	}
+	if w.ChaseDays != 0 {
+		m.ChaseDays = w.ChaseDays
 	}
 	if w.Category != nil {
 		m.Category = *w.Category

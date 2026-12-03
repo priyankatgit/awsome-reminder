@@ -98,6 +98,7 @@ function normalize(v: View | null | undefined): View {
     tags: (v?.tags ?? []).map((g) => ({ tag: g.tag, items: g.items ?? [] })),
     done: v?.done ?? [],
     waiting: (v?.waiting ?? []).map((g) => ({ person: g.person, items: g.items ?? [] })),
+    awaiting: (v?.awaiting ?? []).map((g) => ({ person: g.person, items: g.items ?? [] })),
     pending: v?.pending ?? [],
   };
 }
