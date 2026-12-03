@@ -74,6 +74,7 @@ type SentMail struct {
 	ConversationID string
 	SentOn         time.Time
 	Subject        string
+	Flagged        bool // flagged for follow-up in Outlook (olFlagMarked): an ask
 }
 
 // Key is the email's identity across computers (see Header.Key).
@@ -178,6 +179,7 @@ func (w WorkHours) workDaysBack(now time.Time, n int) time.Time {
 
 type promiseResult struct {
 	opened, created, over, wrote, skipped, delivered int
+	asks                                             int // awaiting items created (no card)
 	quiet                                            bool
 }
 
@@ -303,6 +305,7 @@ func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings,
 	}
 	var done []readMail // read this pass, in order
 	var caps []PromiseCapture
+	var acs []AwaitingCapture // AI off: from the follow-up flag
 	var jobs []PromiseJob
 	var followed []string // queued emails since followed up in their conversation
 	limited := false
@@ -362,6 +365,16 @@ func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings,
 		} else {
 			r.skipped++
 		}
+		if s.Flagged {
+			if j, ok := promiseJob(cfg, st, s, d, catDomains, catchUp); ok {
+				if ac, ok := j.awaitingOf(st, nil, cfg.Hours, now); ok {
+					acs = append(acs, ac)
+				}
+			}
+		}
+	}
+	if len(acs) > MaxCreate {
+		acs = acs[len(acs)-MaxCreate:] // the newest
 	}
 	if len(caps) > MaxCreate {
 		r.over = len(caps) - MaxCreate
@@ -379,6 +392,19 @@ func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings,
 		if created {
 			r.created++
 			open = append(open, it)
+		}
+	}
+	// Awaiting items are created silently: not counted in created or quiet.
+	for _, ac := range acs {
+		if err := ctx.Err(); err != nil {
+			return r, err
+		}
+		_, created, err := w.d.Items.CreateAwaiting(ac)
+		if err != nil {
+			return r, err
+		}
+		if created {
+			r.asks++
 		}
 	}
 	// "You wrote to <Name> since": a later email this pass read, to a
@@ -431,11 +457,12 @@ func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings,
 	if err := ctx.Err(); err != nil {
 		return r, err
 	}
-	n, err := w.enqueue(jobs, st, now)
+	n, asks, err := w.enqueue(jobs, st, now)
 	if err != nil {
 		return r, err
 	}
 	r.created += n // over the queue's cap: decided by the rules
+	r.asks += asks
 	// A queued email's promise does not exist yet: note on its job the later
 	// emails this pass read to the same person, for the worker to apply.
 	reads := make([]sentRead, 0, len(done))
@@ -470,8 +497,8 @@ func (w *Watcher) promisePass(ctx context.Context, c Conn, st settings.Settings,
 	if err := w.d.SetMeta(metaPromiseLast, strconv.FormatInt(now.UnixMilli(), 10)); err != nil {
 		return r, err
 	}
-	log.Printf("mailwatch: promises: sent %d, opened %d, created %d (quiet %v), noted %d, delivered %d, model checks %d",
-		len(sent), r.opened, r.created, r.quiet, r.wrote, r.delivered, aiDelivers)
+	log.Printf("mailwatch: promises: sent %d, opened %d, created %d (quiet %v), noted %d, delivered %d, model checks %d, asks %d",
+		len(sent), r.opened, r.created, r.quiet, r.wrote, r.delivered, aiDelivers, r.asks)
 	return r, nil
 }
 
