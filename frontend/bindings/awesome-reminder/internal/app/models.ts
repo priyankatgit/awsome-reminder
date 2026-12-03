@@ -50,7 +50,7 @@ export interface AlertCard {
     "snoozed": boolean;
 
     /**
-     * scheduler.Alert.Kind: "", "nudge" or "sweep"
+     * scheduler.Alert.Kind: "", "nudge", "sweep", "brief" or "chase"; a chase card is an awaiting item's one alert (WaitingSince = when the wait began)
      */
     "kind": string;
 
