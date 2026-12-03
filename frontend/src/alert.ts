@@ -350,21 +350,27 @@ export function mountAlert(root: HTMLElement): void {
           move.disabled = true;
           try {
             const moved = await api.moveToTomorrow(left.map((l) => l.id));
-            const msg = `Moved ${moved.length} to tomorrow`;
+            v.error.hidden = true;
+            const msg = moved.length ? `Moved ${moved.length} to tomorrow` : "Nothing left to move";
             text.textContent = msg;
             text.title = msg;
             list.hidden = true;
-            const undo = btn("Undo", true);
-            actions.replaceChildren(undo);
-            undo.addEventListener("click", () => {
-              window.clearTimeout(timer);
-              void act(v, async () => {
-                await api.restoreTimes(moved);
-                await api.dismissAlert(card.key);
-              }, false);
-            });
+            if (moved.length) {
+              const undo = btn("Undo", true);
+              actions.replaceChildren(undo);
+              undo.addEventListener("click", () => {
+                window.clearTimeout(timer);
+                void act(v, async () => {
+                  await api.restoreTimes(moved);
+                  await api.dismissAlert(card.key);
+                }, false);
+              });
+            } else {
+              actions.replaceChildren();
+            }
             timer = window.setTimeout(() => {
-              if (node.isConnected) void act(v, () => api.dismissAlert(card.key), false);
+              // Even when the card sits in the "+N more" overflow; skip only if it already left.
+              if (queue.some((c) => c.key === card.key)) void act(v, () => api.dismissAlert(card.key), false);
             }, WRAP_UNDO_MS);
           } catch (err) {
             move.disabled = false;

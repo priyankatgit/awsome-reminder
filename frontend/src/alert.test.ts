@@ -243,10 +243,57 @@ describe("wrap card", () => {
     const node = root.querySelector<HTMLElement>(".alert-card")!;
     vi.useFakeTimers();
     try {
-      buttons(node)[0].click();
+      buttons(node).find((b) => b.textContent === "Move to tomorrow")!.click();
       await vi.advanceTimersByTimeAsync(5000);
       expect(api.dismissAlert).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1500);
+      expect(api.dismissAlert).toHaveBeenCalledWith("sweep|2026-12-03");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a retried Move that succeeds hides the old error", async () => {
+    api.moveToTomorrow.mockRejectedValueOnce(new Error("boom"));
+    const root = await mount([wrapCard(wrap())]);
+    const node = root.querySelector<HTMLElement>(".alert-card")!;
+    const move = () => buttons(node).find((b) => b.textContent === "Move to tomorrow")!;
+    move().click();
+    await tick();
+    expect(node.querySelector<HTMLElement>(".alert-error")!.hidden).toBe(false);
+    move().click();
+    await tick();
+    expect(node.querySelector<HTMLElement>(".alert-error")!.hidden).toBe(true);
+    expect(node.querySelector(".alert-text")!.textContent).toBe("Moved 2 to tomorrow");
+  });
+
+  it("says so, with no Undo, when nothing was moved, then dismisses", async () => {
+    api.moveToTomorrow.mockResolvedValueOnce([]);
+    const root = await mount([wrapCard(wrap())]);
+    const node = root.querySelector<HTMLElement>(".alert-card")!;
+    vi.useFakeTimers();
+    try {
+      buttons(node).find((b) => b.textContent === "Move to tomorrow")!.click();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(node.querySelector(".alert-text")!.textContent).toBe("Nothing left to move");
+      expect(buttons(node)).toEqual([]);
+      await vi.advanceTimersByTimeAsync(6500);
+      expect(api.dismissAlert).toHaveBeenCalledWith("sweep|2026-12-03");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("auto-dismisses even when the card sits in the overflow", async () => {
+    const more = (n: number) => card({ key: `x${n}`, itemId: `x${n}` });
+    const root = await mount([wrapCard(wrap())]);
+    const node = root.querySelector<HTMLElement>(".alert-card")!;
+    vi.useFakeTimers();
+    try {
+      buttons(node).find((b) => b.textContent === "Move to tomorrow")!.click();
+      await vi.advanceTimersByTimeAsync(10);
+      h.show([wrapCard(wrap()), more(1), more(2), more(3)]); // newer cards push the wrap into "+N more"
+      await vi.advanceTimersByTimeAsync(7000);
       expect(api.dismissAlert).toHaveBeenCalledWith("sweep|2026-12-03");
     } finally {
       vi.useRealTimers();
