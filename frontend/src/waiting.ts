@@ -35,3 +35,20 @@ export function noReplyLabel(since: Date, now: Date): string {
 export function isStale(created: Date, now: Date): boolean {
   return now.getTime() - created.getTime() > DAY;
 }
+
+const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
+const dayMonth = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+
+/**
+ * When to chase a reply a client owes: before the chase time "chase today",
+ * "chase tomorrow", "chase Thu" within six days, else "chase 2 Jan"; at or
+ * after it "chase now" (now: the row reads it in the overdue accent).
+ */
+export function chaseLabel(due: Date, now: Date): { text: string; now: boolean } {
+  if (due.getTime() <= now.getTime()) return { text: "chase now", now: true };
+  const days = Math.round((startOfDay(due) - startOfDay(now)) / DAY); // DST-safe
+  if (days === 0) return { text: "chase today", now: false };
+  if (days === 1) return { text: "chase tomorrow", now: false };
+  if (days < 7) return { text: `chase ${weekday.format(due)}`, now: false };
+  return { text: `chase ${dayMonth.format(due)}`, now: false };
+}

@@ -6,7 +6,7 @@ import type { Item } from "./api";
 import { el, tagChip } from "./dom";
 import { icons } from "./icons";
 import { priorityLabel, type Priority } from "./priority";
-import { ageLabel, isStale } from "./waiting";
+import { ageLabel, chaseLabel, isStale } from "./waiting";
 
 /** A row as the list renders it. */
 export interface RowModel {
@@ -60,6 +60,11 @@ export function isNote(it: Item): boolean {
 /** Whether it is a reply still owed (listed under "Waiting on you"). */
 export function isOpenReply(it: Item): boolean {
   return !!it.reply && !isDone(it);
+}
+
+/** Whether it is a reply a client owes the user, still open (listed under "Waiting on them"). */
+export function isOpenAwaiting(it: Item): boolean {
+  return it.mailKind === "awaiting" && !isDone(it);
 }
 
 /** Whether it is a reply closed with "No reply needed". */
@@ -138,6 +143,7 @@ export function rowSignature(m: RowModel, now: Date): string {
     it.replyOutcome,
     isOpenReply(it) ? ageLabel(new Date(it.createdAt), now) : "",
     isOpenReply(it) && isStale(new Date(it.createdAt), now),
+    isOpenAwaiting(it) && d ? chaseLabel(d, now).text : "",
   ]);
 }
 
@@ -158,6 +164,7 @@ export function fillRow(row: HTMLElement, m: RowModel, now: Date): void {
   const reminder = isReminder(it);
   const overdue = isOverdue(it, now);
   const due = effectiveDue(it, now);
+  const awaiting = isOpenAwaiting(it);
 
   row.dataset.id = it.id;
   row.classList.toggle("is-done", done);
@@ -169,7 +176,10 @@ export function fillRow(row: HTMLElement, m: RowModel, now: Date): void {
   check.tabIndex = -1;
   check.setAttribute("role", "checkbox");
   check.setAttribute("aria-checked", String(done));
-  check.setAttribute("aria-label", done ? `Reopen: ${it.text}` : isOpenReply(it) ? `Mark replied: ${it.text}` : `Mark done: ${it.text}`);
+  check.setAttribute(
+    "aria-label",
+    done ? `Reopen: ${it.text}` : isOpenReply(it) ? `Mark replied: ${it.text}` : awaiting ? `Got it: ${it.text}` : `Mark done: ${it.text}`,
+  );
   check.dataset.shape = reminder ? "round" : "square";
   const box = el("span", "check-box");
   box.innerHTML = icons.check;
@@ -177,7 +187,14 @@ export function fillRow(row: HTMLElement, m: RowModel, now: Date): void {
 
   const parts: HTMLElement[] = [check];
 
-  if (reminder && due && !done) {
+  if (awaiting && due) {
+    // Waiting on them: when to chase, "chase now" in the overdue accent.
+    const chase = chaseLabel(due, now);
+    const t = el("time", chase.now ? "row-time row-overdue" : "row-time", chase.text);
+    t.dateTime = due.toISOString();
+    t.title = `Chase ${full.format(due)}`;
+    parts.push(t);
+  } else if (reminder && due && !done) {
     const t = el("time", "row-time", timeLabel(due, now));
     t.dateTime = due.toISOString();
     t.title = full.format(due);
@@ -195,7 +212,7 @@ export function fillRow(row: HTMLElement, m: RowModel, now: Date): void {
   }
 
   const main = el("span", "row-main");
-  if (overdue && due) {
+  if (overdue && due && !awaiting) {
     main.append(el("span", "row-overdue", `overdue ${agoLabel(due, now)} · `));
   } else if (snoozePending(it, now) && !done) {
     main.append(el("span", "row-note", "snoozed · "));

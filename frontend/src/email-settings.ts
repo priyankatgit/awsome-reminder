@@ -19,6 +19,9 @@ import { icons } from "./icons";
 
 const HOUR = 3_600_000_000_000; // a Go time.Duration hour, in nanoseconds
 export const GRACE_HOURS = [1, 2, 4, 8];
+/** Chase a reply a client owes after this many working days (internal/settings: 1–10). */
+const CHASE_DAYS_MIN = 1;
+const CHASE_DAYS_MAX = 10;
 
 export const INTRO =
   "While classic Outlook is open, the app checks your Inbox from the last 7 days every 5 minutes for client emails " +
@@ -220,6 +223,17 @@ const TEMPLATE = `
   </div>
   <p class="field-help" id="email-promise-days-help">"I'll get back to you" with no date is due at the end of this working day after you sent it.</p>
 </div>
+<div class="field email-sub-field" id="email-chase-fields">
+  <div class="field-row field-switch">
+    <label class="field-label" for="email-chase-on">Chase replies clients owe you</label>
+    <input class="switch" id="email-chase-on" type="checkbox" role="switch" aria-describedby="email-chase-help" />
+  </div>
+  <label class="field-label" for="email-chase-days">after</label>
+  <div class="field-row">
+    <select class="input input-select" id="email-chase-days" aria-describedby="email-chase-help"></select>
+  </div>
+  <p class="field-help" id="email-chase-help">A question you asked a client in a sent email waits under "Waiting on them" and reminds you once if they haven't replied this many working days later.</p>
+</div>
 
 <div class="field">
   <label class="field-label" for="email-grace">Wait before reminding</label>
@@ -250,6 +264,11 @@ export function mountEmailSection(host: HTMLElement): void {
   const promiseFields = $("email-promise-fields");
   const promiseDays = $<HTMLSelectElement>("email-promise-days");
   for (const d of [1, 2, 3]) promiseDays.append(new Option(d === 1 ? "1 working day" : `${d} working days`, String(d)));
+  // Chasing replies clients owe rides on promises: it reads the same sent mail.
+  const chaseFields = $("email-chase-fields");
+  const chaseOn = $<HTMLInputElement>("email-chase-on");
+  const chaseDays = $<HTMLSelectElement>("email-chase-days");
+  for (let d = CHASE_DAYS_MIN; d <= CHASE_DAYS_MAX; d++) chaseDays.append(new Option(d === 1 ? "1 working day" : `${d} working days`, String(d)));
   const statusBox = $("email-status");
   const statusP = $("email-status-text");
   const catOn = $<HTMLInputElement>("email-cat-on");
@@ -450,6 +469,11 @@ export function mountEmailSection(host: HTMLElement): void {
     promisesOn.checked = m.promisesOn;
     promiseFields.hidden = !m.promisesOn;
     promiseDays.value = String(m.promiseDays || 2);
+    chaseFields.hidden = !m.promisesOn;
+    chaseOn.disabled = !m.promisesOn;
+    chaseOn.checked = m.chaseOn;
+    chaseDays.disabled = !m.promisesOn || !m.chaseOn;
+    chaseDays.value = String(m.chaseDays || 2);
     if (document.activeElement !== category) category.value = m.category;
     if (document.activeElement !== domains) domains.value = m.companyDomains.join(", ");
     const acct = status?.accountDomain ?? "";
@@ -480,6 +504,15 @@ export function mountEmailSection(host: HTMLElement): void {
   promiseDays.addEventListener("change", () => {
     const d = Number(promiseDays.value);
     void save((n) => (n.promiseDays = d));
+  });
+  chaseOn.addEventListener("change", () => {
+    const on = chaseOn.checked;
+    void save((n) => (n.chaseOn = on));
+  });
+  chaseDays.addEventListener("change", () => {
+    const d = Number(chaseDays.value);
+    if (!Number.isInteger(d) || d < CHASE_DAYS_MIN || d > CHASE_DAYS_MAX) return; // Go refuses it too
+    void save((n) => (n.chaseDays = d));
   });
   grace.addEventListener("change", () => {
     const g = Number(grace.value);

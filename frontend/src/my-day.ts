@@ -24,13 +24,14 @@ function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** "4 meetings · 3 due · 2 waiting · 1 promise", the zero counts left out; "Nothing due today" when all are zero. */
+/** "4 meetings · 3 due · 2 waiting · 1 promise · 1 to chase", the zero counts left out; "Nothing due today" when all are zero. */
 export function headerLine(c: MyDayCounts): string {
   const parts: string[] = [];
   if (c.meetings > 0) parts.push(plural(c.meetings, "meeting", "meetings"));
   if (c.due > 0) parts.push(`${c.due} due`);
   if (c.waiting > 0) parts.push(`${c.waiting} waiting`);
   if (c.promises > 0) parts.push(plural(c.promises, "promise", "promises"));
+  if (c.awaiting > 0) parts.push(`${c.awaiting} to chase`);
   return parts.length ? parts.join(" · ") : "Nothing due today";
 }
 

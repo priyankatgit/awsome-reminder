@@ -1,5 +1,5 @@
 // List window (#list): search, "Waiting on you" (replies owed, by person),
-// Today / Upcoming, one section per tag and a collapsed Done section.
+// "Waiting on them" (replies clients owe the user, by person), Today / Upcoming, one section per tag and a collapsed Done section.
 // Follows the "List window" section of the UI guide. Its second view, My day
 // (the header switch or Ctrl+D), puts today's meetings beside the due and
 // waiting rows; those are the same rows, so every row action works there too.
@@ -12,7 +12,7 @@
 import { api, errorText, events, on, type Item, type Meeting, type MyDay, type NoteGroup, type SnoozePreset, type View } from "./api";
 import { el, keycaps, motionMs } from "./dom";
 import { icons } from "./icons";
-import { applyMarker, createRow, editRow, effectiveDue, fillRow, isDone, isNote, isOpenReply, isReminder, rowSignature, type RowModel } from "./item-row";
+import { applyMarker, createRow, editRow, effectiveDue, fillRow, isDone, isNote, isOpenAwaiting, isOpenReply, isReminder, rowSignature, type RowModel } from "./item-row";
 import { COPY_TOAST_MS, NOTE_FOCUS, newNoteTitle, noteMatches, notesEmptyText, searchNotes } from "./list-notes";
 import { copyText } from "./note";
 import { createNoteRow, fillNoteRow, noteSignature } from "./note-row";
@@ -38,17 +38,17 @@ const DBLCLICK_MS = 250;
 type PanelModule = typeof import("./panel/panel");
 
 interface SectionModel {
-  key: string; // "waiting" | "upcoming" | `tag:${tag}` | "done"; My day: "myday-due" | "myday-waiting"
+  key: string; // "waiting" | "awaiting" | "upcoming" | `tag:${tag}` | "done"; My day: "myday-due" | "myday-waiting" | "myday-awaiting"
   title: string;
   tag?: string;
   rows: RowModel[];
-  /** Waiting on you: the rows again, under one subheading per person. */
+  /** Waiting on you / on them: the rows again, under one subheading per person. */
   groups?: GroupModel[];
 }
 
-/** One person's replies inside the Waiting section. */
+/** One person's replies inside a Waiting section. */
 interface GroupModel {
-  key: string; // `person:${lowercased name}` ("myday-person:" in My day); "person:" is nobody
+  key: string; // `person:${lowercased name}` ("myday-person:" in My day; "awaiting-person:" / "myday-awaiting-person:" in Waiting on them); "person:" is nobody
   title: string;
   rows: RowModel[];
 }
@@ -266,19 +266,32 @@ export function mountList(root: HTMLElement): void {
     return out;
   }
 
-  /** My day's sections: Due & overdue, then Waiting on you by person. */
+  /**
+   * A person-grouped section ("Waiting on you", "Waiting on them"): one
+   * subheading per person, left out when the search leaves no rows. Group
+   * keys carry the section's prefix, so one person in two sections gets a
+   * group in each.
+   */
+  function personSection(key: string, groupPrefix: string, title: string, people: { person: string; items: Item[] | null }[]): SectionModel | null {
+    const groups: GroupModel[] = [];
+    for (const g of people) {
+      const r = rowModelsFor(key, g.items ?? []);
+      if (r.length) groups.push({ key: `${groupPrefix}${g.person.trim().toLowerCase()}`, title: personLabel(g.person), rows: r });
+    }
+    const rows = groups.flatMap((g) => g.rows);
+    return rows.length ? { key, title: `${title} (${rows.length})`, rows, groups } : null;
+  }
+
+  /** My day's sections: Due & overdue, then Waiting on you and Waiting on them by person. */
   function buildDaySections(): SectionModel[] {
     if (!day) return [];
     const out: SectionModel[] = [];
     const due = rowModelsFor("myday-due", day.due);
     if (due.length) out.push({ key: "myday-due", title: `Due & overdue (${due.length})`, rows: due });
-    const groups: GroupModel[] = [];
-    for (const g of day.waiting) {
-      const r = rowModelsFor("myday-waiting", g.items ?? []);
-      if (r.length) groups.push({ key: `myday-person:${g.person.trim().toLowerCase()}`, title: personLabel(g.person), rows: r });
-    }
-    const waiting = groups.flatMap((g) => g.rows);
-    if (waiting.length) out.push({ key: "myday-waiting", title: `Waiting on you (${waiting.length})`, rows: waiting, groups });
+    const waiting = personSection("myday-waiting", "myday-person:", "Waiting on you", day.waiting);
+    if (waiting) out.push(waiting);
+    const awaiting = personSection("myday-awaiting", "myday-awaiting-person:", "Waiting on them", day.awaiting ?? []);
+    if (awaiting) out.push(awaiting);
     return out;
   }
 
@@ -288,18 +301,16 @@ export function mountList(root: HTMLElement): void {
     if (!view) return [];
     const rows = rowModelsFor;
     const out: SectionModel[] = [];
-    // Replies owed are listed once, under Waiting on you, even if a group
-    // below also carries them. Taken from the view, not the filtered rows, so
-    // a reply the search hides doesn't surface in its tag instead.
-    const waitingIds = new Set((view.waiting ?? []).flatMap((g) => (g.items ?? []).map((it) => it.id)));
+    // Replies owed (and awaited) are listed once, under Waiting on you (on
+    // them), even if a group below also carries them. Taken from the view,
+    // not the filtered rows, so a reply the search hides doesn't surface in
+    // its tag instead.
+    const waitingIds = new Set([...(view.waiting ?? []), ...(view.awaiting ?? [])].flatMap((g) => (g.items ?? []).map((it) => it.id)));
     const open = (items: Item[] | null | undefined) => (items ?? []).filter((it) => !waitingIds.has(it.id));
-    const groups: GroupModel[] = [];
-    for (const g of view.waiting ?? []) {
-      const r = rows("waiting", g.items ?? []);
-      if (r.length) groups.push({ key: `person:${g.person.trim().toLowerCase()}`, title: personLabel(g.person), rows: r });
-    }
-    const waiting = groups.flatMap((g) => g.rows);
-    if (waiting.length) out.push({ key: "waiting", title: `Waiting on you (${waiting.length})`, rows: waiting, groups });
+    const waiting = personSection("waiting", "person:", "Waiting on you", view.waiting ?? []);
+    if (waiting) out.push(waiting);
+    const awaiting = personSection("awaiting", "awaiting-person:", "Waiting on them", view.awaiting ?? []);
+    if (awaiting) out.push(awaiting);
     const up = rows("upcoming", open(view.upcoming));
     if (up.length) out.push({ key: "upcoming", title: "Today / Upcoming", rows: up });
     for (const g of view.tags ?? []) {
@@ -320,7 +331,7 @@ export function mountList(root: HTMLElement): void {
   function hasOpenItems(): boolean {
     if (mode === "notes") return (notes ?? []).some((g) => g.notes.length > 0);
     const any = (groups: { items: Item[] | null }[] | null) => (groups ?? []).some((g) => (g.items?.length ?? 0) > 0);
-    return !!view && ((view.upcoming?.length ?? 0) > 0 || any(view.tags) || any(view.waiting));
+    return !!view && ((view.upcoming?.length ?? 0) > 0 || any(view.tags) || any(view.waiting) || any(view.awaiting));
   }
 
   // ---------- rendering ----------
@@ -1032,6 +1043,7 @@ export function mountList(root: HTMLElement): void {
     if (!view) return false;
     const now = new Date();
     const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+    if (isOpenAwaiting(it)) return false; // a reply that came in clears nothing due
     const dueToday = (i: Item) => {
       const d = effectiveDue(i, now);
       return isReminder(i) && !isDone(i) && d !== null && d.getTime() < end;
@@ -1108,6 +1120,17 @@ export function mountList(root: HTMLElement): void {
         { label: "Copy", icon: "copy", run: () => copyNote(row) },
         { label: "Open", icon: "preview", run: () => void openDetails(row) },
         { label: "Delete", icon: "trash", danger: true, run: () => void remove(row) },
+      ];
+    }
+    if (isOpenAwaiting(it)) {
+      // Waiting on them: the chase moves a day; there is nothing to edit.
+      const chase: MenuItem = { label: "Chase tomorrow", icon: "snooze", run: () => void api.chaseTomorrow(it.id).catch(fail) };
+      if (snoozeOnly) return [chase];
+      return [
+        { label: "Got it", icon: "check", run: () => void toggleDone(row) },
+        { label: "No reply needed", icon: "replyOff", run: () => void api.dropReply(it.id).catch(fail) },
+        chase,
+        { label: "Open in Outlook", icon: "external", run: () => void api.mail.openInOutlook(it.id).catch(fail) },
       ];
     }
     const items: MenuItem[] = [];

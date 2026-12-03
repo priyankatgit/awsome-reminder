@@ -294,3 +294,83 @@ describe("mountEmailSection", () => {
     expect(host.querySelector("#email-status-text")!.textContent).toBe("Waiting for Outlook (classic) to open");
   });
 });
+
+describe("chasing replies clients owe you", () => {
+  beforeEach(() => {
+    h.supported = true;
+    h.saved = [];
+    h.saveError = "";
+    h.projects = [];
+    h.restored = 0;
+    h.settings = {
+      categoryOn: false, outsideOn: false, promisesOn: true, promiseDays: 2, chaseOn: true, chaseDays: 2,
+      category: "aws-reminder", companyDomains: [], grace: 4 * HOUR, rules: [], projects: [],
+    };
+    h.status = baseStatus({});
+  });
+
+  const settle = async () => {
+    for (let i = 0; i < 4; i++) await flush();
+  };
+
+  it("sits under the promise switch, on by default, chasing after 2 working days", async () => {
+    const host = await mount();
+    const sw = host.querySelector<HTMLInputElement>("#email-chase-on")!;
+    expect(host.querySelector('label[for="email-chase-on"]')!.textContent).toBe("Chase replies clients owe you");
+    expect(sw.getAttribute("role")).toBe("switch");
+    expect(sw.checked).toBe(true);
+    expect(sw.disabled).toBe(false);
+    const fields = host.querySelector<HTMLElement>("#email-chase-fields")!;
+    expect(fields.hidden).toBe(false);
+    // Below the promise switch and its fields.
+    const promise = host.querySelector<HTMLElement>("#email-promise-fields")!;
+    expect(promise.compareDocumentPosition(fields) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const days = host.querySelector<HTMLSelectElement>("#email-chase-days")!;
+    expect(host.querySelector('label[for="email-chase-days"]')!.textContent).toBe("after");
+    expect(days.value).toBe("2");
+    expect(days.selectedOptions[0].textContent).toBe("2 working days");
+    expect(Array.from(days.options).map((o) => Number(o.value))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(days.options[0].textContent).toBe("1 working day");
+  });
+
+  it("rides on promises: hidden and disabled while promises are off", async () => {
+    h.settings.promisesOn = false;
+    const host = await mount();
+    expect(host.querySelector<HTMLElement>("#email-chase-fields")!.hidden).toBe(true);
+    expect(host.querySelector<HTMLInputElement>("#email-chase-on")!.disabled).toBe(true);
+    expect(host.querySelector<HTMLSelectElement>("#email-chase-days")!.disabled).toBe(true);
+    const promises = host.querySelector<HTMLInputElement>("#email-promises-on")!;
+    promises.checked = true;
+    promises.dispatchEvent(new Event("change"));
+    await settle();
+    expect(host.querySelector<HTMLElement>("#email-chase-fields")!.hidden).toBe(false);
+    expect(host.querySelector<HTMLInputElement>("#email-chase-on")!.disabled).toBe(false);
+  });
+
+  it("the switch saves chaseOn; off, the days are disabled", async () => {
+    const host = await mount();
+    const sw = host.querySelector<HTMLInputElement>("#email-chase-on")!;
+    sw.checked = false;
+    sw.dispatchEvent(new Event("change"));
+    await settle();
+    expect(h.saved.at(-1)).toMatchObject({ chaseOn: false, chaseDays: 2, promisesOn: true });
+    expect(host.querySelector<HTMLSelectElement>("#email-chase-days")!.disabled).toBe(true);
+  });
+
+  it("the days save chaseDays, 1 to 10 only", async () => {
+    const host = await mount();
+    const days = host.querySelector<HTMLSelectElement>("#email-chase-days")!;
+    days.value = "5";
+    days.dispatchEvent(new Event("change"));
+    await settle();
+    expect(h.saved.at(-1)).toMatchObject({ chaseDays: 5, chaseOn: true });
+    // A value outside 1–10 is never saved.
+    const n = h.saved.length;
+    const bad = new Option("11", "11");
+    days.append(bad);
+    days.value = "11";
+    days.dispatchEvent(new Event("change"));
+    await settle();
+    expect(h.saved).toHaveLength(n);
+  });
+});
