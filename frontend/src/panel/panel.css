@@ -218,6 +218,60 @@ html[data-vt] .panel {
   opacity: var(--completing-opacity);
 }
 
+/* ---------- The field bar: Priority, Due, Repeat, Tags ----------
+   Two columns of short label + control, tight rows, hints left out (the
+   disabled Repeat and the empty Due say it), so the description below
+   gets the height. One column when the panel is narrow. */
+
+.panel-body {
+  container-type: inline-size;
+}
+
+.panel-props {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2) var(--space-5);
+}
+
+/* Priority's buttons set the first column's width; Due and Tags take the rest. */
+@container (min-width: 560px) {
+  .panel-props {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+}
+
+.panel-props .seg {
+  flex-wrap: nowrap;
+}
+
+.panel-props .seg-btn {
+  padding: 0 var(--space-2);
+}
+
+.panel-props > .pf {
+  grid-template-columns: var(--panel-props-label, 3.75rem) minmax(0, 1fr);
+  column-gap: var(--space-2);
+}
+
+.panel-props .pf-hint {
+  display: none;
+}
+
+.panel-props .pf-body {
+  flex-wrap: nowrap;
+}
+
+.panel-props .pf-due,
+.panel-props .pf-repeat,
+.panel-props .pf-tags {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.panel.is-expanded:not(.show-props) .panel-props {
+  display: none;
+}
+
 /* ---------- Priority: a segmented radio group ---------- */
 
 .seg {

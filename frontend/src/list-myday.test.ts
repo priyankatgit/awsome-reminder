@@ -183,18 +183,18 @@ describe("My day in the list window", () => {
     expect(sub.textContent).toBe("Sam");
   });
 
-  it("opens on My day on a working-day morning", async () => {
+  it("opens on My day on a working-day morning when Settings › Calendar asks for it", async () => {
     vi.setSystemTime(at(10));
+    h.calendar = { myDayMorning: true };
     const root = await mount();
+    h.calendar = undefined;
     expect(pressed(root)).toBe("true");
     expect(keys(root)).toEqual(["myday-due", "myday-waiting"]);
   });
 
-  it("stays on the list in the morning when Settings › Calendar says so", async () => {
+  it("opens on the list in the morning by default", async () => {
     vi.setSystemTime(at(10));
-    h.calendar = { myDayMorning: false };
     const root = await mount();
-    h.calendar = undefined;
     expect(pressed(root)).toBe("false");
   });
 

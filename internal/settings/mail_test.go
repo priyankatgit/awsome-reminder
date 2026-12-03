@@ -166,14 +166,14 @@ func TestProjectFor(t *testing.T) {
 
 func TestCalendarSettings(t *testing.T) {
 	d := Defaults("windows").Calendar
-	if d.On || d.HeadsUp != 5*time.Minute || !d.SkipSolo || !d.MorningBrief || !d.MyDayMorning {
+	if d.On || d.HeadsUp != 5*time.Minute || !d.SkipSolo || !d.MorningBrief || d.MyDayMorning {
 		t.Fatalf("defaults %+v", d)
 	}
 	var s Settings
 	if err := json.Unmarshal([]byte(`{"calendar":{"on":true,"morningBrief":false}}`), &s); err != nil {
 		t.Fatal(err)
 	}
-	if !s.Calendar.On || s.Calendar.MorningBrief || s.Calendar.HeadsUp != 5*time.Minute || !s.Calendar.MyDayMorning {
+	if !s.Calendar.On || s.Calendar.MorningBrief || s.Calendar.HeadsUp != 5*time.Minute || s.Calendar.MyDayMorning {
 		t.Fatalf("partial %+v", s.Calendar)
 	}
 	s.Calendar.HeadsUp = 0

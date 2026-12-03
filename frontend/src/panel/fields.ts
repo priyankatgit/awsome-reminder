@@ -216,6 +216,7 @@ export function dueField(onSet: (due: Date | null) => void) {
       // time stands in for it.
       const eff = effectiveDue(it, new Date());
       const snoozed = !!it.dueAt && !!eff && eff.getTime() !== new Date(it.dueAt).getTime();
+      note.classList.toggle("pf-hint", !it.dueAt); // the compact field bar leaves hints out
       note.textContent = !it.dueAt
         ? "To-do · set a time to make it a reminder"
         : snoozed
@@ -254,6 +255,7 @@ export function repeatField(onSet: (r: Repeat) => void) {
       select.disabled = !it.dueAt;
       weekly.textContent = it.dueAt ? `Weekly on ${weekdayLong.format(new Date(it.dueAt))}` : "Weekly";
       note.textContent = it.dueAt ? "" : "Set a due time first";
+      note.classList.add("pf-hint");
     },
     setError: (msg: string) => row.setError(msg, select),
   };

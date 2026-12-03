@@ -30,9 +30,9 @@ type CalendarShared struct {
 }
 
 // DefaultCalendar: off, a 5-minute heads-up, solo appointments skipped, the
-// morning brief and My day in the morning on.
+// morning brief on, and the list opening on List (My day in the morning off).
 func DefaultCalendar() Calendar {
-	return Calendar{HeadsUp: 5 * time.Minute, SkipSolo: true, MorningBrief: true, MyDayMorning: true}
+	return Calendar{HeadsUp: 5 * time.Minute, SkipSolo: true, MorningBrief: true}
 }
 
 // Shared returns the synced fields.

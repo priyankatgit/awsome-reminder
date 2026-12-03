@@ -1828,7 +1828,7 @@ export function mountList(root: HTMLElement): void {
       // no backend
     }
     let workDays: string[] = [];
-    let myDayMorning = true;
+    let myDayMorning = false; // List is the default view
     try {
       const st = await api.getSettings();
       if (st?.hotkey) {
@@ -1836,7 +1836,7 @@ export function mountList(root: HTMLElement): void {
         renderEmpty();
       }
       workDays = st?.workDays ?? [];
-      myDayMorning = st?.calendar?.myDayMorning !== false; // Settings › Calendar
+      myDayMorning = st?.calendar?.myDayMorning === true; // Settings › Calendar
     } catch {
       // defaults
     }

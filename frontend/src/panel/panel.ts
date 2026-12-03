@@ -173,7 +173,10 @@ compact.title = "Show all fields";
 for (const f of [priority.root, due.root, repeat.root, tags.root, owedTo.root, source.root, mail.root, summary.root]) f.classList.add("panel-prop");
 // It sits in the header row, so it costs the description no height.
 head.insertBefore(compact, headBtns);
-body.append(title.root, priority.root, due.root, repeat.root, tags.root, owedTo.root, source.root, mail.root, summary.root, desc, transcript.root);
+/** Priority, Due, Repeat and Tags as one compact bar (two columns when there is room), so the description gets the height. */
+const props = el("div", "panel-props");
+props.append(priority.root, due.root, repeat.root, tags.root);
+body.append(title.root, props, owedTo.root, source.root, mail.root, summary.root, desc, transcript.root);
 
 function loadExpanded(): boolean {
   try {
