@@ -237,6 +237,9 @@ func pushSeq(c AlertCard) (string, bool) {
 		return "", false
 	}
 	if c.Kind == scheduler.KindSweep {
+		if len(c.People) == 0 { // a wrap card: no replies, no phone push
+			return "", false
+		}
 		return push.SeqFor("sweep", scheduler.OccSweep, c.DueAt), true
 	}
 	if c.ItemID == "" {

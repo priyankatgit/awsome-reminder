@@ -303,6 +303,11 @@ func (s *Store) ListDone(limit int) ([]model.Item, error) {
 	return s.list(`SELECT `+itemCols+` FROM items WHERE status='done' ORDER BY done_at DESC, id LIMIT ?`, limit)
 }
 
+// ListDoneSince returns done items with done_at at or after t, newest first.
+func (s *Store) ListDoneSince(t time.Time) ([]model.Item, error) {
+	return s.list(`SELECT `+itemCols+` FROM items WHERE status='done' AND done_at >= ? ORDER BY done_at DESC, id`, t.UnixMilli())
+}
+
 // LoadSettings returns the saved settings, or Defaults(goos) if none saved.
 func (s *Store) LoadSettings(goos string) (settings.Settings, error) {
 	var js string

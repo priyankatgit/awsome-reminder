@@ -96,8 +96,10 @@ export interface Day {
     "calendar": CalendarState;
 
     /**
-     * Gaps are free stretches of at least 30 minutes in the working day
-     * (default time to end of day); none without meetings.
+     * Gaps are free stretches of at least 30 minutes in the working hours,
+     * minus meetings and planned blocks. A quiet working day has gaps too.
+     * They start at now rounded up to 15 minutes; ones already past are
+     * flagged Past. None on a non-working day without meetings.
      */
     "gaps": Gap[] | null;
     "counts": Counts;

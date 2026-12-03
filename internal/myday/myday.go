@@ -60,8 +60,10 @@ type Day struct {
 	Waiting  []core.PersonGroup `json:"waiting"`
 	Meetings []Meeting          `json:"meetings"` // today's, by start
 	Calendar CalendarState      `json:"calendar"`
-	// Gaps are free stretches of at least 30 minutes in the working day
-	// (default time to end of day); none without meetings.
+	// Gaps are free stretches of at least 30 minutes in the working hours,
+	// minus meetings and planned blocks. A quiet working day has gaps too.
+	// They start at now rounded up to 15 minutes; ones already past are
+	// flagged Past. None on a non-working day without meetings.
 	Gaps   []Gap  `json:"gaps"`
 	Counts Counts `json:"counts"`
 	// DayStart and DayEnd bound the timeline: whole hours covering the

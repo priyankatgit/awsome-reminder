@@ -122,6 +122,24 @@ func TestListDoneOrderAndLimit(t *testing.T) {
 	}
 }
 
+func TestListDoneSince(t *testing.T) {
+	s := mem(t)
+	for _, it := range []model.Item{item("a", model.StatusDone, 10), item("b", model.StatusDone, 30), item("c", model.StatusDone, 20), item("o", model.StatusOpen, 0)} {
+		if err := s.Put(it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, _ := s.ListDone(0)
+	cut := *all[1].DoneAt // c's time
+	got, err := s.ListDoneSince(cut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ID != "b" || got[1].ID != "c" {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestDeviceIDStableAcrossReopen(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "x.db")
 	s, err := Open(p)

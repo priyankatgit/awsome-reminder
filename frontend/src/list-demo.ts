@@ -648,6 +648,7 @@ function installAlertDemo(): void {
         tomorrow: "Tomorrow starts 09:30 with Standup",
         nextDay: new Date(now + 24 * 3_600_000).toISOString(),
         nextDue: 3,
+        leftIds: ["w1", "w2", "w3", "w4"],
       },
     }),
   ];

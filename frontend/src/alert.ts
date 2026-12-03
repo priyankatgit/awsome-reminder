@@ -349,7 +349,7 @@ export function mountAlert(root: HTMLElement): void {
         move.addEventListener("click", async () => {
           move.disabled = true;
           try {
-            const moved = await api.moveToTomorrow(left.map((l) => l.id));
+            const moved = await api.moveToTomorrow(wrap.leftIds?.length ? wrap.leftIds : left.map((l) => l.id));
             v.error.hidden = true;
             const msg = moved.length ? `Moved ${moved.length} to tomorrow` : "Nothing left to move";
             text.textContent = msg;

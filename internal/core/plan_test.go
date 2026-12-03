@@ -282,6 +282,9 @@ func TestWrapUpCountsAndCaps(t *testing.T) {
 			t.Errorf("line text %q", l.Text)
 		}
 	}
+	if len(w.LeftIDs) != 7 || !reflect.DeepEqual(w.LeftIDs[:5], wantIDs) {
+		t.Errorf("LeftIDs = %v, want all 7 with %v first", w.LeftIDs, wantIDs)
+	}
 	if !reflect.DeepEqual(gotIDs, wantIDs) || w.LeftMore != 2 {
 		t.Errorf("Left = %v more %d, want %v more 2", gotIDs, w.LeftMore, wantIDs)
 	}
@@ -327,6 +330,27 @@ func TestLaterDeadlineSnoozedTonightIsNotLeftover(t *testing.T) {
 	got := planGet(t, e, it.ID)
 	if len(moved) != 0 || !equalTime(got.DueAt, it.DueAt) || !equalTime(got.SnoozeUntil, it.SnoozeUntil) {
 		t.Fatalf("moved %+v; got due %v snooze %v", moved, got.DueAt, got.SnoozeUntil)
+	}
+}
+
+func TestDoneSinceSkipsMailClosesAndDrops(t *testing.T) {
+	e := newPlanEnv(t, planNow)
+	at := planTP(2026, 11, 30, 9, 0)
+	keep := planSeed(t, e, model.Item{Text: "shipped", Status: model.StatusDone, DoneAt: at})
+	promise := planSeed(t, e, model.Item{Text: "send deck", MailKind: "promise", Status: model.StatusDone, DoneAt: at})
+	replied := planSeed(t, e, model.Item{Text: "answer Sam", Reply: true, Status: model.StatusDone, ReplyOutcome: model.ReplyReplied, DoneAt: at})
+	planSeed(t, e, model.Item{Text: "Acme specs", MailKind: "awaiting", Status: model.StatusDone, DoneAt: at})
+	planSeed(t, e, model.Item{Text: "answer Priya", Reply: true, Status: model.StatusDone, ReplyOutcome: model.ReplyDropped, DoneAt: at})
+	got, err := e.c.DoneSince(time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, it := range got {
+		ids[it.ID] = true
+	}
+	if len(got) != 3 || !ids[keep.ID] || !ids[promise.ID] || !ids[replied.ID] {
+		t.Fatalf("DoneSince = %+v, want the task, the promise and the replied reply", got)
 	}
 }
 

@@ -49,6 +49,7 @@ type Wrap struct {
 	Tomorrow string     `json:"tomorrow"` // filled by the app (meetings or NextDue)
 	NextDay  time.Time  `json:"nextDay"`  // midnight (local) of the next working day; zero if none
 	NextDue  int        `json:"nextDue"`  // open plannable tasks due on NextDay
+	LeftIDs  []string   `json:"leftIds"`  // every leftover task's ID, in Left's order; never nil
 }
 
 // plannable is myday.Plannable (core cannot import myday): an open task that
@@ -256,13 +257,15 @@ func Leftover(it model.Item, now, endOfToday time.Time) bool {
 
 // DoneSince returns the items completed at or after t: done items with
 // DoneAt >= t, and open recurring items marked done since (they advanced and
-// stayed open). Notes are left out.
+// stayed open). Notes, items closed by mail ("waiting on them" that came) and
+// dropped replies are left out; promises and replied replies count.
 func (c *Core) DoneSince(t time.Time) ([]model.Item, error) {
 	out := []model.Item{}
 	since := func(it model.Item) bool {
-		return it.Kind != model.KindNote && it.DoneAt != nil && !it.DoneAt.Before(t)
+		return it.Kind != model.KindNote && it.MailKind != "awaiting" &&
+			it.ReplyOutcome != model.ReplyDropped && it.DoneAt != nil && !it.DoneAt.Before(t)
 	}
-	done, err := c.st.ListDone(0)
+	done, err := c.st.ListDoneSince(t)
 	if err != nil {
 		return nil, err
 	}
@@ -321,12 +324,16 @@ func (c *Core) WrapUp(now time.Time) (Wrap, error) {
 	sort.SliceStable(left, func(i, j int) bool {
 		return effectiveTime(left[i], now).Before(effectiveTime(left[j], now))
 	})
+	w.LeftIDs = []string{}
 	for i, it := range left {
-		if i == wrapLeftCap {
-			w.LeftMore = len(left) - wrapLeftCap
-			break
+		w.LeftIDs = append(w.LeftIDs, it.ID)
+		if i >= wrapLeftCap {
+			continue
 		}
 		w.Left = append(w.Left, WrapLine{ID: it.ID, Text: it.Text})
+	}
+	if len(left) > wrapLeftCap {
+		w.LeftMore = len(left) - wrapLeftCap
 	}
 	w.People = scheduler.People(replies)
 

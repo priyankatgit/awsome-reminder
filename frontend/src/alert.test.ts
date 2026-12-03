@@ -178,6 +178,7 @@ describe("wrap card", () => {
     tomorrow: "",
     nextDay: "0001-01-01T00:00:00Z",
     nextDue: 0,
+    leftIds: ["a", "b"],
     ...p,
   });
   const wrapCard = (w: Wrap) => card({ key: "sweep|2026-12-03", itemId: "", text: "", kind: "sweep", wrap: w });
@@ -221,6 +222,16 @@ describe("wrap card", () => {
     await tick();
     expect(api.openList).toHaveBeenCalledWith("a");
     expect(api.dismissAlert).toHaveBeenCalledWith("sweep|2026-12-03");
+  });
+
+  it("Move to tomorrow sends every leftover, not just the listed ones", async () => {
+    const ids = ["a", "b", "c", "d", "e", "f", "g"];
+    const left = ids.slice(0, 5).map((id) => ({ id, text: id }));
+    const root = await mount([wrapCard(wrap({ left, leftMore: 2, leftIds: ids }))]);
+    const node = root.querySelector<HTMLElement>(".alert-card")!;
+    buttons(node).find((b) => b.textContent === "Move to tomorrow")!.click();
+    await tick();
+    expect(api.moveToTomorrow).toHaveBeenCalledWith(ids);
   });
 
   it("Move to tomorrow moves the leftovers and offers Undo", async () => {

@@ -130,6 +130,11 @@ export interface Wrap {
      * open plannable tasks due on NextDay
      */
     "nextDue": number;
+
+    /**
+     * every leftover task's ID, in Left's order; never nil
+     */
+    "leftIds": string[] | null;
 }
 
 /**
