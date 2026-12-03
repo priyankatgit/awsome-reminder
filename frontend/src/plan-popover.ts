@@ -3,6 +3,9 @@
 // open plannable task by text and #tag. Arrow keys move the active row,
 // Enter or a click picks it, Esc or Tab closes; focus returns to the element
 // given as returnFocus. One popover is open at a time. Styled as a .menu.
+// The list redraws the timeline every minute, which can detach the anchor
+// (the Plan button): the popover then keeps its place, and closing focuses
+// fallbackFocus, else the timeline section the anchor sat in.
 import type { Item } from "./api";
 import { el, tagChip } from "./dom";
 import { timeLabel } from "./item-row";
@@ -17,13 +20,16 @@ export interface PlanPopoverOptions {
   label: string;
   pick: (it: Item) => void;
   returnFocus: HTMLElement;
+  /** Focused on close when returnFocus is no longer in the document. */
+  fallbackFocus?: () => HTMLElement | null;
 }
 
 const MAX_ROWS = 8;
 
 interface OpenPopover {
   node: HTMLElement;
-  returnFocus: HTMLElement;
+  /** Where focus goes on close; null when nothing fitting is left. */
+  focusTarget: () => HTMLElement | null;
   cleanup: () => void;
 }
 
@@ -41,7 +47,7 @@ export function closePlanPopover(returnFocus = true): void {
   current = null;
   p.cleanup();
   p.node.remove();
-  if (returnFocus) p.returnFocus.focus({ preventScroll: true });
+  if (returnFocus) p.focusTarget()?.focus({ preventScroll: true });
 }
 
 /** The rows for a query: the suggestions when empty, else matches in all; at most 8. */
@@ -69,7 +75,6 @@ export function openPlanPopover(anchor: HTMLElement, opts: PlanPopoverOptions): 
   input.setAttribute("aria-label", "Search tasks");
   input.setAttribute("role", "combobox");
   input.setAttribute("aria-autocomplete", "list");
-  input.setAttribute("aria-expanded", "true");
   input.setAttribute("aria-controls", `${id}-list`);
   input.autocomplete = "off";
   input.spellcheck = false;
@@ -79,8 +84,12 @@ export function openPlanPopover(anchor: HTMLElement, opts: PlanPopoverOptions): 
   list.id = `${id}-list`;
   list.setAttribute("role", "listbox");
   list.setAttribute("aria-label", "Tasks");
-  const empty = el("p", "plan-popover-empty", "No tasks to plan");
+  // The empty state, also a polite live region (present from the start).
+  const empty = el("p", "plan-popover-empty plan-popover-status");
+  empty.setAttribute("role", "status");
+  empty.setAttribute("aria-live", "polite");
   node.append(search, list, empty);
+  const section = anchor.closest<HTMLElement>("#myday-timeline");
 
   let items: Item[] = [];
   let rows: HTMLElement[] = [];
@@ -121,9 +130,12 @@ export function openPlanPopover(anchor: HTMLElement, opts: PlanPopoverOptions): 
     });
     list.replaceChildren(...rows);
     list.hidden = rows.length === 0;
-    empty.hidden = rows.length > 0;
+    input.setAttribute("aria-expanded", String(rows.length > 0));
+    const note = rows.length ? "" : "No tasks to plan";
+    if (empty.textContent !== note) empty.textContent = note;
     setActive(0);
-    if (node.isConnected) position(node, anchor.getBoundingClientRect()); // above the anchor, its height changed
+    // Its height changed: place it again, unless a redraw took the anchor away.
+    if (node.isConnected && anchor.isConnected) position(node, anchor.getBoundingClientRect());
   };
 
   input.addEventListener("input", fill);
@@ -139,6 +151,7 @@ export function openPlanPopover(anchor: HTMLElement, opts: PlanPopoverOptions): 
         setActive(active - 1);
         return;
       case "Enter":
+        if (e.isComposing) return;
         e.preventDefault();
         if (active >= 0) choose(items[active]);
         return;
@@ -167,7 +180,12 @@ export function openPlanPopover(anchor: HTMLElement, opts: PlanPopoverOptions): 
   position(node, anchor.getBoundingClientRect());
   current = {
     node,
-    returnFocus: opts.returnFocus,
+    focusTarget: () => {
+      if (opts.returnFocus.isConnected) return opts.returnFocus;
+      const fallback = opts.fallbackFocus?.();
+      if (fallback?.isConnected) return fallback;
+      return section?.isConnected ? section : null;
+    },
     cleanup: () => {
       document.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("blur", dismiss);

@@ -4145,13 +4145,20 @@ html[data-backdrop="solid"] .alert-app {
 }
 
 /* A planned task: the meeting block's shape with the task style (check
-   icon, --fg on --surface-2, no accent). */
+   icon, --fg on --surface-2, no accent). It shares lanes with the meetings
+   it overlaps (layoutTimeline), so neither hides the other. */
 .myday-planned {
+  --w: calc((100% - (var(--lanes) - 1) * var(--myday-lane-gap)) / var(--lanes));
   position: absolute;
   top: calc(var(--top) * 100%);
-  left: 0;
-  right: 0;
+  left: calc(var(--lane) * (var(--w) + var(--myday-lane-gap)));
+  width: var(--w);
   height: max(calc(var(--height) * 100%), var(--myday-meeting-min));
+}
+
+.myday-planned.is-split .myday-planned-btn {
+  gap: var(--space-1);
+  padding: var(--space-1);
 }
 
 .myday-planned-btn {
@@ -4255,7 +4262,7 @@ html[data-backdrop="solid"] .alert-app {
 }
 
 .plan-popover-list[hidden],
-.plan-popover-empty[hidden] {
+.plan-popover-empty:empty {
   display: none;
 }
 

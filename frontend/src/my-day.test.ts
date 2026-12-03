@@ -14,6 +14,7 @@ import {
   durationLabel,
   headerLine,
   layoutMeetings,
+  layoutTimeline,
   nextMeeting,
   nextPlanGap,
   nowFraction,
@@ -141,6 +142,34 @@ describe("layoutMeetings", () => {
   });
 });
 
+describe("layoutTimeline", () => {
+  const planned = (id: string, start: Date, extra: Partial<Item> = {}) => ({ item: task(id, `task ${id}`, extra), start: start.toISOString() });
+
+  it("puts two planned tasks at the same time side by side", () => {
+    const { meetings, planned: blocks } = layoutTimeline([], [planned("a", at(10)), planned("b", at(10))], at(9), at(18));
+    expect(meetings).toEqual([]);
+    expect(blocks.map((b) => [b.task.item.id, b.lane, b.lanes])).toEqual([
+      ["a", 0, 2],
+      ["b", 1, 2],
+    ]);
+    expect(blocks[0].top).toBeCloseTo(1 / 9);
+    expect(blocks[0].height).toBeCloseTo(0.5 / 9);
+  });
+
+  it("shares lanes between a meeting and a task planned at its start; the meeting keeps the first lane", () => {
+    const m = meeting("m", at(10), at(11));
+    const { meetings, planned: blocks } = layoutTimeline([m], [planned("a", at(10))], at(9), at(18));
+    expect(meetings.map((b) => [b.meeting.key, b.lane, b.lanes])).toEqual([["m", 0, 2]]);
+    expect(blocks.map((b) => [b.task.item.id, b.lane, b.lanes])).toEqual([["a", 1, 2]]);
+  });
+
+  it("leaves a planned task after a meeting full width", () => {
+    const { meetings, planned: blocks } = layoutTimeline([meeting("m", at(10), at(11))], [planned("a", at(11))], at(9), at(18));
+    expect(meetings[0].lanes).toBe(1);
+    expect(blocks[0].lanes).toBe(1);
+  });
+});
+
 describe("now and next", () => {
   it("places now on the rail, null outside", () => {
     expect(nowFraction(at(13, 30), at(9), at(18))).toBeCloseTo(0.5);
@@ -232,14 +261,46 @@ describe("renderTimeline", () => {
     const list = box.querySelector(".myday-planned-list")!;
     expect(list.getAttribute("aria-label")).toBe("Planned");
     const blocks = Array.from(list.querySelectorAll<HTMLElement>("li.myday-planned"));
-    expect(blocks.map((b) => b.querySelector(".myday-planned-text")!.textContent)).toEqual(["Send Acme the revised SOW", "File expenses"]);
-    expect(blocks[0].classList.contains("is-done")).toBe(false);
-    expect(blocks[1].classList.contains("is-done")).toBe(true);
-    expect(blocks[0].style.getPropertyValue("--top")).toBe(String(2 / 9));
-    expect(Number(blocks[0].style.getPropertyValue("--height"))).toBeCloseTo(0.5 / 9);
-    expect(blocks[0].querySelector(".icon, svg")).not.toBeNull();
-    blocks[0].querySelector<HTMLButtonElement>("button")!.click();
+    // In time order.
+    expect(blocks.map((b) => b.querySelector(".myday-planned-text")!.textContent)).toEqual(["File expenses", "Send Acme the revised SOW"]);
+    const [done, open] = blocks;
+    expect(done.classList.contains("is-done")).toBe(true);
+    expect(open.classList.contains("is-done")).toBe(false);
+    expect(open.style.getPropertyValue("--top")).toBe(String(2 / 9));
+    expect(Number(open.style.getPropertyValue("--height"))).toBeCloseTo(0.5 / 9);
+    expect(open.style.getPropertyValue("--lanes")).toBe("1");
+    expect(open.querySelector(".icon, svg")).not.toBeNull();
+    open.querySelector<HTMLButtonElement>("button")!.click();
     expect(act.open).toHaveBeenCalledWith("a");
+    act.open.mockClear();
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    done.querySelector<HTMLButtonElement>("button")!.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(act.open).toHaveBeenCalledTimes(1);
+    expect(act.open).toHaveBeenCalledWith("b");
+  });
+
+  it("lays planned blocks out in lanes with meetings, so neither hides the other's Join", () => {
+    const box = document.createElement("div");
+    const act = actions();
+    const m = meeting("m", at(10), at(11), { joinUrl: "https://meet.example.com/m" });
+    const planned = [
+      { item: task("a", "Send Acme the revised SOW"), start: at(10).toISOString() },
+      { item: task("b", "File expenses"), start: at(14).toISOString() },
+      { item: task("c", "Review the board deck"), start: at(14).toISOString() },
+    ];
+    renderTimeline(box, day({ meetings: [m], planned }), at(9, 30), act);
+    const li = box.querySelector<HTMLElement>(".myday-meeting")!;
+    expect(li.style.getPropertyValue("--lanes")).toBe("2");
+    expect(li.style.getPropertyValue("--lane")).toBe("0");
+    expect(li.classList.contains("is-split")).toBe(true);
+    expect(li.querySelector(".myday-join")).not.toBeNull();
+    const blocks = Array.from(box.querySelectorAll<HTMLElement>("li.myday-planned"));
+    expect(blocks.map((b) => [b.dataset.id, b.style.getPropertyValue("--lane"), b.style.getPropertyValue("--lanes")])).toEqual([
+      ["a", "1", "2"],
+      ["b", "0", "2"],
+      ["c", "1", "2"],
+    ]);
   });
 
   it("drops a dragged task on a gap at the time under the pointer", () => {

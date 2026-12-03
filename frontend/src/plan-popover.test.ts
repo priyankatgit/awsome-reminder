@@ -126,12 +126,86 @@ describe("plan popover", () => {
   });
 
   it("says No tasks to plan when nothing matches", () => {
-    const { pop, rows, type, key, pick } = setup([], all);
+    const { pop, input, rows, type, key, pick } = setup([], all);
     expect(rows()).toEqual([]);
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    const status = pop.querySelector(".plan-popover-status")!;
+    expect(status.getAttribute("aria-live")).toBe("polite");
+    expect(status.textContent).toBe("No tasks to plan");
     expect(pop.querySelector(".plan-popover-empty")!.textContent).toBe("No tasks to plan");
+    type("board");
+    expect(input.getAttribute("aria-expanded")).toBe("true");
+    expect(status.textContent).toBe("");
     type("zzz");
     expect(pop.querySelector(".plan-popover-empty")!.textContent).toBe("No tasks to plan");
     key("Enter");
     expect(pick).not.toHaveBeenCalled();
+  });
+});
+
+describe("plan popover across a timeline redraw", () => {
+  // The list redraws the timeline every minute, detaching the Plan button.
+  function mount(fallback?: HTMLElement) {
+    const section = document.createElement("section");
+    section.id = "myday-timeline";
+    section.tabIndex = 0;
+    const anchor = document.createElement("button");
+    section.append(anchor);
+    document.body.append(section);
+    anchor.getBoundingClientRect = () =>
+      (anchor.isConnected ? { top: 100, bottom: 120, left: 250, right: 300, width: 50, height: 20, x: 250, y: 100 } : { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0 }) as DOMRect;
+    const pick = vi.fn();
+    openPlanPopover(anchor, {
+      suggestions: [sow],
+      all,
+      label: "Plan a task into 11:00–12:30",
+      pick,
+      returnFocus: anchor,
+      ...(fallback ? { fallbackFocus: () => fallback } : {}),
+    });
+    const pop = document.querySelector<HTMLElement>(".plan-popover")!;
+    const input = pop.querySelector<HTMLInputElement>("input")!;
+    const type = (v: string) => {
+      input.value = v;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const key = (k: string) => input.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+    return { section, anchor, pop, type, key, pick };
+  }
+
+  it("keeps its position once the anchor is gone", () => {
+    const { anchor, pop, type } = mount();
+    const where = [pop.style.left, pop.style.top];
+    expect(where).not.toEqual(["0px", "0px"]);
+    anchor.remove();
+    type("board");
+    expect([pop.style.left, pop.style.top]).toEqual(where);
+  });
+
+  it("Esc focuses the timeline section, not the detached button", () => {
+    const { section, anchor, key } = mount();
+    anchor.remove();
+    key("Escape");
+    expect(isPlanPopoverOpen()).toBe(false);
+    expect(document.activeElement).toBe(section);
+    expect((document.activeElement as HTMLElement).isConnected).toBe(true);
+  });
+
+  it("uses the caller's fallback focus when given", () => {
+    const other = document.createElement("button");
+    document.body.append(other);
+    const { anchor, key, pick } = mount(other);
+    anchor.remove();
+    key("Enter");
+    expect(pick).toHaveBeenCalledWith(sow);
+    expect(document.activeElement).toBe(other);
+  });
+
+  it("ignores Enter while composing", () => {
+    const { pop, pick } = mount();
+    const input = pop.querySelector("input")!;
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true }));
+    expect(pick).not.toHaveBeenCalled();
+    expect(isPlanPopoverOpen()).toBe(true);
   });
 });

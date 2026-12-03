@@ -77,33 +77,54 @@ export function dayLabel(d: Date): string {
   return dateLabel.format(d).replace(",", "");
 }
 
-/** A meeting placed on the rail: top and height are fractions of it. */
-export interface Block {
-  meeting: Meeting;
+/** Where a block sits on the rail: top and height are fractions of it. */
+interface Placement {
   top: number;
   height: number;
-  /** Side-by-side position among the meetings it overlaps. */
+  /** Side-by-side position among the blocks it overlaps. */
   lane: number;
   lanes: number;
 }
 
+/** A meeting placed on the rail. */
+export interface Block extends Placement {
+  meeting: Meeting;
+}
+
+/** A planned task placed on the rail, in lanes shared with the meetings. */
+export interface PlannedBlock extends Placement {
+  task: PlannedTask;
+}
+
 const ms = (iso: string) => new Date(iso).getTime();
 
+interface Entry {
+  meeting?: Meeting;
+  task?: PlannedTask;
+  start: number;
+  end: number;
+}
+
 /**
- * Places the timed meetings on a rail from start to end, clipped to it.
- * Meetings that overlap (directly or through a chain) share a cluster and
- * sit side by side: each takes the first lane free at its start, and every
- * meeting of a cluster is as wide as the cluster's lane count allows.
+ * Places the timed meetings and the planned tasks (30-minute blocks) on a
+ * rail from start to end, clipped to it. Blocks that overlap (directly or
+ * through a chain) share a cluster and sit side by side: each takes the
+ * first lane free at its start, and every block of a cluster is as wide as
+ * the cluster's lane count allows. At the same start a meeting comes first.
  */
-export function layoutMeetings(meetings: Meeting[], start: Date, end: Date): Block[] {
+export function layoutTimeline(meetings: Meeting[], planned: PlannedTask[], start: Date, end: Date): { meetings: Block[]; planned: PlannedBlock[] } {
+  const out = { meetings: [] as Block[], planned: [] as PlannedBlock[] };
   const s = start.getTime();
-  const span = end.getTime() - s;
-  if (span <= 0) return [];
-  const timed = meetings
-    .filter((m) => !m.allDay && ms(m.end) > s && ms(m.start) < end.getTime())
-    .sort((a, b) => ms(a.start) - ms(b.start) || ms(a.end) - ms(b.end));
-  const out: Block[] = [];
-  let cluster: Block[] = [];
+  const e = end.getTime();
+  const span = e - s;
+  if (span <= 0) return out;
+  const entries: Entry[] = [
+    ...meetings.filter((m) => !m.allDay).map((m): Entry => ({ meeting: m, start: ms(m.start), end: ms(m.end) })),
+    ...planned.map((p): Entry => ({ task: p, start: ms(p.start), end: ms(p.start) + SLOT_MS })),
+  ]
+    .filter((x) => x.end > s && x.start < e)
+    .sort((a, b) => a.start - b.start || Number(!a.meeting) - Number(!b.meeting) || a.end - b.end);
+  let cluster: Placement[] = [];
   let laneEnds: number[] = [];
   let clusterEnd = -Infinity;
   const close = () => {
@@ -111,11 +132,11 @@ export function layoutMeetings(meetings: Meeting[], start: Date, end: Date): Blo
     cluster = [];
     laneEnds = [];
   };
-  for (const m of timed) {
-    const a = Math.max(ms(m.start), s);
-    const b = Math.min(ms(m.end), end.getTime());
+  for (const x of entries) {
+    const a = Math.max(x.start, s);
+    const b = Math.min(x.end, e);
     if (a >= clusterEnd) close();
-    let lane = laneEnds.findIndex((e) => e <= a);
+    let lane = laneEnds.findIndex((t) => t <= a);
     if (lane < 0) {
       lane = laneEnds.length;
       laneEnds.push(b);
@@ -123,12 +144,24 @@ export function layoutMeetings(meetings: Meeting[], start: Date, end: Date): Blo
       laneEnds[lane] = b;
     }
     clusterEnd = Math.max(clusterEnd, b);
-    const block: Block = { meeting: m, top: (a - s) / span, height: (b - a) / span, lane, lanes: 1 };
-    cluster.push(block);
-    out.push(block);
+    const place: Placement = { top: (a - s) / span, height: (b - a) / span, lane, lanes: 1 };
+    if (x.meeting) {
+      const block: Block = Object.assign(place, { meeting: x.meeting });
+      out.meetings.push(block);
+      cluster.push(block);
+    } else {
+      const block: PlannedBlock = Object.assign(place, { task: x.task! });
+      out.planned.push(block);
+      cluster.push(block);
+    }
   }
   close();
   return out;
+}
+
+/** Places the timed meetings alone on a rail (see layoutTimeline). */
+export function layoutMeetings(meetings: Meeting[], start: Date, end: Date): Block[] {
+  return layoutTimeline(meetings, [], start, end).meetings;
 }
 
 /** Where now sits on the rail (0..1), or null outside it. */
@@ -300,7 +333,8 @@ function rail(day: MyDay, timed: Meeting[], now: Date, act: TimelineActions): HT
   const next = nextMeeting(timed, now);
   const list = el("ul", "myday-meetings");
   list.setAttribute("aria-label", "Meetings");
-  for (const b of layoutMeetings(timed, start, end)) {
+  const laid = layoutTimeline(timed, day.planned, start, end);
+  for (const b of laid.meetings) {
     const m = b.meeting;
     const s = new Date(m.start);
     const e = new Date(m.end);
@@ -332,7 +366,7 @@ function rail(day: MyDay, timed: Meeting[], now: Date, act: TimelineActions): HT
     list.append(li);
   }
   r.append(list);
-  if (day.planned.length) r.append(plannedList(day.planned, start, end, act));
+  if (laid.planned.length) r.append(plannedList(laid.planned, act));
   const at = nowFraction(now, start, end);
   if (at !== null) {
     const line = el("div", "myday-now");
@@ -382,23 +416,22 @@ function gapBlock(g: Gap, now: Date, act: TimelineActions, top: number, height: 
   return gap;
 }
 
-/** Planned tasks as 30-minute blocks, placed like meetings; done ones struck through. */
-function plannedList(planned: PlannedTask[], start: Date, end: Date, act: TimelineActions): HTMLElement {
-  const s = start.getTime();
-  const span = end.getTime() - s;
+/** Planned tasks as 30-minute blocks, in lanes with the meetings; done ones struck through. */
+function plannedList(blocks: PlannedBlock[], act: TimelineActions): HTMLElement {
   const list = el("ul", "myday-planned-list");
   list.setAttribute("aria-label", "Planned");
-  for (const p of planned) {
-    const a = Math.max(ms(p.start), s);
-    const b = Math.min(ms(p.start) + SLOT_MS, end.getTime());
-    if (b <= a) continue;
+  for (const b of blocks) {
+    const p = b.task;
     const it = p.item;
     const done = it.status === "done";
     const li = el("li", "myday-planned");
     li.dataset.id = it.id;
     li.classList.toggle("is-done", done);
-    setVar(li, "--top", (a - s) / span);
-    setVar(li, "--height", (b - a) / span);
+    li.classList.toggle("is-split", b.lanes > 1);
+    setVar(li, "--top", b.top);
+    setVar(li, "--height", b.height);
+    setVar(li, "--lane", b.lane);
+    setVar(li, "--lanes", b.lanes);
     const btn = el("button", "myday-planned-btn");
     btn.type = "button";
     btn.title = it.text;
@@ -408,6 +441,11 @@ function plannedList(planned: PlannedTask[], start: Date, end: Date, act: Timeli
     btn.append(el("span", "sr-only", `${clock(new Date(p.start))} `), icon, el("span", "myday-planned-text", it.text));
     if (done) btn.append(el("span", "sr-only", " (done)"));
     btn.addEventListener("click", () => act.open(it.id));
+    btn.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.isComposing) return;
+      e.preventDefault(); // no click as well
+      act.open(it.id);
+    });
     li.append(btn);
     list.append(li);
   }
