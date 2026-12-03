@@ -289,6 +289,17 @@ These need the user's own classic Outlook calendar. The plan is [my-day-calendar
 | CA5 | Outlook closed | Close Outlook: My day says "Open classic Outlook to see your meetings" and keeps today's earlier copy; Settings says "Waiting for Outlook (classic) to open"; Outlook does not start. | dry run with Outlook closed ✓ |
 | CA6 | Day switches | Morning brief off: no "Your day" card. Open My day in the morning off: the list opens on the list before noon. | |
 
+## Meeting prep
+
+The heads-up card's prep block: who is coming, the invite's agenda and what is open with them. The plan is [meeting-prep](superpowers/plans/2026-12-03-meeting-prep.md); the look is "Meeting prep" in the [UI guide](superpowers/specs/2026-11-27-ui-design-guide.md). Names in the examples are made up.
+
+| # | Check | How | Windows 11 |
+|---|---|---|---|
+| MP1 | Open with them | Have an open promise to a client (a sent email that became a promise task) and a meeting with that client. When its heads-up comes, the card shows "With <first names>", the invite's first lines, and under "Open with them" the promise row with the hand icon. Clicking the row opens the list window with that item in the panel and closes the card. | |
+| MP2 | Teams invite | A Teams meeting whose invite has a line or two of text above the Teams block: the card shows only those lines, with no "Microsoft Teams meeting", join link, meeting ID, passcode, dial-in or underscore rule. A long line ends in "…" on one line. | |
+| MP3 | Solo block | Settings › Calendar › "Skip meetings where I'm the only attendee" off, then a focus block with no one invited: the heads-up card is the plain card (subject, time, buttons), with no people line, agenda or "Open with them". | |
+| MP4 | Calendar read time | With a full day of meetings (today and tomorrow, several with 10+ invitees), repeat the CA2 timing: the calendar read, now opening each meeting's recipients and invite text, still finishes well under My day's 5 s limit, and Outlook stays responsive. Record the time. Also check the card never says "With <your own first name>". | |
+
 ## Meeting notes, phase 1 (transcript only; AI outcomes are phase 2)
 
 The design is in [meeting-notes-design](superpowers/specs/2026-11-29-meeting-notes-design.md); the plan with its rulings is [meeting-notes-phase1](superpowers/plans/2026-11-29-meeting-notes-phase1.md). Turn it on in Settings › Meetings (off by default).

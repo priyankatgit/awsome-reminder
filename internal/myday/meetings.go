@@ -38,6 +38,11 @@ type Meeting struct {
 	Solo bool `json:"solo"`
 	// EntryID opens the appointment in Outlook.
 	EntryID string `json:"entryId"`
+	// Attendees are the other people invited (organizer included, rooms and
+	// the user left out); empty for a solo meeting.
+	Attendees []Attendee `json:"attendees"`
+	// Agenda is up to three short lines from the invite body (see AgendaLines).
+	Agenda []string `json:"agenda"`
 }
 
 // Calendar is what a MeetingsSource read.

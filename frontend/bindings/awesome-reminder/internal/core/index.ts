@@ -5,6 +5,8 @@ export type {
     Detail,
     NoteGroup,
     PersonGroup,
+    Prep,
+    PrepLine,
     Preview,
     TagGroup,
     View
