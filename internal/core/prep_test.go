@@ -206,3 +206,18 @@ func TestPrepClips(t *testing.T) {
 		t.Fatalf("agenda %v", p.Agenda)
 	}
 }
+
+// A reply awaited from a client is about the client asked (MailFrom), not
+// the colleagues who were also on the To line.
+func TestPrepWaitingMatchesClientNotColleague(t *testing.T) {
+	it := awaitingFrom("1", "david@client.com", "sam@mycompany.test")
+	it.MailFrom = "david@client.com"
+	colleague := PrepMeeting{Subject: "Sync", People: []PrepPerson{{Name: "Sam", Addr: "sam@mycompany.test"}}}
+	if p := buildPrep(colleague, []model.Item{it}); len(p.Open) != 0 {
+		t.Fatalf("colleague meeting shows %+v", p.Open)
+	}
+	client := PrepMeeting{Subject: "Review", People: []PrepPerson{{Name: "David", Addr: "David@Client.com"}}}
+	if got := prepKinds(buildPrep(client, []model.Item{it})); !reflect.DeepEqual(got, []string{"waiting"}) {
+		t.Fatalf("client meeting kinds %v", got)
+	}
+}

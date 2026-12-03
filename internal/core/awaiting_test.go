@@ -71,7 +71,7 @@ func TestCreateAwaitingFields(t *testing.T) {
 	b := askCapture("k2", sent, due)
 	b.Tag, b.To, b.What = "alpha", mailwatch.Recipient{Addr: "sam.lee@client-a.com"}, `  "the" file `
 	it2 := mustAwaiting(t, e, b)
-	if !slices.Equal(it2.Tags, []string{"alpha"}) || it2.OwedTo != "sam.lee" || it2.Text != "Waiting on sam.lee: ”the” file" {
+	if !slices.Equal(it2.Tags, []string{"alpha"}) || it2.OwedTo != "sam.lee" || it2.Text != "Waiting on Sam: ”the” file" {
 		t.Fatalf("second: tags %v owed %q text %q", it2.Tags, it2.OwedTo, it2.Text)
 	}
 	c := askCapture("k3", sent, due)

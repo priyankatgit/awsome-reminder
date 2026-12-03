@@ -110,7 +110,17 @@ func buildPrep(m PrepMeeting, open []model.Item) Prep {
 	add("reply", func(it model.Item) bool {
 		return it.Reply && it.ReplyOutcome == "" && it.MailKind == "" && addrs[strings.ToLower(strings.TrimSpace(it.MailFrom))]
 	})
-	add("waiting", func(it model.Item) bool { return it.MailKind == "awaiting" && toAttendee(it) })
+	// A reply awaited is about the client asked (MailFrom), not colleagues who
+	// were also on the To line; MailTo only when MailFrom is missing.
+	add("waiting", func(it model.Item) bool {
+		if it.MailKind != model.MailKindAwaiting {
+			return false
+		}
+		if from := strings.ToLower(strings.TrimSpace(it.MailFrom)); from != "" {
+			return addrs[from]
+		}
+		return toAttendee(it)
+	})
 	// A meeting with no subject would match every untitled Teams call's task.
 	if strings.TrimSpace(m.Subject) != "" {
 		add("task", func(it model.Item) bool {
