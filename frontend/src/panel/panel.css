@@ -392,7 +392,39 @@ html[data-vt] .panel {
 
 .panel.is-expanded .panel-compact {
   display: block;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  align-self: center;
+  height: var(--chip-height);
+  margin: 0 auto 0 var(--space-3);
+}
+
+/* Expanded: every row but the title goes to the description. The label
+   stays for screen readers (the editor is labelled by it); the body packs
+   tighter; the footer is one line, meta left and actions right. */
+.panel.is-expanded .panel-body {
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+}
+
+.panel.is-expanded:not(.show-props) .panel-desc-label {
+  position: absolute;
+  width: var(--hairline);
+  height: var(--hairline);
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.panel.is-expanded .panel-foot {
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: var(--space-2);
+}
+
+.panel.is-expanded .panel-foot > * {
+  min-width: 0;
 }
 
 .panel.is-expanded:not(.show-props) .panel-prop {
@@ -948,4 +980,10 @@ html[data-vt] .panel {
   position: absolute;
   top: var(--space-1);
   right: var(--space-1);
+}
+
+/* An action error takes its own line under the expanded one-line footer. */
+.panel.is-expanded .panel-foot > .field-error {
+  flex-basis: 100%;
+  order: 1;
 }

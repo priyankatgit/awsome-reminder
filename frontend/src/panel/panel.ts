@@ -171,7 +171,9 @@ compact.type = "button";
 compact.title = "Show all fields";
 // Folded away while expanded, so the description gets the height.
 for (const f of [priority.root, due.root, repeat.root, tags.root, owedTo.root, source.root, mail.root, summary.root]) f.classList.add("panel-prop");
-body.append(title.root, compact, priority.root, due.root, repeat.root, tags.root, owedTo.root, source.root, mail.root, summary.root, desc, transcript.root);
+// It sits in the header row, so it costs the description no height.
+head.insertBefore(compact, headBtns);
+body.append(title.root, priority.root, due.root, repeat.root, tags.root, owedTo.root, source.root, mail.root, summary.root, desc, transcript.root);
 
 function loadExpanded(): boolean {
   try {
