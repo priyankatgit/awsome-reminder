@@ -56,7 +56,8 @@ function pcmBase64(pcm: Int16Array): string {
 /**
  * Alert card kinds (internal/scheduler Kind*): "" a normal alert, "nudge" an owed reply, "sweep" the end-of-day sweep,
  * "brief" the morning brief, "mail" the client email summary ("5 client emails are waiting on you", internal/app/mail.go),
- * "meeting-ask" / "meeting-live" a meeting card (internal/app/meeting.go).
+ * "meeting-ask" / "meeting-live" a meeting card (internal/app/meeting.go), "chase" an awaiting item's one chase card
+ * (a reply a client owes, "Waiting on them").
  */
 export type AlertKind = "" | "nudge" | "sweep" | "brief" | "mail" | "heads-up" | "chase" | "meeting-ask" | "meeting-live" | "meeting-done";
 

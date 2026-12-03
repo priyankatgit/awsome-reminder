@@ -357,3 +357,46 @@ func TestCreateAwaitingNeedsDue(t *testing.T) {
 		t.Fatal("mail key recorded")
 	}
 }
+
+// One open awaiting item per conversation: a follow-up ask in the same
+// conversation creates nothing while the first is open; a closed one does
+// not block a new one, and no conversation never matches.
+func TestCreateAwaitingOnePerConversation(t *testing.T) {
+	e := newEnv(t)
+	first := mustAwaiting(t, e, askCapture("k1", e.now.Add(-2*time.Hour), e.now.Add(time.Hour)))
+	follow := askCapture("k2", e.now.Add(-time.Hour), e.now.Add(2*time.Hour))
+	follow.Mail.ConversationID = first.MailConversation
+	if _, created, err := e.c.CreateAwaiting(follow); err != nil || created {
+		t.Fatalf("follow-up ask with one open: created=%v err=%v", created, err)
+	}
+	if _, err := e.c.Item(MailItemID(follow.Key())); err == nil {
+		t.Fatal("a second open item in the conversation")
+	}
+	other := askCapture("k3", e.now.Add(-time.Hour), e.now.Add(2*time.Hour)) // another conversation
+	mustAwaiting(t, e, other)
+
+	if _, err := e.c.Done(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	again := askCapture("k4", e.now.Add(-time.Minute), e.now.Add(3*time.Hour))
+	again.Mail.ConversationID = first.MailConversation
+	if it := mustAwaiting(t, e, again); it.MailConversation != first.MailConversation {
+		t.Fatalf("conversation %q", it.MailConversation)
+	}
+
+	a, b := askCapture("k5", e.now, e.now.Add(time.Hour)), askCapture("k6", e.now, e.now.Add(time.Hour))
+	a.Mail.ConversationID, b.Mail.ConversationID = "", ""
+	mustAwaiting(t, e, a)
+	mustAwaiting(t, e, b)
+}
+
+// The text names the first name, as meeting prep does: "Last, First" gives
+// the first name; OwedTo stays the full display name.
+func TestAwaitingTextFirstName(t *testing.T) {
+	e := newEnv(t)
+	a := askCapture("k1", e.now.Add(-time.Hour), e.now.Add(time.Hour))
+	a.To = mailwatch.Recipient{Name: "Roe, David", Addr: "david.roe@client-a.com", To: true}
+	if it := mustAwaiting(t, e, a); it.Text != "Waiting on David: confirm the go-live date" || it.OwedTo != "Roe, David" {
+		t.Fatalf("last, first: text %q owed %q", it.Text, it.OwedTo)
+	}
+}

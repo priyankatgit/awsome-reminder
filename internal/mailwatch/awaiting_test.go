@@ -564,3 +564,75 @@ func TestRestartIgnoresSubMillisecond(t *testing.T) {
 		t.Fatalf("RestartAwaiting called %d times, want once", rc.restarts)
 	}
 }
+
+// A follow-up ask in the same conversation restarts the open item's clock
+// and makes no second item.
+func TestFollowUpAskRestartsNotDuplicates(t *testing.T) {
+	buf := captureLog(t)
+	e := newEnv(t)
+	promisesOn(e)
+	useAI(e, goLiveAI())
+	s := e.o.send(1, "C1", "ana@client-a.com", askBody, at(25, 14, 0))
+	e.poll()
+	e.runQueue()
+	first := mustAwaiting(e, s)
+
+	e.now = at(25, 17, 0)
+	follow := "Hi Ana," + nl + nl + "Just following up." + nl + nl + "Could you confirm the go-live date?" + nl + nl + "Thanks"
+	s2 := e.o.send(2, "C1", "ana@client-a.com", follow, at(25, 16, 30))
+	buf.Reset()
+	e.poll()
+	e.runQueue()
+	if _, ok := awaitingOf(e, s2); ok {
+		t.Fatal("a second awaiting item for the follow-up ask")
+	}
+	n := 0
+	for _, it := range e.open() {
+		if it.MailKind == model.MailKindAwaiting && it.MailConversation == "C1" {
+			n++
+		}
+	}
+	if n != 1 || countAwaiting(e) != 1 {
+		t.Fatalf("open awaiting in C1: %d, in all: %d", n, countAwaiting(e))
+	}
+	it := mustAwaiting(e, s)
+	if it.ID != first.ID || it.Status != model.StatusOpen || it.DueAt == nil || !it.DueAt.Equal(at(27, 16, 30)) {
+		t.Fatalf("got %s due %v, want restarted to Fri 16:30", it.Status, it.DueAt)
+	}
+	if !e.seen(s2) {
+		t.Fatal("the follow-up is still decided")
+	}
+	if out := buf.String(); !strings.Contains(out, "decided 1, created 0, left 0, asks 0, ") {
+		t.Fatalf("the follow-up is no ask made: %s", out)
+	}
+}
+
+// A colleague on the To line replying does not close the client's item;
+// the client's reply does.
+func TestColleagueReplyKeepsAwaitingOpen(t *testing.T) {
+	e := newEnv(t)
+	promisesOn(e)
+	useAI(e, goLiveAI())
+	s := e.o.send(1, "C1", "ana@client-a.com", askBody, at(25, 14, 0))
+	d := e.o.sentDet[s.EntryID]
+	d.Recipients = append(d.Recipients, mailwatch.Recipient{Name: "Bo Lin", Addr: "bo@mycompany.test", To: true})
+	e.o.sentDet[s.EntryID] = d
+	e.poll()
+	e.runQueue()
+	it := mustAwaiting(e, s)
+	if it.MailFrom != "ana@client-a.com" || !slices.Contains(it.MailTo, "bo@mycompany.test") {
+		t.Fatalf("setup: from %q to %v", it.MailFrom, it.MailTo)
+	}
+
+	replyIn(e, 2, "C1", "Bo@MyCompany.test", at(25, 14, 30))
+	e.poll()
+	if got := mustAwaiting(e, s); got.Status != model.StatusOpen || len(e.closedID) != 0 {
+		t.Fatalf("a colleague's reply closed it: %s/%s", got.Status, got.ReplyOutcome)
+	}
+
+	replyIn(e, 3, "C1", "ana@client-a.com", at(25, 14, 40))
+	e.poll()
+	if got := mustAwaiting(e, s); got.Status != model.StatusDone || got.ReplyOutcome != model.ReplyReplied {
+		t.Fatalf("the client's reply: %s/%s", got.Status, got.ReplyOutcome)
+	}
+}

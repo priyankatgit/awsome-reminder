@@ -42,6 +42,7 @@ vi.mock("./api", () => ({
 }));
 
 import { mountAlert, peopleLine, whenLabel } from "./alert";
+import { icons } from "./icons";
 
 const HOUR = 3_600_000;
 
@@ -453,5 +454,19 @@ describe("chase card", () => {
     await tick();
     expect(api.dismissAlert).toHaveBeenCalledWith("c|1|0");
     expect(api.done).not.toHaveBeenCalled();
+  });
+});
+
+describe("chase card icons", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("Open in Outlook carries the external icon, like Join", async () => {
+    const root = await mount([
+      card({ key: "c|2|0", itemId: "w2", kind: "chase", text: "Chase Priya: the signed contract", waitingSince: new Date().toISOString() }),
+    ]);
+    const open = buttons(root.querySelector(".alert-card")!).find((b) => b.textContent === "Open in Outlook")!;
+    const icon = open.querySelector("svg");
+    expect(icon).not.toBeNull();
+    expect(icon!.outerHTML).toBe(new DOMParser().parseFromString(icons.external, "text/html").body.querySelector("svg")!.outerHTML);
   });
 });

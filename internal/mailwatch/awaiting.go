@@ -108,8 +108,9 @@ func (j PromiseJob) awaiting(asks []promise.Ask, hours WorkHours, days int, now 
 
 // awaitingReplied reports whether this poll's Inbox holds a reply to an
 // awaiting item: an email in its conversation, received after the ask, from
-// an address it was sent to; with no To address known, from anyone outside
-// the company who is not the user.
+// an address it was sent to; with no To address known, from anyone. Either
+// way the user and the company (colleagues on the To line) never count,
+// except the client who was asked (MailFrom).
 func awaitingReplied(cfg Config, it model.Item, byConv map[string][]Header) bool {
 	if it.MailConversation == "" {
 		return false
@@ -119,13 +120,10 @@ func awaitingReplied(cfg Config, it model.Item, byConv map[string][]Header) bool
 		if addr == "" || !h.Received.After(it.CreatedAt) {
 			continue
 		}
-		if len(it.MailTo) > 0 {
-			if slices.ContainsFunc(it.MailTo, func(a string) bool { return strings.EqualFold(a, addr) }) {
-				return true
-			}
+		if !strings.EqualFold(addr, it.MailFrom) && (cfg.isMe(addr) || cfg.company(addr)) {
 			continue
 		}
-		if !cfg.isMe(addr) && !cfg.company(addr) {
+		if len(it.MailTo) == 0 || slices.ContainsFunc(it.MailTo, func(a string) bool { return strings.EqualFold(a, addr) }) {
 			return true
 		}
 	}

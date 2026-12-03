@@ -18,20 +18,21 @@ import (
 // reply awaited from a client.
 var ErrNotAwaiting = errors.New("Not a reply you are waiting for")
 
-// awaitingText is "Waiting on <First name>: <what>", one line.
-func awaitingText(name, what string) string {
-	one := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	what = one(strings.ReplaceAll(what, `"`, "”"))
+// awaitingText is "Waiting on <First name>: <what>", one line, the first
+// name as meeting prep reads it from name ("Roe, David" gives David).
+func awaitingText(name, addr, what string) string {
+	what = strings.Join(strings.Fields(strings.ReplaceAll(what, `"`, "”")), " ")
 	if what == "" {
 		what = "reply"
 	}
-	first, _, _ := strings.Cut(one(name), " ")
-	return "Waiting on " + strings.ReplaceAll(first, `"`, "”") + ": " + what
+	return "Waiting on " + strings.ReplaceAll(firstName(name, addr), `"`, "”") + ": " + what
 }
 
 // CreateAwaiting stores a reply awaited from a client, asked in a sent
 // email: a reminder due at the chase time, unless an item for it exists in
-// any status (created is false then: a closed one is never recreated).
+// any status (created is false then: a closed one is never recreated), or
+// an open awaiting item already waits in its conversation (a follow-up ask:
+// the poll restarts that one's clock instead).
 // CreatedAt is the sent time. There is no creation card, and alerts already
 // due by now are marked as fired so they never replay.
 func (c *Core) CreateAwaiting(a mailwatch.AwaitingCapture) (model.Item, bool, error) {
@@ -51,6 +52,15 @@ func (c *Core) CreateAwaiting(a mailwatch.AwaitingCapture) (model.Item, bool, er
 				err = errUnchanged
 			}
 			return err
+		}
+		if conv := a.Mail.ConversationID; conv != "" {
+			open, err := c.st.ListOpenMail()
+			if err != nil {
+				return err
+			}
+			if slices.ContainsFunc(open, func(o model.Item) bool { return openAwaiting(o) && o.MailConversation == conv }) {
+				return errUnchanged
+			}
 		}
 		now := c.now().UTC()
 		sent := time.UnixMilli(a.Mail.SentOn.UnixMilli()).UTC()
@@ -73,7 +83,7 @@ func (c *Core) CreateAwaiting(a mailwatch.AwaitingCapture) (model.Item, bool, er
 			}
 		}
 		it = model.Item{
-			ID: MailItemID(key), Kind: model.KindReminder, Text: awaitingText(name, a.What), Tags: tags,
+			ID: MailItemID(key), Kind: model.KindReminder, Text: awaitingText(name, addr, a.What), Tags: tags,
 			DueAt: &due, TZ: c.loc.String(), Status: model.StatusOpen, CreatedAt: sent, Description: desc,
 			OwedTo: name, Source: MailSource,
 			MailKey: key, MailEntryID: a.Mail.EntryID, MailConversation: a.Mail.ConversationID, MailFrom: addr,

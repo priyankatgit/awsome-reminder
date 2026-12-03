@@ -356,6 +356,7 @@ export function mountAlert(root: HTMLElement): void {
       // the close button dismisses it.
       const openMail = el("button", "btn btn-ghost alert-btn");
       openMail.type = "button";
+      openMail.innerHTML = icons.external;
       openMail.append(el("span", undefined, "Open in Outlook"));
       openMail.addEventListener("click", async () => {
         try {
