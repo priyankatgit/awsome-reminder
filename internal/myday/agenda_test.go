@@ -69,3 +69,19 @@ func TestAgendaZoom(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestAgendaPolish(t *testing.T) {
+	if got := AgendaLines("Topic\nMEETING ID: 1\nafter"); !reflect.DeepEqual(got, []string{"Topic"}) {
+		t.Fatalf("upper-case marker: %q", got)
+	}
+	if got := AgendaLines("Good morning team,\nPlan"); !reflect.DeepEqual(got, []string{"Plan"}) {
+		t.Fatalf("good morning: %q", got)
+	}
+	if got := AgendaLines("One\rTwo\r\rThree"); !reflect.DeepEqual(got, []string{"One", "Two", "Three"}) {
+		t.Fatalf("lone CR: %q", got)
+	}
+	got := AgendaLines(strings.Repeat("a", 118) + " " + strings.Repeat("b", 20))
+	if len(got) != 1 || got[0] != strings.Repeat("a", 118)+"…" {
+		t.Fatalf("clip with space: %q", got)
+	}
+}

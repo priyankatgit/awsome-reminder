@@ -19,6 +19,11 @@ var joinMarkers = []string{
 	"meeting id", "passcode", "dial in", "click here to join",
 }
 
+var (
+	lineBreaks  = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+	urlBrackets = strings.NewReplacer("<", "", ">", "")
+)
+
 // Attendee is one invitee of a meeting.
 type Attendee struct {
 	Name string `json:"name"`
@@ -31,7 +36,7 @@ type Attendee struct {
 // URL-only and greeting lines. It never returns nil.
 func AgendaLines(body string) []string {
 	out := []string{}
-	for _, raw := range strings.Split(body, "\n") {
+	for _, raw := range strings.Split(lineBreaks.Replace(body), "\n") {
 		line := strings.Join(strings.Fields(raw), " ")
 		if isRule(line) || isJoinLine(line) {
 			break
@@ -71,7 +76,7 @@ func isJoinLine(line string) bool {
 }
 
 func isURLOnly(line string) bool {
-	l := strings.ToLower(strings.NewReplacer("<", "", ">", "").Replace(line))
+	l := strings.ToLower(urlBrackets.Replace(line))
 	if strings.ContainsAny(l, " \t") {
 		return false
 	}
@@ -102,5 +107,5 @@ func clip(line string) string {
 	if len(r) <= agendaMaxRunes {
 		return line
 	}
-	return string(r[:agendaMaxRunes-1]) + "…"
+	return strings.TrimRight(string(r[:agendaMaxRunes-1]), " ") + "…"
 }
