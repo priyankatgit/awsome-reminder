@@ -99,7 +99,7 @@ func Upcoming(items []model.Item, r Rules, from, to time.Time) []Occurrence {
 		}
 	}
 	if r.Sweep && len(replies) > 0 {
-		who := people(replies)
+		who := People(replies)
 		d := from.In(r.loc())
 		// Step through calendar dates in UTC so a DST change can't skip or
 		// repeat a day.

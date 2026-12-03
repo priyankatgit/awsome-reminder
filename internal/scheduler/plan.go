@@ -250,7 +250,7 @@ func sweep(replies []model.Item, r Rules, now time.Time, notified func(string) b
 		case !notified(key):
 			silent := !sweepShows(replies, at)
 			return &candidate{
-				alert: Alert{Key: key, DueAt: at, Kind: KindSweep, People: people(replies),
+				alert: Alert{Key: key, DueAt: at, Kind: KindSweep, People: People(replies),
 					Missed: now.Sub(at) > missedAfter},
 				fire: at,
 			}, silent, r.nextWorkDay(now, r.EndOfDay, 17, 30)
@@ -296,10 +296,10 @@ func sweepShows(replies []model.Item, at time.Time) bool {
 	return slices.ContainsFunc(replies, func(it model.Item) bool { return it.CreatedAt.Before(at) })
 }
 
-// people lists who the replies are owed to, once each (matched trimmed and
+// People lists who the replies are owed to, once each (matched trimmed and
 // case-insensitively, spelled as the oldest reply spells it), ordered by each
 // one's oldest reply; replies owed to no one show as "Someone".
-func people(replies []model.Item) []string {
+func People(replies []model.Item) []string {
 	sorted := append([]model.Item(nil), replies...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].CreatedAt.Before(sorted[j].CreatedAt) })
 	out := []string{}
