@@ -7,6 +7,7 @@ import (
 
 	"awesome-reminder/internal/mailwatch"
 	"awesome-reminder/internal/meetwatch"
+	"awesome-reminder/internal/model"
 	"awesome-reminder/internal/myday"
 	"awesome-reminder/internal/settings"
 )
@@ -59,6 +60,54 @@ func TestMeetingHeadsUpCard(t *testing.T) {
 	h.svc.DismissAlert(c.Key)
 	if len(h.svc.PendingAlerts()) != 0 {
 		t.Fatal("dismiss")
+	}
+}
+
+func prepHeadsUp(m myday.Meeting) meetwatch.HeadsUp {
+	m.Key, m.Start, m.End = "g|d", time.Now().Add(5*time.Minute), time.Now().Add(time.Hour)
+	return meetwatch.HeadsUp{Key: "meet|prep|1", Lead: 5 * time.Minute, Meeting: m}
+}
+
+func TestMeetingHeadsUpPrep(t *testing.T) {
+	h := newHarness(t)
+	now := time.Now().UTC()
+	if err := h.st.Put(model.Item{
+		ID: "01PROMISE", Kind: model.KindTodo, Text: "Send Priya the deck", MailKind: "promise",
+		MailTo: []string{"priya@client.com"}, Reply: true, Status: model.StatusOpen,
+		CreatedAt: now, UpdatedAt: now, UpdatedBy: "test",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.svc.showMeeting(prepHeadsUp(myday.Meeting{Subject: "Q3", Agenda: []string{"Review Q3"},
+		Attendees: []myday.Attendee{{Name: "Priya Shah", Addr: "priya@client.com"}}}))
+	cards := h.svc.PendingAlerts()
+	if len(cards) != 1 || cards[0].Prep == nil {
+		t.Fatalf("cards %+v", cards)
+	}
+	p := cards[0].Prep
+	if len(p.People) != 1 || p.People[0] != "Priya" || len(p.Agenda) != 1 || p.Agenda[0] != "Review Q3" ||
+		len(p.Open) != 1 || p.Open[0].ID != "01PROMISE" || p.Open[0].Kind != "promise" {
+		t.Fatalf("prep %+v", p)
+	}
+}
+
+func TestMeetingHeadsUpNoPrep(t *testing.T) {
+	h := newHarness(t)
+	h.svc.showMeeting(prepHeadsUp(myday.Meeting{Subject: "Focus"}))
+	cards := h.svc.PendingAlerts()
+	if len(cards) != 1 || cards[0].Prep != nil {
+		t.Fatalf("cards %+v", cards)
+	}
+}
+
+func TestMeetingHeadsUpPrepStoreError(t *testing.T) {
+	h := newHarness(t)
+	h.st.Close()
+	h.svc.showMeeting(prepHeadsUp(myday.Meeting{Subject: "Q3",
+		Attendees: []myday.Attendee{{Name: "Priya Shah", Addr: "priya@client.com"}}}))
+	cards := h.svc.PendingAlerts()
+	if len(cards) != 1 || cards[0].Prep != nil {
+		t.Fatalf("cards %+v", cards)
 	}
 }
 

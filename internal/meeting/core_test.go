@@ -185,3 +185,12 @@ func TestDescriptions(t *testing.T) {
 		t.Fatalf("%q", d)
 	}
 }
+
+func TestTaskPrefix(t *testing.T) {
+	if s := TaskPrefix("  Quarterly   review "); s != "Meeting: Quarterly review (" {
+		t.Fatal(s)
+	}
+	if s := TaskPrefix(""); s != "Meeting: Teams call (" {
+		t.Fatal(s)
+	}
+}

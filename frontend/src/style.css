@@ -1334,6 +1334,94 @@ html[data-demo] .alert-app {
   color: var(--fg-muted);
 }
 
+/* Meeting prep on the heads-up card (2026-12-03-meeting-prep-design.md):
+   people, agenda and "Open with them" rows, each one line with an ellipsis. */
+.alert-prep {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.alert-prep-people,
+.alert-prep-agenda li,
+.alert-prep-label,
+.alert-prep-row-text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.alert-prep-people,
+.alert-prep-agenda {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+  line-height: var(--line-small);
+}
+
+.alert-prep-agenda {
+  padding: 0;
+  list-style: none;
+}
+
+/* The small section label, as .sec-head. */
+.alert-prep-label {
+  margin: var(--space-1) 0 0;
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--line-small);
+  letter-spacing: var(--tracking-header);
+  text-transform: uppercase;
+}
+
+.alert-prep-open {
+  display: flex;
+  flex-direction: column;
+}
+
+/* A row's icon lines up with the text above; the hover fill bleeds out. */
+.alert-prep-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--control-height);
+  margin: 0 calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-small);
+  line-height: var(--line-small);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-hover);
+}
+
+.alert-prep-row:hover {
+  background: var(--muted);
+}
+
+.alert-prep-row:focus-visible {
+  outline-offset: calc(-1 * var(--ring-width));
+}
+
+.alert-prep-row .icon {
+  flex: none;
+  width: var(--icon-size-inline);
+  height: var(--icon-size-inline);
+  color: var(--fg-muted);
+}
+
+.alert-prep-row-text {
+  flex: 1;
+  min-width: 0;
+}
+
 .alert-error {
   margin: 0;
   color: var(--danger-text);

@@ -9,6 +9,18 @@ import * as core$0 from "../core/models.js";
 import * as model$0 from "../model/models.js";
 
 /**
+ * Attendee is one invitee of a meeting.
+ */
+export interface Attendee {
+    "name": string;
+
+    /**
+     * Addr is the SMTP address; "" when only an Exchange address is known.
+     */
+    "addr": string;
+}
+
+/**
  * CalendarState says whether today's meetings could be read.
  */
 export enum CalendarState {
@@ -174,6 +186,17 @@ export interface Meeting {
      * EntryID opens the appointment in Outlook.
      */
     "entryId": string;
+
+    /**
+     * Attendees are the other people invited (organizer included, rooms and
+     * the user left out); empty for a solo meeting.
+     */
+    "attendees": Attendee[] | null;
+
+    /**
+     * Agenda is up to three short lines from the invite body (see AgendaLines).
+     */
+    "agenda": string[] | null;
 }
 
 /**

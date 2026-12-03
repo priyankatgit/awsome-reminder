@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AlertCard, Wrap } from "./api";
+import type { AlertCard, Prep, Wrap } from "./api";
 
 const h = vi.hoisted(() => {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
@@ -41,7 +41,7 @@ vi.mock("./api", () => ({
   },
 }));
 
-import { mountAlert, whenLabel, wrapLines } from "./alert";
+import { mountAlert, peopleLine, whenLabel, wrapLines } from "./alert";
 
 const HOUR = 3_600_000;
 
@@ -399,6 +399,82 @@ describe("meeting heads-up card", () => {
     const root = await mount([meeting({ joinUrl: "", location: "" })]);
     expect(buttons(root.querySelector(".alert-card")!).map((b) => b.textContent)).toEqual(["Open in Outlook"]);
     expect(root.querySelector(".alert-when")!.textContent).toBe("starts in 5 min");
+  });
+
+  // Names are made up.
+  const prep = (extra: Partial<Prep> = {}): Prep => ({
+    people: ["Priya", "Sam"],
+    more: 0,
+    agenda: ["Review Q3 numbers", "Agree the January rollout plan"],
+    open: [
+      { id: "ID1", text: "Promised Priya: send the revised SOW", kind: "promise" },
+      { id: "ID2", text: "Waiting on Sam: confirm the go-live date", kind: "waiting" },
+    ],
+    ...extra,
+  });
+
+  it("peopleLine names up to the first names, then +N", () => {
+    expect(peopleLine(prep({ people: ["Priya", "Sam", "Ana"], more: 2 }))).toBe("With Priya, Sam, Ana +2");
+    expect(peopleLine(prep({ people: ["Priya"], more: 0 }))).toBe("With Priya");
+    expect(peopleLine(prep({ people: [], more: 0 }))).toBe("");
+    expect(peopleLine(prep({ people: null, more: 0 }))).toBe("");
+  });
+
+  it("shows who is coming, the agenda and what is open with them, under the subject", async () => {
+    const root = await mount([meeting({ prep: prep() })]);
+    const node = root.querySelector<HTMLElement>(".alert-card")!;
+    const block = node.querySelector<HTMLElement>(".alert-prep")!;
+    expect(node.querySelector(".alert-text")!.nextElementSibling).toBe(block);
+    expect(block.querySelector(".alert-prep-people")!.textContent).toBe("With Priya, Sam");
+    const agenda = Array.from(block.querySelectorAll(".alert-prep-agenda li"));
+    expect(agenda.map((li) => li.textContent)).toEqual(["Review Q3 numbers", "Agree the January rollout plan"]);
+    expect(block.querySelector(".alert-prep-label")!.textContent).toBe("Open with them");
+    const rows = Array.from(block.querySelectorAll<HTMLButtonElement>("button.alert-prep-row"));
+    expect(rows).toHaveLength(2);
+    rows.forEach((r) => {
+      expect(r.type).toBe("button");
+      expect(r.querySelector("svg")).not.toBeNull();
+    });
+    expect(rows.map((r) => r.textContent)).toEqual(["Promised Priya: send the revised SOW", "Waiting on Sam: confirm the go-live date"]);
+    expect(rows[0].title).toBe("Promised Priya: send the revised SOW");
+    expect(rows[1].getAttribute("aria-label")).toBe("Open: Waiting on Sam: confirm the go-live date");
+    // The actions stay the meeting's own.
+    expect(buttons(node).map((b) => b.textContent)).toEqual(["Join", "Open in Outlook"]);
+  });
+
+  it("a row opens that item in the list and dismisses the card", async () => {
+    const root = await mount([meeting({ prep: prep() })]);
+    root.querySelector<HTMLButtonElement>(".alert-prep-row")!.click();
+    await tick();
+    await tick();
+    expect(api.openList).toHaveBeenCalledWith("ID1");
+    expect(api.dismissAlert).toHaveBeenCalledWith("meet|abc|1");
+    expect(api.done).not.toHaveBeenCalled();
+  });
+
+  it("without a prep, or with an empty one, the card is the plain heads-up", async () => {
+    let root = await mount([meeting()]);
+    expect(root.querySelector(".alert-prep")).toBeNull();
+    root = await mount([meeting({ prep: null })]);
+    expect(root.querySelector(".alert-prep")).toBeNull();
+    root = await mount([meeting({ prep: { people: [], more: 0, agenda: [], open: [] } })]);
+    expect(root.querySelector(".alert-prep")).toBeNull();
+  });
+
+  it("leaves out the parts that are empty", async () => {
+    const root = await mount([meeting({ prep: prep({ people: null, agenda: [] }) })]);
+    const block = root.querySelector<HTMLElement>(".alert-prep")!;
+    expect(block.querySelector(".alert-prep-people")).toBeNull();
+    expect(block.querySelector(".alert-prep-agenda")).toBeNull();
+    expect(block.querySelectorAll(".alert-prep-row")).toHaveLength(2);
+    const noOpen = await mount([meeting({ prep: prep({ open: null }) })]);
+    expect(noOpen.querySelector(".alert-prep-label")).toBeNull();
+    expect(noOpen.querySelectorAll(".alert-prep-agenda li")).toHaveLength(2);
+  });
+
+  it("a prep on another kind of card is ignored", async () => {
+    const root = await mount([card({ key: "r1", prep: prep() })]);
+    expect(root.querySelector(".alert-prep")).toBeNull();
   });
 });
 

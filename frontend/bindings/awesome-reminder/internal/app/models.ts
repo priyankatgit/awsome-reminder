@@ -94,6 +94,11 @@ export interface AlertCard {
     "entryId": string;
 
     /**
+     * Prep is who is coming and what is open with them; nil when empty.
+     */
+    "prep"?: core$0.Prep | null;
+
+    /**
      * Meeting is the meeting session of a meeting card (Kind
      * KindMeetingAsk or KindMeetingLive); Text is its subject, DueAt when it
      * was noticed or started recording.

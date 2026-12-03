@@ -60,13 +60,19 @@ func whoRank(w string) int {
 	return 1
 }
 
-// TaskText is the meeting task's title: "Meeting: Teams call (Mon 1 Dec, 11:30)".
-func TaskText(subject string, start time.Time) string {
+// TaskPrefix is the start of every task title for a meeting with this
+// subject: "Meeting: Teams call (".
+func TaskPrefix(subject string) string {
 	subject = strings.Join(strings.Fields(subject), " ")
 	if subject == "" {
 		subject = DefaultSubject
 	}
-	return fmt.Sprintf("Meeting: %s (%s)", subject, start.Format("Mon 2 Jan, 15:04"))
+	return "Meeting: " + subject + " ("
+}
+
+// TaskText is the meeting task's title: "Meeting: Teams call (Mon 1 Dec, 11:30)".
+func TaskText(subject string, start time.Time) string {
+	return TaskPrefix(subject) + start.Format("Mon 2 Jan, 15:04") + ")"
 }
 
 // TranscriptMarkdown is the transcript.md attachment: the title, then one
