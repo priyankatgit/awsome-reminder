@@ -58,7 +58,7 @@ func plannable(it model.Item) bool {
 	return it.Status == model.StatusOpen && it.Kind != model.KindNote && !it.Reply && it.MailKind == ""
 }
 
-// timesOf copies it's times.
+// timesOf copies its times.
 func timesOf(it model.Item) Times {
 	return Times{ID: it.ID, DueAt: copyTime(it.DueAt), SnoozeUntil: copyTime(it.SnoozeUntil)}
 }
@@ -217,7 +217,7 @@ func (c *Core) MoveToTomorrow(ids []string) ([]Times, error) {
 				to = day
 			case it.RRule != "":
 				// The first occurrence from tomorrow's midnight on.
-				next, err := recur.Next(it.RRule, *it.DueAt, endOfToday.Add(-time.Second), c.itemLoc(it))
+				next, err := recur.Next(it.RRule, *it.DueAt, endOfToday.Add(-time.Nanosecond), c.itemLoc(it))
 				if err != nil { // an ended or broken rule: left alone, like AdvanceRecurring
 					log.Printf("move to tomorrow %s: %v", it.ID, err)
 					continue
@@ -245,10 +245,13 @@ func (c *Core) MoveToTomorrow(ids []string) ([]Times, error) {
 }
 
 // Leftover reports whether it is left over at the end of the day: an open
-// plannable task whose effective time is before endOfToday (older overdue
-// ones included).
+// plannable task due before endOfToday (older overdue ones included) whose
+// effective time is too. A task due on a later day is never a leftover, even
+// when snoozed to today: moving it to tomorrow would pull its deadline
+// earlier.
 func Leftover(it model.Item, now, endOfToday time.Time) bool {
-	return plannable(it) && it.DueAt != nil && effectiveTime(it, now).Before(endOfToday)
+	return plannable(it) && it.DueAt != nil && it.DueAt.Before(endOfToday) &&
+		effectiveTime(it, now).Before(endOfToday)
 }
 
 // DoneSince returns the items completed at or after t: done items with
@@ -263,7 +266,11 @@ func (c *Core) DoneSince(t time.Time) ([]model.Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Newest DoneAt first (a missing one last): stop at the first before t.
 	for _, it := range done {
+		if it.DoneAt == nil || it.DoneAt.Before(t) {
+			break
+		}
 		if since(it) {
 			out = append(out, it)
 		}
