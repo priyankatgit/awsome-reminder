@@ -21,6 +21,16 @@ export function ageLabel(created: Date, now: Date): string {
   return days === 1 ? "yesterday" : `${days} days`;
 }
 
+/**
+ * How long a client has not answered: "no reply yet" under 24 hours, then by
+ * calendar date "no reply in 1 day" or "no reply in 3 days".
+ */
+export function noReplyLabel(since: Date, now: Date): string {
+  if (now.getTime() - since.getTime() < DAY) return "no reply yet";
+  const days = Math.max(1, Math.round((startOfDay(now) - startOfDay(since)) / DAY)); // DST-safe
+  return `no reply in ${days} ${days === 1 ? "day" : "days"}`;
+}
+
 /** Whether a reply has waited more than 24 hours (its age reads in --time-text). */
 export function isStale(created: Date, now: Date): boolean {
   return now.getTime() - created.getTime() > DAY;

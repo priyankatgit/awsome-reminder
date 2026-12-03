@@ -58,7 +58,7 @@ function pcmBase64(pcm: Int16Array): string {
  * "brief" the morning brief, "mail" the client email summary ("5 client emails are waiting on you", internal/app/mail.go),
  * "meeting-ask" / "meeting-live" a meeting card (internal/app/meeting.go).
  */
-export type AlertKind = "" | "nudge" | "sweep" | "brief" | "mail" | "heads-up" | "meeting-ask" | "meeting-live" | "meeting-done";
+export type AlertKind = "" | "nudge" | "sweep" | "brief" | "mail" | "heads-up" | "chase" | "meeting-ask" | "meeting-live" | "meeting-done";
 
 /** Settings › Calendar (internal/settings Calendar); headsUp in nanoseconds, 0 = off. */
 export type CalendarSettings = Omit<GenCalendarSettings, "headsUp"> & { headsUp: number };
@@ -254,6 +254,8 @@ export const api = {
   /** Opens the list window on My day (the morning brief's button). */
   openMyDay: (): Promise<void> => Service.OpenMyDay(),
   done: (id: string): Promise<void> => Service.Done(id),
+  /** Moves an awaiting item's chase to tomorrow's default time. */
+  chaseTomorrow: (id: string): Promise<void> => Service.ChaseTomorrow(id),
   reopen: (id: string): Promise<void> => Service.Reopen(id),
   snooze: (id: string, preset: SnoozePreset): Promise<void> => Service.Snooze(id, preset),
   deleteItem: (id: string): Promise<void> => Service.Delete(id),

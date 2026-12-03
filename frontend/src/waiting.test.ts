@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageLabel, isStale } from "./waiting";
+import { ageLabel, isStale, noReplyLabel } from "./waiting";
 
 const at = (iso: string) => new Date(iso); // local time
 const MIN = 60_000;
@@ -41,5 +41,18 @@ describe("isStale", () => {
     ["3 days", ago(72 * HOUR), true],
   ])("%s → %s", (_name, created, want) => {
     expect(isStale(created, now)).toBe(want);
+  });
+});
+
+describe("noReplyLabel", () => {
+  const now = new Date(2026, 11, 3, 10, 0);
+  it("is 'no reply yet' under 24 hours", () => {
+    expect(noReplyLabel(new Date(2026, 11, 3, 9, 59), now)).toBe("no reply yet");
+    expect(noReplyLabel(new Date(2026, 11, 2, 10, 1), now)).toBe("no reply yet");
+  });
+  it("counts calendar days from a day on", () => {
+    expect(noReplyLabel(new Date(2026, 11, 2, 9, 0), now)).toBe("no reply in 1 day");
+    expect(noReplyLabel(new Date(2026, 11, 1, 9, 0), now)).toBe("no reply in 2 days");
+    expect(noReplyLabel(new Date(2026, 10, 26, 18, 0), now)).toBe("no reply in 7 days");
   });
 });

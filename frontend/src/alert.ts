@@ -10,7 +10,7 @@ import { icons } from "./icons";
 import { agoLabel, timeLabel } from "./item-row";
 import { canAnimate, easing, glide, measure, stopGlide } from "./motion";
 import { personLabel } from "./reply-mode";
-import { ageLabel } from "./waiting";
+import { ageLabel, noReplyLabel } from "./waiting";
 
 /** Cards shown before "+N more". */
 const MAX_VISIBLE = 3;
@@ -87,6 +87,7 @@ export function whenLabel(c: AlertCard, now: Date): { text: string; state: WhenS
   if (c.kind === "nudge") {
     return { text: `waiting ${ageLabel(new Date(c.waitingSince), now)} · ${personLabel(c.person)}`, state: "nudge" };
   }
+  if (c.kind === "chase") return { text: noReplyLabel(new Date(c.waitingSince), now), state: "nudge" };
   if (c.kind === "sweep") return { text: "end of day", state: "sweep" };
   if (c.kind === "mail") return { text: "from Outlook", state: "sweep" };
   if (c.kind === "brief") return { text: "your day", state: "brief" };
@@ -280,6 +281,30 @@ export function mountAlert(root: HTMLElement): void {
       });
       buttons.push(open);
       actions.replaceChildren(...buttons);
+      snoozeRow.remove();
+    }
+    if (card.kind === "chase") {
+      // A reply a client owes: the email, Got it (they answered), Tomorrow;
+      // the close button dismisses it.
+      const openMail = el("button", "btn btn-ghost alert-btn");
+      openMail.type = "button";
+      openMail.append(el("span", undefined, "Open in Outlook"));
+      openMail.addEventListener("click", async () => {
+        try {
+          await api.mail.openInOutlook(card.itemId);
+          void act(v, () => api.dismissAlert(card.key), false);
+        } catch (err) {
+          v.error.textContent = errorText(err);
+          v.error.hidden = false;
+        }
+      });
+      const tomorrow = el("button", "btn btn-ghost alert-btn");
+      tomorrow.type = "button";
+      tomorrow.innerHTML = icons.snooze;
+      tomorrow.append(el("span", undefined, "Tomorrow"));
+      tomorrow.addEventListener("click", () => void act(v, () => api.chaseTomorrow(card.itemId), true));
+      done.querySelector("span")!.textContent = "Got it";
+      actions.replaceChildren(openMail, done, tomorrow);
       snoozeRow.remove();
     }
     if (card.kind === "sweep") {

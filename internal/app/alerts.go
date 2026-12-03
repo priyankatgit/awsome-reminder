@@ -28,7 +28,7 @@ type AlertCard struct {
 	Recurring bool          `json:"recurring"`
 	Snoozed   bool          `json:"snoozed"` // fired at the end of a snooze
 
-	Kind         string    `json:"kind"`         // scheduler.Alert.Kind: "", "nudge" or "sweep"
+	Kind         string    `json:"kind"`         // scheduler.Alert.Kind: "", "nudge", "sweep", "brief" or "chase"; a chase card is an awaiting item's one alert (WaitingSince = when the wait began)
 	Person       string    `json:"person"`       // the item's OwedTo
 	Source       string    `json:"source"`       // the item's Source
 	WaitingSince time.Time `json:"waitingSince"` // a nudge: when the reply was captured
