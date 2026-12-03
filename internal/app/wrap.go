@@ -18,7 +18,7 @@ func (s *Service) wrapCard(c AlertCard) (AlertCard, bool) {
 	if s.d.Core == nil {
 		return c, false
 	}
-	now := s.d.Core.Now()
+	now := s.d.Core.Now().In(s.d.Core.Loc())
 	w, err := s.d.Core.WrapUp(now)
 	if err != nil {
 		log.Printf("alert %s: wrap: %v", c.Key, err)

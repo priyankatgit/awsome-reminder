@@ -38,6 +38,18 @@ func TestWrapTomorrowLine(t *testing.T) {
 		{"calendar off", core.Wrap{NextDay: tue, NextDue: 2}, mon, myday.Calendar{State: myday.CalendarOutlookClosed}, "Tomorrow: 2 tasks due"},
 		{"no working day", core.Wrap{NextDue: 2}, mon, cal(standup), ""},
 	}
+	// The configured zone decides the day label and the clock.
+	ist := time.FixedZone("IST", 5*3600+1800)
+	lateIST := time.Date(2026, 11, 30, 23, 0, 0, 0, ist)
+	nextIST := time.Date(2026, 12, 1, 0, 0, 0, 0, ist)
+	istStandup := myday.Meeting{Subject: "Standup", Start: nextIST.Add(9*time.Hour + 30*time.Minute).UTC(), End: nextIST.Add(10 * time.Hour).UTC()}
+	cases = append(cases, struct {
+		name string
+		w    core.Wrap
+		now  time.Time
+		cal  myday.Calendar
+		want string
+	}{"zone", core.Wrap{NextDay: nextIST}, lateIST, cal(istStandup), "Tomorrow starts 09:30 with Standup"})
 	for _, c := range cases {
 		if got := wrapTomorrow(c.w, c.now, c.cal); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
@@ -129,7 +141,12 @@ func TestPlanAtDropsCards(t *testing.T) {
 	if n := len(h.svc.PendingAlerts()); n != 0 {
 		t.Fatalf("queue %v", keys(h.svc.PendingAlerts()))
 	}
+	// A card valid at the planned time, so it really is queued.
+	card.DueAt = at
 	h.svc.showAlerts([]scheduler.Alert{card})
+	if len(h.svc.PendingAlerts()) != 1 {
+		t.Fatal("card at the planned time was not queued")
+	}
 	if err := h.svc.RestoreTimes([]core.Times{prev}); err != nil {
 		t.Fatal(err)
 	}
